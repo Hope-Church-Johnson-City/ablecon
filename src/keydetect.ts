@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { keyName, type MusicalKey } from './keys.ts';
+import { keyName, transposeKey, type MusicalKey } from './keys.ts';
 import { clipSecondsAt, wavSamples, type AudioTrackInfo } from './waveform.ts';
 
 export const RATE = 11025; // samples a second read from each stem
@@ -209,14 +209,21 @@ export interface KeyCheck {
   status: 'match' | 'differs' | 'unclear' | 'listening' | 'none';
   heard: string | null; // e.g. "A", when heard clearly
   locator: string | null; // the key in the locator name
+  played?: boolean; // the locator names the key the song plays in after Ablecon's key change
 }
 
-export function keyCheck(heard: HeardKey | null | undefined, locator: MusicalKey | null, listened: boolean): KeyCheck {
+/**
+ * The heard key against the locator's. A locator may name the key the stems were recorded in, or the
+ * key the song plays in after the key change set in Ablecon (`semitones`): either agrees.
+ */
+export function keyCheck(heard: HeardKey | null | undefined, locator: MusicalKey | null, listened: boolean, semitones: number | null = null): KeyCheck {
   const loc = locator ? keyName(locator) : null;
   if (!heard) return { status: listened ? 'none' : 'listening', heard: null, locator: loc };
   if (!heard.confirmed) return { status: 'unclear', heard: null, locator: loc };
-  const same = !!locator && locator.pitch === heard.key.pitch && locator.minor === heard.key.minor;
-  return { status: same ? 'match' : 'differs', heard: keyName(heard.key), locator: loc };
+  const is = (k: MusicalKey) => !!locator && locator.pitch === k.pitch && locator.minor === k.minor;
+  if (is(heard.key)) return { status: 'match', heard: keyName(heard.key), locator: loc };
+  if (semitones && is(transposeKey(heard.key, semitones))) return { status: 'match', heard: keyName(heard.key), locator: loc, played: true };
+  return { status: 'differs', heard: keyName(heard.key), locator: loc };
 }
 
 // ---- reading the audio -----------------------------------------------------------------------------

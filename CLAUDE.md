@@ -156,7 +156,12 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   (bass ×3), notes vs Krumhansl-Kessler profiles, clear (≥0.75 and 0.1 ahead) → shown instead of the
   locator key with an orange tag and "locator says …"; unclear → locator key. Only while Live is
   stopped, never blocks the server (yields while working), answers cached in `ablecon-waveforms/keys.json`
-  by clips, file size/date and `METHOD`. Checked on Jeremy's real set.
+  by clips, file size/date and `METHOD`. Checked on Jeremy's real set. 1.9.1: for a song with no key change
+  in Ablecon, the clips' Transpose in Live (most common among the song's warped stems, `liveTranspose` in
+  `src/planning.ts`, read by the controller's `readTransposes` at refresh, stop and track changes) moves
+  the heard key (`songHeardKey`), so a song transposed by hand isn't shown as a conflict; and a locator
+  naming the key after Ablecon's own change agrees too (`keyCheck(..., semitones)`, `played: true`).
+  Checked on Jeremy's Christmas set: all 5 songs agree (Angels −3 in Ablecon, two songs −1/−5 in Live).
 - Faders (Tracks panel **Levels**; Remote Script `set_volume`, `mixer` reports `volume {value, text}`):
   every channel, groups and the master; sent ~15 times a second while dragging (not only when let go);
   mixer reads coalesced; readings are Live's text as a number with ≤2 decimals and no "dB"; Option-click

@@ -3,11 +3,12 @@
 
 import { EventEmitter } from 'node:events';
 import { parseLocators, type SectionClip } from './locators.ts';
-import { barBeats, crossedEnd, endOfSongAction, flowsInto, nextSectionJumpPoint, planKey, planTempo, sectionIndexAt, songAt, splitKeyPlan } from './planning.ts';
+import { barBeats, crossedEnd, endOfSongAction, flowsInto, liveTranspose, nextSectionJumpPoint, planKey, planTempo, sectionIndexAt, songAt, splitKeyPlan } from './planning.ts';
 import * as setlist from './setlist.ts';
 import * as store from './store.ts';
 import { planPreset, presetFromTracks, presetKey } from './outputs.ts';
 import { keyCheck, type HeardKey } from './keydetect.ts';
+import { transposeKey } from './keys.ts';
 import { fadeAt, fadeMs, panicTargets, resumePoint, type PanicPhase, type PanicTarget } from './panic.ts';
 import type { AudioTrackInfo } from './waveform.ts';
 
@@ -85,6 +86,8 @@ export class Controller extends EventEmitter<ControllerEvents> {
   tracks: MixerTrack[] = [];
   /** The key heard in a song's stems (set by the server's KeyDetector; undefined: not yet). */
   heardKey: (songId: string) => HeardKey | null | undefined = () => undefined;
+  /** The Transpose each song's stems have in Live (read from the clips; missing: not read or none). */
+  liveTransposes = new Map<string, number>();
   masterOutput: TrackOutput | null = null; // where the master goes (null with an older Remote Script)
   masterVolume: TrackVolume | null = null; // the master fader (null with an older Remote Script)
   outputChoices: OutputChoices | null = null; // null until read, or with an older Remote Script
@@ -102,7 +105,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
     });
     live.on('changed', (what: string) => {
       if (what === 'cues') void this.refresh().catch(() => {});
-      if (what === 'tracks') void this.refreshTracks().catch(() => {});
+      if (what === 'tracks') void this.refreshTracks().then(() => this.readTransposes()).catch(() => {});
     });
     live.on('position', (pos: Position) => this.onPosition(pos));
   }
@@ -145,10 +148,43 @@ export class Controller extends EventEmitter<ControllerEvents> {
     this.emit('state');
   }
 
+  /**
+   * The key heard in a song's stems as it sounds in Live. The stems are heard as recorded, so when
+   * Ablecon leaves the song's pitch alone (no key change set), the Transpose the clips have in Live
+   * moves it: stems recorded in A, transposed -3 in Live, are in F#. With a key change set, Ablecon
+   * sets the clips' Transpose itself, so the recorded key is the one its change counts from.
+   */
+  songHeardKey(songId: string): HeardKey | null | undefined {
+    const heard = this.heardKey(songId);
+    const shift = this.entry(songId)?.semitones == null ? this.liveTransposes.get(songId) ?? 0 : 0;
+    if (!heard || !shift) return heard;
+    return { ...heard, key: transposeKey(heard.key, shift), next: transposeKey(heard.next, shift) };
+  }
+
+  /** Read the Transpose each song's stems have in Live (see songHeardKey). */
+  async readTransposes(): Promise<void> {
+    if (!this.songs.length || !this.live.connected) return;
+    const end = Math.max(...this.songs.map((s) => s.end));
+    let tracks: TrackInfo[];
+    try {
+      ({ tracks } = await this.live.call<{ tracks: TrackInfo[] }>('tracks', { start: 0, end }));
+    } catch {
+      return; // an older Remote Script or a busy Live: try again next time
+    }
+    const next = new Map<string, number>();
+    for (const song of this.songs) {
+      const t = liveTranspose(song, tracks, this.file.settings.noKeyTag, this.file.settings.sectionsTrack);
+      if (t) next.set(song.id, t);
+    }
+    const same = next.size === this.liveTransposes.size && [...next].every(([id, t]) => this.liveTransposes.get(id) === t);
+    this.liveTransposes = next;
+    if (!same) this.emit('state');
+  }
+
   snapshot() {
     // A key heard clearly in the stems wins over the one typed in the locator name.
     const songs = this.songs.map((s) => {
-      const heard = this.heardKey(s.id);
+      const heard = this.songHeardKey(s.id);
       return heard?.confirmed ? { ...s, key: heard.key } : s;
     });
     const { rows, totalSeconds } = setlist.setlistRows(this.file, songs, this.position.tempo);
@@ -159,8 +195,14 @@ export class Controller extends EventEmitter<ControllerEvents> {
       scriptVersion: this.live.scriptVersion ?? null,
       scriptOutdated: isOlderScript(this.live.scriptVersion ?? null),
       rows: rows.map((r) => {
-        const heard = this.heardKey(r.songId);
-        return { ...r, key: this.keyStatus.get(r.songId) ?? null, keyCheck: r.missing ? null : keyCheck(heard, locatorKey.get(r.songId) ?? null, heard !== undefined) };
+        const heard = this.songHeardKey(r.songId);
+        const transposed = r.semitones == null ? this.liveTransposes.get(r.songId) ?? 0 : 0;
+        return {
+          ...r,
+          key: this.keyStatus.get(r.songId) ?? null,
+          keyCheck: r.missing ? null : keyCheck(heard, locatorKey.get(r.songId) ?? null, heard !== undefined, r.semitones),
+          liveTranspose: transposed || null, // the clips' Transpose in Live, counted in the heard key
+        };
       }),
       totalSeconds,
       warnings: this.parseWarnings,
@@ -217,6 +259,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       // Read each song's tempo at its marker (from the set's tempo automation).
       await this.scanTempos();
       await this.refreshTracks();
+      await this.readTransposes();
       this.emit('state');
       this.emit('songs');
     });
@@ -602,6 +645,8 @@ export class Controller extends EventEmitter<ControllerEvents> {
     this.position = pos;
     this.emit('position', pos);
     if (pos.playing !== prev.playing) this.panicOnTransport(prev, pos);
+    // Transpose changed in Live by hand is noticed when Live stops (Live doesn't report it).
+    if (!pos.playing && prev.playing) void this.readTransposes();
     if (!pos.playing && prev.playing && this.scanWanted) {
       void this.run(() => this.scanTempos()).catch((err) => this.notice('error', err.message));
     }
@@ -815,6 +860,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       error: errors.length ? errors.join('; ') : null,
     });
     if (later.length > 0) this.notice('info', `Key for "${song.name}" will finish applying when Live stops.`);
+    if (now.length) void this.readTransposes();
     if (errors.length) this.notice('error', `Some key changes failed: ${errors[0]}`);
     this.emit('state');
   }

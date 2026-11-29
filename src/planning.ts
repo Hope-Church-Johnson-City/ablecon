@@ -29,6 +29,28 @@ export function isTagged(track: Pick<TrackInfo, 'name' | 'parents'>, tags: strin
 }
 
 /**
+ * The Transpose the song's stems have in Live: the most common one among the warped audio clips that
+ * start in the song, on the tracks a key change would move (not groups, the Sections track or tracks
+ * tagged like click and guide). Null when the song has no such clip.
+ */
+export function liveTranspose(song: Pick<Song, 'start' | 'end'>, tracks: TrackInfo[], noKeyTag: string, sectionsTrack = ''): number | null {
+  const sectionsName = sectionsTrack.trim().toLowerCase();
+  const count = new Map<number, number>();
+  for (const track of tracks) {
+    if (track.isGroup || isTagged(track, noKeyTag)) continue;
+    if (sectionsName && track.name.trim().toLowerCase() === sectionsName) continue;
+    for (const clip of track.clips) {
+      if (!clip.isAudio || !clip.warping || typeof clip.pitch !== 'number') continue;
+      if (clip.start < song.start || clip.start >= song.end) continue;
+      count.set(clip.pitch, (count.get(clip.pitch) ?? 0) + 1);
+    }
+  }
+  let best: number | null = null;
+  for (const [pitch, n] of count) if (best === null || n > count.get(best)! || (n === count.get(best)! && Math.abs(pitch) < Math.abs(best))) best = pitch;
+  return best;
+}
+
+/**
  * Work out every change needed to put `song` in `semitones`.
  * A clip belongs to a song when it starts inside the song's range.
  */
