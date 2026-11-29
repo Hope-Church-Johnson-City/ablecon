@@ -85,6 +85,11 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 .big.go { background: var(--go-soft); border-color: var(--go); }
 .big.go.active { background: var(--go); color: var(--on-go); }
 .big.halt { background: var(--halt-soft); border-color: var(--halt); }
+/* PANIC: across the whole row, red; green when it's ready to resume. */
+.big.panic { grid-column: 1 / -1; background: var(--halt); border-color: var(--halt); color: var(--on-halt); font-weight: 800; letter-spacing: 0.06em; }
+.big.panic.fading { background: var(--halt-soft); color: var(--text); letter-spacing: 0; }
+.big.panic.resume { background: var(--go); border-color: var(--go); color: var(--on-go); letter-spacing: 0; }
+.big.panic:disabled { opacity: 0.35; }
 .upnext { min-height: 22px; font-size: 14px; color: var(--muted); }
 .upnext strong { color: var(--text); }
 

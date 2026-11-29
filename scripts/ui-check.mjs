@@ -82,6 +82,7 @@ async function main() {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'ablecon-ui-'));
   server = await startServer({ port: 0, host: '127.0.0.1', livePort, setlistPath: path.join(dir, 'setlist.json'), publicDir: path.join(root, 'public'), log: () => {} });
   server.controller.scanSettleMs = 40;
+  server.controller.panicFadeMs = 400; // PANIC's 2-bar fade, shortened for the checks
 
   const win = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { backgroundThrottling: false } });
   win.webContents.on('console-message', (event) => {
@@ -541,6 +542,35 @@ async function main() {
     await until(() => Math.abs(state.masterVolume.value - 0.85) < 0.001);
     tap($('[data-tmode=out]')); // the phone check below covers the Outputs view
     return true;`);
+
+  // ---- PANIC ----------------------------------------------------------------------------------
+  await check('Oh CRAP! (PANIC) is only offered while playing', `
+    if (position.playing) { send('stop'); await until(() => !position.playing); }
+    return ($('#panicBtn').disabled && $('#panicBtn').textContent === 'Oh CRAP!') || 'button ' + $('#panicBtn').textContent + ' disabled ' + $('#panicBtn').disabled;`);
+
+  await check('PANIC fades the song out, stops and readies the next section; pressed again it plays that section and fades back in', `
+    const group = () => state.tracks.find((t) => t.isGroup && t.name === 'Rivr Wide');
+    const click = () => state.tracks.find((t) => t.name === 'Click Foundations');
+    const river = state.rows.find((r) => r.name === 'River Wide');
+    send('start', { songId: river.songId }); // River Wide from the top (Count Off), playing
+    await until(() => position.playing && !$('#panicBtn').disabled);
+    tap($('#panicBtn'));
+    await until(() => $('#panicBtn').textContent.startsWith('Fading out'));
+    await until(() => state.panic.phase === 'stopped', 4000);
+    const stopped = !position.playing || await until(() => !position.playing).then(() => true);
+    const resumeText = $('#panicBtn').textContent;
+    const silent = group().volume.value === 0;
+    const clickKept = click().volume.value === 0.85;
+    const green = $('#panicBtn').classList.contains('resume');
+    const readyAt = position.beats; // the Intro, at 148
+    tap($('#panicBtn'));
+    await until(() => position.playing && state.panic.phase === 'idle' && Math.abs(group().volume.value - 0.85) < 0.001, 4000);
+    await until(() => $('#panicBtn').textContent === 'Oh CRAP!');
+    const fromIntro = readyAt === 148 && position.beats >= 148 && position.beats < 156;
+    send('stop');
+    await until(() => !position.playing);
+    return (stopped && resumeText === '▶ Resume: Intro' && silent && clickKept && green && fromIntro)
+      || ['stopped ' + stopped, 'button "' + resumeText + '"', 'song silent ' + silent, 'click kept ' + clickKept, 'green ' + green, 'played from ' + position.beats].join(', ');`);
 
   // ---- phone width -----------------------------------------------------------------
   // (The Tracks panel is left in Outputs here, so the phone check covers the pickers too.)

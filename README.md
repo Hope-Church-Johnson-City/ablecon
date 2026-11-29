@@ -196,6 +196,21 @@ A song with no section locators still gets its sections from the Sections track,
   Pressing Stop while already stopped returns to the start of the current song. The space bar also
   starts and stops when the page has focus.
 - **Next song** gets the following song in the setlist ready (or queues it while playing).
+- **Oh CRAP!** (the red panic button under Play and Stop) gets you out of a song gracefully:
+  - Pressed while a song plays: the song's stems fade out over 2 bars at its tempo (about 7 s at
+    68 BPM). The stems are the faders of each group the song's audio is in (one group per song in a
+    multitrack set), or a stem's own fader outside groups; click, guide and the Sections track are left
+    alone. Then Live stops and the playhead goes to the start of the next section (after the last
+    section: the next song's start). The button turns green: **▶ Resume: Chorus**.
+  - Pressed again: that section plays straight away and the stems fade back in over 2 bars to the
+    levels they had before (not just 0 dB).
+  - Pressed during the fade-out: undo; it fades straight back up and the song keeps playing.
+  - If Live is started another way while the song is faded out (Play, a Stream Deck button, Live's own
+    space bar), the levels come back by themselves; if Live is stopped another way during the fade, the
+    panic finishes as usual. Ablecon checks with Live before acting on a start, because Live's last
+    "playing" report can arrive just after it stops.
+  - Needs Remote Script 1.7.0 or newer (faders). The Stream Deck module has a ready-made **OH CRAP!**
+    button (action "Oh CRAP! (panic)").
 - **Sections:** with **Tap jumps**, a section button moves the playhead there and keeps playing.
   With **Tap loops**, it turns on Live's loop around that section (tap again, or **Loop off**, to stop
   looping). The looping section is highlighted blue.

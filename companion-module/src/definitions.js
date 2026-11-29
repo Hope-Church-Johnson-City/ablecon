@@ -37,6 +37,7 @@ export function actionDefinitions(run) {
     play: a('Play', [], 'Play from where the playhead is (the cued song or section)'),
     stop: a('Stop', [], 'Stop. Pressed again while stopped: back to the start of the song'),
     toggle_play: a('Play / Stop', []),
+    panic: a('Oh CRAP! (panic)', [], 'Fade the song out over 2 bars, stop, and get the next section ready. Again: play it and fade back in. While fading out: undo'),
     next_song: a('Next song', [], 'Get the next song in the setlist ready (queued if playing)'),
     previous_song: a('Previous song', []),
     cue_song: a('Cue song number', [numberOption('Song number in the setlist', MAX_SONGS)], 'Get this song ready (queued if playing)'),
@@ -67,6 +68,8 @@ export function feedbackDefinitions(check) {
   });
   const defs = {
     playing: f('Live is playing', [], { bgcolor: GREEN, color: WHITE }),
+    panic_fading: f('Oh CRAP! is fading', [], { bgcolor: YELLOW, color: BLACK }),
+    panic_stopped: f('Oh CRAP! stopped the song (press to resume)', [], { bgcolor: GREEN, color: WHITE }),
     live_connected: f('Connected to Live', [], { bgcolor: GREEN, color: WHITE }, 'True when Ablecon is running and talking to Live'),
     song_active: f('Song number is playing or ready', [numberOption('Song number', MAX_SONGS)], { bgcolor: GREEN, color: WHITE }),
     song_up_next: f('Song number is up next', [numberOption('Song number', MAX_SONGS)], { bgcolor: ORANGE, color: BLACK }),
@@ -109,6 +112,10 @@ export function presetDefinitions(label) {
   ]));
   add(transport, 'play', button('Play', '▶', 'play', {}, [{ feedbackId: 'playing', options: {}, style: { bgcolor: GREEN } }], { size: '30' }));
   add(transport, 'stop', button('Stop', '■', 'stop', {}, [], { size: '30', bgcolor: combineRgb(90, 30, 28) }));
+  add(transport, 'panic', button('Oh CRAP! (panic)', 'OH\\nCRAP!', 'panic', {}, [
+    { feedbackId: 'panic_fading', options: {}, style: { text: `${v('panic')}…`, bgcolor: YELLOW, color: BLACK } },
+    { feedbackId: 'panic_stopped', options: {}, style: { text: `▶ RESUME\\n${v('panic_resume')}`, bgcolor: GREEN, color: WHITE } },
+  ], { bgcolor: RED, size: '18' }));
   add(transport, 'previous_song', button('Previous song', '⏮ PREV SONG', 'previous_song'));
   add(transport, 'next_song', button('Next song', `NEXT SONG\\n${v('up_next')}`, 'next_song'));
   add(transport, 'next_section', button('Next section (waits for the bar line)', `NEXT ▸\\n${v('next_section_name')}`, 'next_section', { tapToCancel: true }, [

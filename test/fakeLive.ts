@@ -104,6 +104,15 @@ export class FakeLive {
     return this.calls.map((c) => c.method).filter((m) => m !== 'ping');
   }
 
+  /** Imitate a position report that was on its way when Live stopped (see 'stop'). */
+  lateReportAfterStop = false;
+
+  private sendPosition(p: { beats: number; playing: boolean; tempo: number; loop: { enabled: boolean; start: number; length: number } }): void {
+    if (!this.client || this.closed) return;
+    const msg = encodeMessage('/ablecon/pos', [float(p.beats), int(p.playing ? 1 : 0), float(p.tempo), int(p.loop.enabled ? 1 : 0), float(p.loop.start), float(p.loop.length)]);
+    setTimeout(() => !this.closed && this.client && this.socket.send(msg, this.client.port, this.client.address), 2);
+  }
+
   /** Send a position update the way the Remote Script does every tick. */
   pushPosition(): void {
     if (!this.client || this.closed) return;
@@ -160,18 +169,38 @@ export class FakeLive {
       case 'cues': return { cues: s.cues, songLength: s.songLength };
       case 'play': s.beats = this.startMarker; s.playing = true; this.autoPush(); return true;
       case 'continue': s.beats = this.stopPosition; s.playing = true; this.autoPush(); return true;
-      case 'stop':
+      case 'stop': {
         this.scheduled = null;
+        const was = { beats: s.beats, playing: s.playing };
         if (s.playing) this.stopPosition = s.beats;
         s.playing = false;
+        // Real Live reports the position every tick: a report sent just before the stop can arrive
+        // just after it, still saying "playing".
+        if (this.lateReportAfterStop && was.playing) this.sendPosition({ ...s, ...was });
         this.autoPush();
         return true;
+      }
       case 'jump':
         if (!s.playing && !this.oldScript) this.startMarker = Number(args.beats);
         s.beats = Number(args.beats);
         this.followAutomation();
         this.autoPush();
         return { startMarker: !s.playing && !this.oldScript };
+      case 'audio_clips': {
+        // Like the Remote Script: audio clips in a beat range, per track (groups have none), with
+        // where their audio comes from. The fake's stems were "recorded" at 120 BPM.
+        if (this.oldScript) throw new Error("unknown method 'audio_clips'");
+        const start = Number(args.start);
+        const end = Number(args.end);
+        return { tracks: s.tracks.filter((t) => !t.isGroup).map((t) => ({
+          index: t.index, name: t.name, parents: t.parents, muted: this.muted.has(t.index),
+          clips: t.clips.filter((c) => c.isAudio && c.end > start && c.start < end).map((c) => ({
+            name: c.name, start: c.start, end: c.end, file: `/Audio/${c.name}.wav`, warping: !!c.warping,
+            startMarker: 0, endMarker: c.end - c.start, looping: false, loopStart: 0, loopEnd: c.end - c.start,
+            gain: 0.4, muted: false, warpMarkers: [{ beat: 0, seconds: 0 }, { beat: c.end - c.start, seconds: (c.end - c.start) / 2 }],
+          })),
+        })).filter((t) => t.clips.length) };
+      }
       case 'play_from':
         if (this.oldScript) throw new Error("unknown method 'play_from'");
         if (!s.playing) this.startMarker = Number(args.beats);
