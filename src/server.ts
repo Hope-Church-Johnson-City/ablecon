@@ -10,6 +10,7 @@ import { Controller } from './controller.ts';
 import { LiveClient } from './liveClient.ts';
 import { APP_VERSION } from './version.ts';
 import { EnvelopeCache, Waveforms } from './waveform.ts';
+import { KeyDetector } from './keydetect.ts';
 
 export interface ServerOptions {
   port?: number; // web UI port (default 8420)
@@ -110,7 +111,15 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     new EnvelopeCache(opts.waveformDir ?? path.join(path.dirname(opts.setlistPath), 'ablecon-waveforms')),
     () => broadcast({ type: 'state', state: snapshot() }),
   );
+  const keys = new KeyDetector(
+    live,
+    path.join(opts.waveformDir ?? path.join(path.dirname(opts.setlistPath), 'ablecon-waveforms'), 'keys.json'),
+    () => broadcast({ type: 'state', state: snapshot() }),
+    () => controller.position.playing,
+  );
+  controller.heardKey = (id) => keys.get(id);
   controller.on('songs', () => {
+    keys.update(controller.songs.map((s) => ({ id: s.id, start: s.start, end: s.end })), controller.file.settings.sectionsTrack);
     const tempoOf = (id: string) => {
       const e = controller.file.entries.find((x) => x.songId === id);
       return e?.tempo ?? e?.seenTempo ?? controller.position.tempo;

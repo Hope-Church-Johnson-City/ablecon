@@ -146,6 +146,11 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
 - Mac app window: no separate title bar (`titleBarStyle: 'hiddenInset'`); the page, loaded with
   `?app=mac`, makes its top bar the title bar (40 px, room for the traffic lights, drags the window,
   buttons still click, normal padding in full screen). Browsers and phones unchanged.
+- Key heard in the stems (`src/keydetect.ts`, KeyDetector in `src/server.ts`): harmony stems only
+  (bass ×3), notes vs Krumhansl-Kessler profiles, clear (≥0.75 and 0.1 ahead) → shown instead of the
+  locator key with an orange tag and "locator says …"; unclear → locator key. Only while Live is
+  stopped, never blocks the server (yields while working), answers cached in `ablecon-waveforms/keys.json`
+  by clips, file size/date and `METHOD`. Checked on Jeremy's real set.
 - Section loops, six looks (per device; **Ableton** is the default), outdated Remote Script warning,
   phone layout.
 - One-click updates (`src/update.ts`, `app/main.js`): newer GitHub release found at launch and every 6 h,

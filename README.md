@@ -304,6 +304,23 @@ or newer; with an older one the page asks you to update it.
 
 ### Key per song
 
+**Which key a song is in** comes from its stems, not only from the locator name. Ablecon listens to
+each song's harmony stems (bass, guitars, piano, keys, pads, strings: not drums, loops, effects, click,
+guide or vocals, and only stems that play for at least a quarter of the song) and compares the notes
+with every major and minor key. The bass counts three times, because it settles close calls between
+a key and its neighbour (A or E).
+
+- When the answer is clear, that's the key shown, and key changes count from it. If the locator says
+  something else (or nothing), the key turns orange and **Now Playing** says "locator says G";
+  hovering over the key explains.
+- When it isn't clear (a near tie between two keys), the locator's key is shown.
+- The key heard is the key of the audio files, before Ablecon's own key changes.
+- Listening takes about 2–3 seconds a song, only while Live is stopped, in the background. Answers
+  are kept in `ablecon-waveforms/keys.json` next to the setlist; a song is listened to again when its
+  stems change or a stem file is replaced.
+- On Jeremy's set (5 songs) it heard 4 keys clearly, all matching the locators; for "Center" (A) it
+  was too close to call between A and E, so the locator's A was kept.
+
 Use − / + to pick a key change from −12 to +12 semitones. If the song's locator has its key in brackets,
 the page shows the result, e.g. **G → A**. **Off** means Ablecon leaves the song's pitch
 alone. When the song is cued or started, Ablecon:

@@ -7,6 +7,7 @@ import { barBeats, crossedEnd, endOfSongAction, flowsInto, nextSectionJumpPoint,
 import * as setlist from './setlist.ts';
 import * as store from './store.ts';
 import { planPreset, presetFromTracks, presetKey } from './outputs.ts';
+import { keyCheck, type HeardKey } from './keydetect.ts';
 
 /**
  * The Remote Script version this app expects (keep equal to SCRIPT_VERSION in
@@ -80,6 +81,8 @@ export class Controller extends EventEmitter<ControllerEvents> {
   private tempoOverridden = false; // Ablecon set a tempo, so Live's tempo automation is overridden
   private restoreWarned = false;
   tracks: MixerTrack[] = [];
+  /** The key heard in a song's stems (set by the server's KeyDetector; undefined: not yet). */
+  heardKey: (songId: string) => HeardKey | null | undefined = () => undefined;
   masterOutput: TrackOutput | null = null; // where the master goes (null with an older Remote Script)
   outputChoices: OutputChoices | null = null; // null until read, or with an older Remote Script
   private choicesFor = ''; // the track list the choices were read for
@@ -140,13 +143,22 @@ export class Controller extends EventEmitter<ControllerEvents> {
   }
 
   snapshot() {
-    const { rows, totalSeconds } = setlist.setlistRows(this.file, this.songs, this.position.tempo);
+    // A key heard clearly in the stems wins over the one typed in the locator name.
+    const songs = this.songs.map((s) => {
+      const heard = this.heardKey(s.id);
+      return heard?.confirmed ? { ...s, key: heard.key } : s;
+    });
+    const { rows, totalSeconds } = setlist.setlistRows(this.file, songs, this.position.tempo);
+    const locatorKey = new Map(this.songs.map((s) => [s.id, s.key]));
     return {
       connected: this.live.connected,
       liveVersion: this.live.liveVersion,
       scriptVersion: this.live.scriptVersion ?? null,
       scriptOutdated: isOlderScript(this.live.scriptVersion ?? null),
-      rows: rows.map((r) => ({ ...r, key: this.keyStatus.get(r.songId) ?? null })),
+      rows: rows.map((r) => {
+        const heard = this.heardKey(r.songId);
+        return { ...r, key: this.keyStatus.get(r.songId) ?? null, keyCheck: r.missing ? null : keyCheck(heard, locatorKey.get(r.songId) ?? null, heard !== undefined) };
+      }),
       totalSeconds,
       warnings: this.parseWarnings,
       tracks: this.tracks,

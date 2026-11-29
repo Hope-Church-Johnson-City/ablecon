@@ -36,17 +36,31 @@ async function freeUdpPort() {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * A mono 16-bit WAV: silent for the first half, a loud tone for the second,
- * so the waveform check can see that the drawing follows the audio.
+ * A mono 16-bit WAV: silent for the first half, then loud chords (I–V–vi–IV in a major key, or
+ * i–VI–III–VII in a minor key, tonic as a MIDI note), so the waveform check can see the drawing
+ * follow the audio and the key check can hear the song's key.
  */
-function halfLoudWav(seconds, rate = 8000) {
+function halfLoudWav(seconds, tonic, minor = false, rate = 8000) {
+  const t = tonic;
+  const chords = minor
+    ? [[t - 12, t, t + 3, t + 7], [t - 4, t + 8, t + 12, t + 15], [t - 9, t + 3, t + 7, t + 10], [t - 2, t + 10, t + 14, t + 17]]
+    : [[t - 12, t, t + 4, t + 7], [t - 5, t + 7, t + 11, t + 14], [t - 3, t + 9, t + 12, t + 16], [t - 7, t + 5, t + 9, t + 12]];
   const n = Math.round(seconds * rate);
   const buf = Buffer.alloc(44 + n * 2);
   buf.write('RIFF', 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write('WAVE', 8);
   buf.write('fmt ', 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
   buf.writeUInt32LE(rate, 24); buf.writeUInt32LE(rate * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34);
   buf.write('data', 36); buf.writeUInt32LE(n * 2, 40);
-  for (let i = n >> 1; i < n; i++) buf.writeInt16LE(Math.round(20000 * Math.sin((2 * Math.PI * 220 * i) / rate)), 44 + i * 2);
+  const per = rate * 2; // two seconds a chord
+  for (let i = n >> 1; i < n; i++) {
+    const notes = chords[Math.floor((i - (n >> 1)) / per) % chords.length];
+    let v = 0;
+    for (const midi of notes) {
+      const f = 440 * 2 ** ((midi - 69) / 12);
+      v += Math.sin((2 * Math.PI * f * i) / rate) + 0.4 * Math.sin((4 * Math.PI * f * i) / rate);
+    }
+    buf.writeInt16LE(Math.round((v / (notes.length * 1.4)) * 30000), 44 + i * 2);
+  }
   return buf;
 }
 
@@ -54,8 +68,9 @@ async function main() {
   const livePort = await freeUdpPort();
   // The fake set's stems were "recorded" at 120 BPM: a song of B beats lasts B/2 seconds.
   const audioDir = await mkdtemp(path.join(os.tmpdir(), 'ablecon-ui-audio-'));
-  for (const [title, beats] of [['Morning Light', 135], ['River Wide', 123], ['Still Waters', 132]]) {
-    await writeFile(path.join(audioDir, `${title}.wav`), halfLoudWav(beats / 2));
+  // Each song's stems are in the key its locator says: Morning Light (G), River Wide (Bb), Still Waters (Em).
+  for (const [title, beats, tonic, minor] of [['Morning Light', 135, 67, false], ['River Wide', 123, 70, false], ['Still Waters', 132, 64, true]]) {
+    await writeFile(path.join(audioDir, `${title}.wav`), halfLoudWav(beats / 2, tonic, minor));
   }
   fake = spawn('python3', [path.join(root, 'remote_script/fake_live/fake_live_server.py'), '--port', String(livePort), '--audio-dir', audioDir], { stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((resolve, reject) => {
@@ -242,6 +257,44 @@ async function main() {
     tap($('#clearSolosBtn'));
     await until(() => !state.tracks.some((t) => t.soloed) && $('#clearSolosBtn').classList.contains('hidden'));
     return shown || 'Clear solos was not shown';`);
+
+  // ---- the key heard in the stems -----------------------------------------------------------------
+  await check('a song\'s key is heard in its stems: shown instead of a wrong locator key, and marked', `
+    // Wait until each song has been listened to (its stems are in the locators' keys).
+    await until(() => state.rows.every((r) => r.keyCheck && r.keyCheck.status !== 'listening'), 15000);
+    const before = state.rows.map((r) => r.keyCheck.status).join(',');
+    return before === 'match,match,match' || before === 'match,match,unclear' || 'statuses ' + before;`);
+
+  // Re-export Morning Light's stems in A: its locator still says G.
+  const mlFile = path.join(audioDir, 'Morning Light.wav');
+  await writeFile(mlFile, halfLoudWav(135 / 2, 69, false));
+  await check('when the stems are in A but the locator says G, Ablecon shows A and says the locator differs', `
+    send('refresh');
+    const ml = () => state.rows.find((r) => r.name === 'Morning Light');
+    await until(() => ml().keyCheck && ml().keyCheck.status === 'differs', 15000);
+    if (position.playing) { send('stop'); await until(() => !position.playing); }
+    if (editing) tap($('#editBtn')); // tapping a song in Edit mode doesn't select it
+    tap(rows()[0].querySelector('.main'));
+    try {
+      await until(() => $('#nowTitle').textContent === 'Morning Light' && $('#nowKey').textContent.includes('locator says G'));
+    } catch {
+      return 'now shows "' + $('#nowTitle').textContent + '" / "' + $('#nowKey').textContent + '", row 0 is ' + state.rows[0].name + ' ' + JSON.stringify(state.rows[0].keyCheck) + ' cued ' + state.cuedId;
+    }
+    const tag = rows()[0].querySelector('.tag.key');
+    const ok = tag.textContent === 'A' && tag.classList.contains('heard') && /Your locator says G/.test(tag.title)
+      && $('#nowKey').textContent.startsWith('Key A');
+    return ok || 'tag ' + tag.textContent + ' ' + tag.className + ' "' + tag.title + '", now ' + $('#nowKey').textContent;`);
+  // Put G back for the checks after this one.
+  await writeFile(mlFile, halfLoudWav(135 / 2, 67, false));
+  await check('with the stems back in G, the key is G again with no note', `
+    send('refresh');
+    const ml = () => state.rows.find((r) => r.name === 'Morning Light');
+    await until(() => ml().keyCheck && ml().keyCheck.status === 'match', 15000);
+    const tag = rows()[0].querySelector('.tag.key');
+    // River Wide was the selected song before these checks (the ones after rely on its group being open).
+    tap(rows()[1].querySelector('.main'));
+    await until(() => $('#nowTitle').textContent === 'River Wide');
+    return (tag.textContent === 'G' && !tag.classList.contains('heard')) || 'tag ' + tag.textContent + ' ' + tag.className;`);
 
   // ---- track outputs (Dante 8x8) ---------------------------------------------------------------
   // Picks an output in a picker the way a person does: focus, choose, change.

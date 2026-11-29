@@ -164,10 +164,23 @@ function renderSetlist() {
   state.rows.forEach((row, i) => list.append(songItem(row, i)));
 }
 
+/** Where the song's key comes from: heard in the stems, or the locator (and whether they agree). */
+function keySourceText(row) {
+  const c = row.keyCheck;
+  if (!c) return '';
+  if (c.status === 'differs') return c.locator ? `Heard in the stems. Your locator says ${c.locator}.` : 'Heard in the stems (the locator has no key).';
+  if (c.status === 'match') return 'Your locator\'s key, confirmed by the stems.';
+  if (c.status === 'unclear') return 'The stems didn\'t make the key clear, so this is your locator\'s key.';
+  if (c.status === 'listening') return 'Listening to the stems for the key…';
+  return '';
+}
+
 function songItem(row, i) {
   const tags = [];
   const keyTag = keyLabel(row);
-  if (keyTag) tags.push(el('span', { class: 'tag key', title: row.semitones ? `${keyText(row.semitones)} semitones` : 'Original key' }, keyTag));
+  const differs = row.keyCheck && row.keyCheck.status === 'differs';
+  const moved = row.semitones ? `${keyText(row.semitones)} semitones. ` : '';
+  if (keyTag) tags.push(el('span', { class: `tag key${differs ? ' heard' : ''}`, title: (moved + keySourceText(row)) || 'Original key' }, keyTag));
   if (!row.missing) tags.push(tempoTag(row));
   if (row.key && row.key.pending) tags.push(el('span', { class: 'tag pending', title: 'Finishes when Live stops' }, 'Key waiting'));
   if (row.key && (row.key.warnings.length || row.key.error)) tags.push(el('span', { class: 'tag warn' }, '⚠'));
@@ -707,6 +720,11 @@ function renderPosition() {
     $('#nowTempo').textContent = bpmText(position.tempo);
     const label = keyLabel(focus);
     $('#nowKey').textContent = label && focus.originalKey ? `Key ${label}` : label;
+    const kc = focus.keyCheck;
+    $('#nowKey').title = keySourceText(focus);
+    if (kc && kc.status === 'differs' && label) {
+      $('#nowKey').append(el('span', { class: 'keynote' }, kc.locator ? ` · locator says ${kc.locator}` : ' · heard in the stems'));
+    }
     document.querySelectorAll('#sections button').forEach((b) => {
       const s = focus.sections[Number(b.dataset.i)];
       b.classList.toggle('here', Number(b.dataset.i) === secIdx);
