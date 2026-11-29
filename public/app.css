@@ -118,6 +118,9 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 .song .name { flex: 1 1 0; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .song .tags { display: flex; flex: 0 0 auto; gap: 6px; font-size: 12px; color: var(--muted); }
 .song .tag.key { min-width: 5.6em; text-align: center; }
+/* The key was heard in the stems and differs from the locator. */
+.tag.key.heard { border-color: var(--accent); color: var(--accent); }
+.now .meta .keynote { color: var(--muted); font-size: 0.9em; }
 .song .tag.tempo { min-width: 5.6em; text-align: center; }
 .song .dur { min-width: 2.6em; text-align: right; }
 @media (max-width: 600px) {

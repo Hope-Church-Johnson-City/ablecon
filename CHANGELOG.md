@@ -4,6 +4,16 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.6.0
+
+- **Ablecon hears each song's key in its stems.** If the key in a locator name is wrong (or missing),
+  Ablecon shows the key the stems are actually in. The key turns orange, and **Now Playing** adds
+  "locator says G", so you can fix the locator. Key changes count from the key heard.
+- When the stems don't make the key clear, Ablecon keeps your locator's key.
+- It listens to the harmony stems (bass, guitars, piano, keys, pads, strings; not drums, loops,
+  click, guide or vocals), only while Live is stopped, and remembers what it heard, so a set is only
+  listened to once (again if a stem file is replaced). About 15 seconds for a five-song set.
+
 ## 1.5.1
 
 - The Mac app no longer has a separate grey title bar: the window's red, yellow and green buttons sit in
