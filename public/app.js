@@ -22,8 +22,9 @@ let tapMode = 'jump';
 let renderDeferred = false;
 let tracksOpen = true;
 try { tracksOpen = localStorage.getItem('ablecon.tracksOpen') !== 'no'; } catch { /* storage blocked */ }
-let tracksMode = 'mix'; // 'mix': M and S buttons; 'out': output pickers
-try { tracksMode = localStorage.getItem('ablecon.tracksMode') === 'out' ? 'out' : 'mix'; } catch { /* storage blocked */ }
+let tracksMode = 'mix'; // 'mix': M and S buttons; 'out': output pickers; 'lvl': faders
+const TRACK_MODES = ['mix', 'out', 'lvl'];
+try { const m = localStorage.getItem('ablecon.tracksMode'); tracksMode = TRACK_MODES.includes(m) ? m : 'mix'; } catch { /* storage blocked */ }
 
 // ---- formatting --------------------------------------------------------------
 
@@ -375,8 +376,85 @@ function outputPicker(t, index, name, types) {
   return sel;
 }
 
-/** The track's controls: M and S, or its output picker. */
+// ---- volume faders ------------------------------------------------------------------------
+
+const ZERO_DB = 0.85; // Live's fader value for 0 dB
+
+/** Live's dB text as just the number, with at most two decimals: "-9.919 dB" → "-9.92",
+ * "-6.0 dB" → "-6.0", "-inf dB" → "-inf". */
+function dbText(text) {
+  const t = (text || '').replace(/\s*dB$/, '');
+  const m = /^(-?\d+)\.(\d+)$/.exec(t);
+  if (!m || m[2].length <= 2) return t;
+  return Number(`${m[1]}.${m[2]}`).toFixed(2);
+}
+// While a fader is dragged, its position goes to Live about 15 times a second (not only when it
+// stops), so Live and the dB reading move along with it; the last position always gets sent.
+const FADER_EVERY_MS = 60;
+const faderSends = new Map(); // channel index -> { last: time sent, timer, value }
+
+function sendVolume(index, name, value, now = false) {
+  const s = faderSends.get(index) || { last: 0, timer: null, value };
+  s.value = value;
+  faderSends.set(index, s);
+  const go = () => {
+    clearTimeout(s.timer);
+    s.timer = null;
+    s.last = Date.now();
+    send('setVolume', { track: index, name, value: s.value });
+  };
+  const wait = FADER_EVERY_MS - (Date.now() - s.last);
+  if (now || wait <= 0) go();
+  else if (!s.timer) s.timer = setTimeout(go, wait); // the latest position goes when the time's up
+}
+
+/** A fader for one channel (index -1: the master), with Live's dB reading next to it. */
+function fader(index, name, volume) {
+  if (!volume) return el('span', { class: 'no-out', title: `${name} has no fader` }, '–');
+  // Back to 0 dB: double-click the reading, or Option-click the fader or the reading.
+  const toZero = (e) => {
+    e.preventDefault(); // an Option-click doesn't first drag the fader to where it landed
+    e.stopPropagation();
+    range.value = String(ZERO_DB);
+    sendVolume(index, name, ZERO_DB, true);
+  };
+  const db = el('span', {
+    class: `db${Math.abs(volume.value - ZERO_DB) > 0.002 ? ' off0' : ''}`, 'data-vol': String(index),
+    title: 'Double-click or Option-click for 0 dB',
+    ondblclick: toZero,
+    onmousedown: (e) => { if (e.altKey) toZero(e); },
+  }, dbText(volume.text));
+  const range = el('input', {
+    type: 'range', min: '0', max: '1', step: '0.001', value: String(volume.value),
+    'aria-label': `Level of ${name}`, 'data-vol-range': String(index),
+    title: 'Option-click for 0 dB',
+    onpointerdown: (e) => { if (e.altKey) toZero(e); },
+    onmousedown: (e) => { if (e.altKey) toZero(e); },
+    onclick: (e) => { e.stopPropagation(); if (e.altKey) toZero(e); },
+    oninput: (e) => sendVolume(index, name, Number(e.target.value)),
+    onchange: (e) => { sendVolume(index, name, Number(e.target.value), true); e.target.blur(); },
+  });
+  return el('span', { class: 'fader' }, range, db);
+}
+
+/** While a fader is being dragged the panel isn't rebuilt; just update the dB readings. */
+function updateLevelReadings() {
+  const all = [...(state.tracks || []).map((t) => [t.index, t.volume]), [-1, state.masterVolume]];
+  for (const [index, volume] of all) {
+    if (!volume) continue;
+    const db = document.querySelector(`[data-vol="${index}"]`);
+    if (db) {
+      db.textContent = dbText(volume.text);
+      db.classList.toggle('off0', Math.abs(volume.value - ZERO_DB) > 0.002);
+    }
+    const range = document.querySelector(`[data-vol-range="${index}"]`);
+    if (range && range !== document.activeElement) range.value = String(volume.value);
+  }
+}
+
+/** The track's controls: M and S, its output picker, or its fader. */
 function trackControls(t) {
+  if (tracksMode === 'lvl' && t.volume !== undefined) return fader(t.index, t.name, t.volume);
   if (tracksMode === 'out' && state.outputChoices && t.output) {
     const types = usefulTypes(t, state.outputChoices.types[t.index]);
     if (!types.length) return el('span', { class: 'no-out', title: `${t.name} has no audio output to choose` }, '–');
@@ -388,6 +466,11 @@ function trackControls(t) {
 /** The master's output, the presets, and the hint, for the Outputs view. */
 function renderOutputsBar() {
   const out = tracksMode === 'out';
+  const lvl = tracksMode === 'lvl';
+  const hasFaders = (state.tracks || []).some((t) => t.volume !== undefined);
+  $('#levelsBar').classList.toggle('hidden', !lvl || !hasFaders || !tracksOpen);
+  $('#tracks').classList.toggle('levels', lvl);
+  if (lvl) $('#masterLevel').replaceChildren(el('span', { class: 'olabel' }, 'Master'), fader(-1, 'Master', state.masterVolume));
   document.querySelectorAll('.tracks-mode button').forEach((b) => {
     const on = b.dataset.tmode === tracksMode;
     b.classList.toggle('on', on);
@@ -395,11 +478,14 @@ function renderOutputsBar() {
   });
   const choices = state.outputChoices;
   const hint = $('#tracksHint');
-  if (!out) hint.innerHTML = '<b>M</b> mutes, <b>S</b> solos. Tap a group’s name to open or close it.';
+  if (lvl) hint.textContent = hasFaders
+    ? 'Drag a fader to set that channel’s level in Live; it’s heard straight away. Option-click a fader, or double-click its level, for 0 dB.'
+    : 'Faders need the newer Remote Script: on the Mac running Live, choose File → Install Remote Script in Ableton Live…, then restart Live.';
+  else if (!out) hint.innerHTML = '<b>M</b> mutes, <b>S</b> solos. Tap a group’s name to open or close it.';
   else if (!choices) hint.textContent = 'Changing outputs needs the newer Remote Script: on the Mac running Live, choose File → Install Remote Script in Ableton Live…, then restart Live.';
   else hint.textContent = 'Pick where each track goes. Changes are heard straight away. A preset sets every track with the same name at once (every Bass, in every song).';
   $('#outputsBar').classList.toggle('hidden', !out || !choices || !tracksOpen);
-  $('#clearSolosBtn').classList.toggle('hidden', out || !(state.tracks || []).some((t) => t.soloed));
+  $('#clearSolosBtn').classList.toggle('hidden', out || lvl || !(state.tracks || []).some((t) => t.soloed));
   if (!out || !choices) return;
   const masterRow = $('#masterOut');
   const picker = state.masterOutput ? outputPicker({ output: state.masterOutput, parents: [] }, -1, 'Master', [choices.external]) : null;
@@ -444,6 +530,7 @@ function renderTracks() {
   const active = document.activeElement;
   if (active && active.matches('select, input') && $('.mixer').contains(active)) {
     tracksDeferred = true;
+    updateLevelReadings();
     return;
   }
   tracksDeferred = false;
@@ -775,7 +862,7 @@ $('#nextSectionBtn').onclick = () => send(state && state.pendingJump ? 'cancelJu
 $('#clearSolosBtn').onclick = () => send('clearSolos');
 document.querySelectorAll('.tracks-mode button').forEach((b) => {
   b.onclick = () => {
-    tracksMode = b.dataset.tmode === 'out' ? 'out' : 'mix';
+    tracksMode = TRACK_MODES.includes(b.dataset.tmode) ? b.dataset.tmode : 'mix';
     try { localStorage.setItem('ablecon.tracksMode', tracksMode); } catch { /* storage blocked */ }
     if (!tracksOpen) {
       tracksOpen = true;

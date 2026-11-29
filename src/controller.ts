@@ -13,7 +13,7 @@ import { keyCheck, type HeardKey } from './keydetect.ts';
  * The Remote Script version this app expects (keep equal to SCRIPT_VERSION in
  * remote_script/Ablecon/handlers.py; a test checks this).
  */
-export const EXPECTED_SCRIPT_VERSION = '1.6.0';
+export const EXPECTED_SCRIPT_VERSION = '1.7.0';
 
 /** True when Live is running an older Ablecon Remote Script than this app needs. */
 export function isOlderScript(running: string | null): boolean {
@@ -25,7 +25,7 @@ export function isOlderScript(running: string | null): boolean {
   }
   return false;
 }
-import type { Cue, KeyOp, MixerTrack, OutputChoices, OutputPreset, Position, SetlistFile, SetlistSettings, Song, TrackInfo, TrackOutput } from './types.ts';
+import type { Cue, KeyOp, MixerTrack, OutputChoices, OutputPreset, Position, SetlistFile, SetlistSettings, Song, TrackInfo, TrackOutput, TrackVolume } from './types.ts';
 
 /** The parts of LiveClient the controller uses (so tests can pass a stub). */
 export interface LiveLink extends EventEmitter {
@@ -84,6 +84,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
   /** The key heard in a song's stems (set by the server's KeyDetector; undefined: not yet). */
   heardKey: (songId: string) => HeardKey | null | undefined = () => undefined;
   masterOutput: TrackOutput | null = null; // where the master goes (null with an older Remote Script)
+  masterVolume: TrackVolume | null = null; // the master fader (null with an older Remote Script)
   outputChoices: OutputChoices | null = null; // null until read, or with an older Remote Script
   private choicesFor = ''; // the track list the choices were read for
   private mixerRead = 0; // newest track-list read; older replies are dropped
@@ -163,6 +164,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       warnings: this.parseWarnings,
       tracks: this.tracks,
       masterOutput: this.masterOutput,
+      masterVolume: this.masterVolume,
       outputChoices: this.outputChoices,
       outputPresets: this.outputPresets.map((p) => ({ name: p.name, tracks: Object.keys(p.outputs).length })),
       settings: this.file.settings,
@@ -232,11 +234,35 @@ export class Controller extends EventEmitter<ControllerEvents> {
    * queue on purpose: a mute must not wait behind a slow key change.
    */
   async refreshTracks(): Promise<void> {
+    // Moving a fader makes Live report a change many times a second: read once at a time, and
+    // once more afterwards if anything changed meanwhile, rather than piling up reads.
+    if (this.mixerBusy) {
+      this.mixerAgain = true;
+      return this.mixerBusy;
+    }
+    this.mixerBusy = (async () => {
+      try {
+        do {
+          this.mixerAgain = false;
+          await this.readMixer();
+        } while (this.mixerAgain);
+      } finally {
+        this.mixerBusy = null;
+      }
+    })();
+    return this.mixerBusy;
+  }
+
+  private mixerBusy: Promise<void> | null = null;
+  private mixerAgain = false;
+
+  private async readMixer(): Promise<void> {
     const read = ++this.mixerRead;
-    const { tracks, master } = await this.live.call<{ tracks: MixerTrack[]; master?: { output: TrackOutput } | null }>('mixer');
+    const { tracks, master } = await this.live.call<{ tracks: MixerTrack[]; master?: { output: TrackOutput; volume?: TrackVolume | null } | null }>('mixer');
     if (read !== this.mixerRead) return;
     this.tracks = tracks;
     this.masterOutput = master?.output ?? null;
+    this.masterVolume = master?.volume ?? null;
     // What each track's output can be set to only changes when tracks are added, removed or moved.
     const shape = tracks.map((t) => `${t.index}:${t.name}:${t.parents.join('/')}`).join('|');
     if (shape !== this.choicesFor) {
@@ -248,6 +274,37 @@ export class Controller extends EventEmitter<ControllerEvents> {
       }
       this.choicesFor = shape;
     }
+    this.emit('state');
+  }
+
+  // ---- volume faders ----------------------------------------------------------------------
+
+  /**
+   * Move one channel's fader (index -1: the master) to Live's value (0..1; 0.85 is 0 dB). Skips
+   * the command queue, like mutes, and takes effect at once, also while playing.
+   */
+  async setVolume(index: number, name: string, value: number): Promise<void> {
+    if (!Number.isFinite(value)) throw new Error('A fader level must be a number.');
+    if (index !== -1) {
+      const track = this.tracks.find((t) => t.index === index);
+      if (!track || track.name !== name) {
+        void this.refreshTracks().catch(() => {});
+        throw new Error(`Track "${name}" has moved or been renamed in Live; try again.`);
+      }
+    }
+    let reply: { volume: TrackVolume | null };
+    try {
+      reply = await this.live.call('set_volume', { track: index, ...(index === -1 ? {} : { trackName: name }), value: Math.max(0, Math.min(1, value)) });
+    } catch (err) {
+      if (/unknown method/.test((err as Error).message)) {
+        throw new Error('Faders need the newer Remote Script: choose File → Install Remote Script in Ableton Live…, then restart Live.');
+      }
+      throw err;
+    }
+    // Show the new level at once; Live's own report follows.
+    this.mixerRead++;
+    if (index === -1) this.masterVolume = reply.volume;
+    else this.tracks = this.tracks.map((t) => (t.index === index ? { ...t, volume: reply.volume } : t));
     this.emit('state');
   }
 

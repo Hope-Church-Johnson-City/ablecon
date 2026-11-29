@@ -151,6 +151,11 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   locator key with an orange tag and "locator says …"; unclear → locator key. Only while Live is
   stopped, never blocks the server (yields while working), answers cached in `ablecon-waveforms/keys.json`
   by clips, file size/date and `METHOD`. Checked on Jeremy's real set.
+- Faders (Tracks panel **Levels**; Remote Script `set_volume`, `mixer` reports `volume {value, text}`):
+  every channel, groups and the master; sent ~15 times a second while dragging (not only when let go);
+  mixer reads coalesced; readings are Live's text as a number with ≤2 decimals and no "dB"; Option-click
+  or double-click the reading for 0 dB (0.85). Fakes read like Live 12 (0.7 = -6.0, 0.5 = -14.0, up to
+  three decimals). Checked on Jeremy's real Live 12 set.
 - Section loops, six looks (per device; **Ableton** is the default), outdated Remote Script warning,
   phone layout.
 - One-click updates (`src/update.ts`, `app/main.js`): newer GitHub release found at launch and every 6 h,

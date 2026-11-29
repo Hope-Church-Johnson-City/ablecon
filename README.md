@@ -231,6 +231,17 @@ A song with no section locators still gets its sections from the Sections track,
   - Changes take effect immediately, even mid-song, and changes you make in Live show up on every device
     within a fraction of a second. Solo needs Remote Script 1.2.0 or newer (**File → Install Remote Script
     in Ableton Live…**, then restart Live). **Hide** folds the whole panel away on that device.
+- **Levels** (the third switch at the top of the Tracks panel) gives every channel a volume fader: the
+  tracks outside groups (click, guide…), each song's group (its fader is in the group's row), every
+  track inside a group, and the master at the top.
+  - Dragging moves the fader in Live straight away, also while playing; while you drag, the position
+    goes to Live about 15 times a second, so Live and the reading follow your finger.
+  - The reading is Live's own level, as a number with at most two decimals (Live's "-9.919 dB" shows
+    as -9.92; "-inf" is silent). A level away from 0 dB is orange.
+  - **Option-click** a fader, or double-click its reading, to put it back to 0 dB.
+  - Faders moved in Live show up on every device; moving one on the page never piles up requests to
+    Live (it reads the mixer once at a time while you drag).
+  - Needs Remote Script 1.7.0 or newer.
 - **Outputs** (the switch at the top of the Tracks panel, next to **Mute / Solo**) shows where each
   track's sound goes, Live's **Audio To**, and lets you change it:
   - Each track's picker offers the outputs of your audio interface (Out 1–8 one by one and in pairs, for
@@ -625,7 +636,9 @@ Methods: `ping`, `state`, `cues`, `play`, `continue`, `stop`, `jump {beats}`, `t
 `mute {track, trackName, muted}`, `solo {track, trackName, soloed}`, `clear_solos`, `play_from {beats}`,
 `restore_tempo`, `jump_at {at, to}`, `cancel_jump`, `audio_clips {start, end}` (each audio clip's file,
 start marker, warp markers and mute, for the waveform), `outputs` (the interface's outputs and what each
-track's output can be set to), `set_output {track, trackName, type, channel}` (track -1 is the master). Replies are split into chunks of
+track's output can be set to), `set_output {track, trackName, type, channel}` (track -1 is the master), `set_volume {track, trackName,
+value}` (Live's fader value 0..1, where 0.85 is 0 dB and 1 is +6 dB; track -1 is the master; `mixer`
+reports each track's and the master's `volume` as `{value, text}`). Replies are split into chunks of
 6000 ASCII characters to stay under macOS's 9216-byte UDP datagram limit.
 
 ### Tests

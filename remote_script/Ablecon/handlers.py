@@ -5,7 +5,7 @@ something JSON-serialisable. Nothing here imports Live modules, so the same
 code runs under the unit tests with a fake Song.
 """
 
-SCRIPT_VERSION = "1.6.0"
+SCRIPT_VERSION = "1.7.0"
 
 # Class name Live reports for its built-in "Pitch" MIDI effect.
 PITCH_DEVICE_CLASS = "MidiPitcher"
@@ -319,6 +319,18 @@ def _output_of(track):
             "channel": _display_name(_safe(lambda: track.output_routing_channel))}
 
 
+def _volume_of(track):
+    """A track's volume fader: Live's value (0..1; 0.85 is 0 dB, 1 is +6 dB) and the text Live shows."""
+    param = _safe(lambda: track.mixer_device.volume)
+    if param is None:
+        return None
+    value = _safe(lambda: float(param.value))
+    if value is None:
+        return None
+    text = _safe(lambda: param.str_for_value(param.value)) or _safe(lambda: str(param))
+    return {"value": value, "text": text}
+
+
 def mixer(song, args):
     """Every track with its mute state and output, in Live's order (grouped tracks included),
     and the master track's output."""
@@ -333,9 +345,11 @@ def mixer(song, args):
             "soloed": bool(_safe(lambda: track.solo, False)),
             "mutedViaSolo": bool(_safe(lambda: track.muted_via_solo, False)),
             "output": _output_of(track),
+            "volume": _volume_of(track),
         })
     master = _safe(lambda: song.master_track)
-    return {"tracks": result, "master": {"output": _output_of(master)} if master is not None else None}
+    return {"tracks": result,
+            "master": {"output": _output_of(master), "volume": _volume_of(master)} if master is not None else None}
 
 
 def mixer_signature(song):
@@ -344,9 +358,11 @@ def mixer_signature(song):
     return (tuple((t.name, bool(t.mute), bool(_safe(lambda: t.solo, False)),
                    bool(_safe(lambda: t.muted_via_solo, False)),
                    _display_name(_safe(lambda: t.output_routing_type)),
-                   _display_name(_safe(lambda: t.output_routing_channel)))
+                   _display_name(_safe(lambda: t.output_routing_channel)),
+                   round(_safe(lambda: t.mixer_device.volume.value, 0) or 0, 4))
                   for t in song.tracks),
-            _display_name(_safe(lambda: master.output_routing_channel)) if master is not None else None)
+            _display_name(_safe(lambda: master.output_routing_channel)) if master is not None else None,
+            round(_safe(lambda: master.mixer_device.volume.value, 0) or 0, 4) if master is not None else None)
 
 
 def outputs(song, args):
@@ -372,6 +388,20 @@ def _pick(options, name, what):
         if _display_name(option) == name:
             return option
     raise RequestError("%s '%s' isn't available in Live" % (what, name))
+
+
+def set_volume(song, args):
+    """Move a track's volume fader (track -1: the master) to a value between Live's min and max."""
+    if int(args.get("track", 0)) == -1:
+        track = song.master_track
+    else:
+        track = _track_checked(song, args)
+    param = _safe(lambda: track.mixer_device.volume)
+    if param is None:
+        raise RequestError("this track has no volume fader")
+    value = _num(args, "value")
+    param.value = max(param.min, min(param.max, value))
+    return {"volume": _volume_of(track)}
 
 
 def set_output(song, args):
@@ -563,4 +593,5 @@ HANDLERS = {
     "clear_solos": clear_solos,
     "outputs": outputs,
     "set_output": set_output,
+    "set_volume": set_volume,
 }

@@ -4,6 +4,17 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.7.0
+
+- **Faders.** In the Tracks panel, a new **Levels** view (next to **Mute / Solo** and **Outputs**) gives
+  every channel a fader: each track, each song's group (in its header) and the master (at the top).
+  Dragging moves the fader in Live straight away, also while playing, and the level (as Live shows
+  it, e.g. -9.92) follows as you drag. A level away from 0 turns orange. **Option-click** a fader, or
+  double-click its level, to put it back to 0 dB. Faders moved in Live show up on every device.
+- Needs the new Remote Script (1.7.0): choose **File → Install Remote Script in Ableton Live…**, then
+  restart Live. Ablecon reminds you if Live still has the old one; everything else keeps working until
+  then.
+
 ## 1.6.0
 
 - **Ablecon hears each song's key in its stems.** If the key in a locator name is wrong (or missing),
