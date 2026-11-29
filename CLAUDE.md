@@ -135,6 +135,12 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   a page called "Ablecon" exists, never over a page with keys on it. Existing setups (Jeremy's Mac, the
   church tracks computer) keep their own buttons. The test checks the page uses only actions and
   feedbacks the module has. Same caveat: tested against the stand-in Companion only.
+- Oh CRAP! on the Stream Deck page (1.9.0, for the church tracks computer): once, Ablecon places preset
+  `panic` (`controls.importPreset`, mode reference) in row 2/column 4 of the page with the most
+  Ablecon keys (read with `controls.watchControl`: presetRef or actions on an Ablecon connection),
+  only if that key is empty and no Oh CRAP! key exists; remembered in `companion-state.json` in
+  userData so a removed button stays removed; a page Ablecon just added always gets it; never while
+  Live plays. Tested in `test/companion-setup.test.ts` against the stand-in.
 - Waveform in the now panel: all stems mixed (not click/guide/Sections/muted), lined up by warp
   markers, section bands and names, bar lines, played part bright; built in the background with
   `afconvert`, cached in `ablecon-waveforms/` next to the setlist; plain line until ready.

@@ -9,8 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import {
-  buttonPageTarget, companionUrl, describeStep, ensureCompanion, MODULE_ID, packageVersion, planCompanion,
-  type CompanionConnection, type CompanionPage,
+  buttonPageTarget, companionUrl, describeStep, ensureCompanion, keyInfo, MODULE_ID, packageVersion, PANIC_KEY, planCompanion,
+  planPanicButton, type CompanionConnection, type CompanionPage, type ControlConfig, type KeyInfo,
 } from '../src/companion.ts';
 
 // The module's own action and feedback lists (plain JS, in the module's folder).
@@ -39,12 +39,19 @@ interface FakeConn extends CompanionConnection {
 }
 
 /** A stand-in Companion: just the module and connection calls Ablecon makes. */
-async function fakeCompanion(start: { installed?: string[]; connections?: FakeConn[]; refuseInstall?: string; pages?: FakePage[] } = {}) {
+/** A key's settings as Companion's controls.watchControl gives them (only what Ablecon reads). */
+type KeyConfig = ControlConfig;
+
+async function fakeCompanion(start: {
+  installed?: string[]; connections?: FakeConn[]; refuseInstall?: string; pages?: FakePage[]; keys?: Record<string, KeyConfig>;
+} = {}) {
   const state = {
+    keys: new Map(Object.entries(start.keys ?? {})),
     installed: [...(start.installed ?? [])],
     connections: new Map((start.connections ?? []).map((c) => [c.id, { ...c }])),
     pages: start.pages ?? [freshPage()],
     imported: [] as Buffer[],
+    placed: [] as Array<Record<string, unknown>>,
     calls: [] as string[],
   };
   let upload: { id: string; data: Buffer } | null = null;
@@ -131,12 +138,34 @@ async function fakeCompanion(start: { installed?: string[]; connections?: FakeCo
           for (const [, id] of ids) used.add(remap[id] ?? `new:${id}`);
           const controls: FakePage['controls'] = {};
           for (const [row, cols] of Object.entries(pending.page.controls)) {
-            for (const col of Object.keys(cols)) (controls[Number(row)] ??= {})[Number(col)] = `imported-${row}-${col}`;
+            for (const [col, key] of Object.entries(cols)) {
+              const id = `imported-${state.pages.length}-${row}-${col}`;
+              (controls[Number(row)] ??= {})[Number(col)] = id;
+              const ref = (key as KeyConfig).presetRef;
+              const from = ref?.connectionId ?? '';
+              state.keys.set(id, { presetRef: ref ? { ...ref, connectionId: remap[from] ?? from } : null });
+            }
           }
           const page: FakePage = { name: pending.page.name, controls, usesConnections: [...used] };
           if (input.targetPage === -1) state.pages.push(page);
           else state.pages[input.targetPage - 1] = page;
           return reply(remap);
+        }
+        case 'controls.watchControl': {
+          if (!state.keys.has(input.controlId)) return fail(`Control ${input.controlId} not found`);
+          return reply({ type: 'init', config: state.keys.get(input.controlId), runtime: {} });
+        }
+        case 'controls.importPreset': {
+          // Companion 5.1 puts the preset on the key, deleting whatever was there.
+          const { pageNumber, row, column } = input.location;
+          const pg = state.pages[pageNumber - 1];
+          const c = state.connections.get(input.connectionId);
+          if (!pg || !c) return reply(null);
+          const id = `preset-${nextId++}`;
+          (pg.controls[row] ??= {})[column] = id;
+          state.keys.set(id, { presetRef: { connectionId: input.connectionId, moduleId: c.moduleId, presetId: input.presetId } });
+          state.placed.push({ ...input });
+          return reply(id);
         }
         case 'instances.connections.setEnabled':
           state.connections.get(input.connectionId)!.enabled = input.enabled;
@@ -408,4 +437,147 @@ test("the button page in the repo: Jeremy's 15-key layout, using only what the m
     pkg.build.extraResources.some((r: { from: string; filter?: string[] }) => r.from === 'companion-module' && r.filter?.includes('*.companionconfig')),
     'the installer includes the button page',
   );
+});
+
+// ---- the Oh CRAP! button -----------------------------------------------------------------
+
+/** The church's Stream Deck page: the kit's 14 keys (row 3, key 5 empty), on a page called "PAGE". */
+function churchSetup(connectionId = 'c9', pageName = 'PAGE') {
+  const presets = [
+    ['song_1', 'song_2', 'song_3', 'song_4', 'song_5'],
+    ['song_6', 'song_7', 'song_8', 'song_9', 'song_10'],
+    ['toggle_play', 'stop', 'next_song', 'next_section'],
+  ];
+  const keys: Record<string, KeyConfig> = { w1: {}, w2: {} };
+  const controls: FakePage['controls'] = {};
+  presets.forEach((row, r) => row.forEach((presetId, c) => {
+    const id = `k${r}${c}`;
+    (controls[r] ??= {})[c] = id;
+    keys[id] = { presetRef: { connectionId, moduleId: MODULE_ID, presetId } };
+  }));
+  const pages: FakePage[] = [{ name: 'Worship', controls: { 0: { 0: 'w1', 1: 'w2' } } }, { name: pageName, controls }];
+  return { pages, keys };
+}
+
+async function stateFile() {
+  return path.join(await mkdtemp(path.join(os.tmpdir(), 'ablecon-companion-state-')), 'companion-state.json');
+}
+
+test('which keys are Ablecon keys, and where Oh CRAP! goes', () => {
+  const ids = new Set(['c9']);
+  assert.deepEqual(keyInfo({ presetRef: { connectionId: 'c9', moduleId: MODULE_ID, presetId: 'stop' } }, ids), { connectionId: 'c9', panic: false });
+  assert.deepEqual(keyInfo({ presetRef: { connectionId: 'c9', moduleId: MODULE_ID, presetId: 'panic' } }, ids), { connectionId: 'c9', panic: true });
+  assert.deepEqual(keyInfo({ presetRef: { connectionId: 'o1', moduleId: 'generic-osc', presetId: 'panic' } }, ids), { connectionId: null, panic: false });
+  const plain = (definitionId: string, connectionId = 'c9') => ({ steps: { 0: { action_sets: { down: [{ connectionId, definitionId }], up: [] } } } });
+  assert.deepEqual(keyInfo(plain('next_song'), ids), { connectionId: 'c9', panic: false }, 'a key made by hand with an Ablecon action');
+  assert.deepEqual(keyInfo(plain('panic'), ids), { connectionId: 'c9', panic: true });
+  assert.deepEqual(keyInfo(plain('panic', 'x'), ids), { connectionId: null, panic: false }, "another module's action");
+  assert.deepEqual(keyInfo(null, ids), { connectionId: null, panic: false });
+
+  const { pages: fp, keys: fk } = churchSetup();
+  const pages = fp.map((p, i) => page(i + 1, p.name, p.controls));
+  const keys = new Map<string, KeyInfo>(Object.entries(fk).map(([id, k]) => [id, keyInfo(k, ids)]));
+  assert.deepEqual(planPanicButton(pages, keys), { do: 'panic', page: 2, ...PANIC_KEY, connectionId: 'c9' }, 'the page with the Ablecon keys, whatever it is called');
+  assert.deepEqual(PANIC_KEY, { row: 2, column: 4 }, 'the bottom-right key of 15');
+  assert.deepEqual(planPanicButton([pages[0]], keys), { skip: 'no-page' });
+  const taken = page(2, 'PAGE', { ...pages[1].controls, 2: { ...pages[1].controls[2], 4: 'w2' } });
+  assert.deepEqual(planPanicButton([pages[0], taken], keys), { skip: 'taken' }, 'never over a key with something on it');
+  keys.set('w1', { connectionId: 'c9', panic: true });
+  assert.deepEqual(planPanicButton(pages, keys), { skip: 'present' }, 'an Oh CRAP! button anywhere: none added');
+  assert.match(describeStep({ do: 'panic', page: 2, row: 2, column: 4, connectionId: 'c9' }), /added the Oh CRAP! button to page 2 \(row 3, key 5\)/);
+});
+
+test("the church's Companion gets Oh CRAP! in the empty key of its Ablecon page, once, and a removed one stays removed", async () => {
+  const fake = await fakeCompanion({ installed: ['1.2.1'], connections: [conn()], ...churchSetup() });
+  try {
+    const tgz = await modulePackage();
+    const file = await stateFile();
+    const result = await ensureCompanion({ tgz, ablePort: 8420, url: fake.url, buttons: BUTTONS, stateFile: file });
+    assert.equal(result.state, 'ok');
+    assert.deepEqual(result.state === 'ok' && result.steps.map((s) => s.do), ['install', 'upgrade', 'panic']);
+    assert.equal(result.state === 'ok' && result.panicButton, 'placed');
+    assert.deepEqual(fake.state.placed, [{ connectionId: 'c9', presetId: 'panic', location: { pageNumber: 2, row: 2, column: 4 }, variableValues: null, mode: 'reference' }]);
+    assert.equal(fake.state.pages.length, 2, 'no page added');
+    assert.deepEqual(fake.state.pages[0].controls, { 0: { 0: 'w1', 1: 'w2' } }, 'the other page is untouched');
+    assert.equal(Object.values(fake.state.pages[1].controls).flatMap((r) => Object.values(r)).length, 15);
+    assert.equal(JSON.parse(await readFile(file, 'utf8')).panicButton.outcome, 'placed', 'remembered');
+
+    fake.state.calls.length = 0;
+    const again = await ensureCompanion({ tgz, ablePort: 8420, url: fake.url, buttons: BUTTONS, stateFile: file });
+    assert.deepEqual(again.state === 'ok' && again.steps, [], 'the next minute: nothing to do');
+    assert.ok(!fake.state.calls.includes('controls.watchControl'), "the keys aren't read again");
+
+    delete fake.state.pages[1].controls[2][4]; // Jeremy removes it
+    await ensureCompanion({ tgz, ablePort: 8420, url: fake.url, buttons: BUTTONS, stateFile: file });
+    assert.equal(fake.state.pages[1].controls[2][4], undefined, 'not put back');
+    assert.equal(fake.state.placed.length, 1);
+  } finally {
+    await fake.close();
+  }
+});
+
+test('Oh CRAP! is never added over a key in use, or when there is one already', async () => {
+  const taken = churchSetup();
+  taken.pages[1].controls[2][4] = 'w2';
+  const fake = await fakeCompanion({ installed: ['1.3.0'], connections: [conn({ moduleVersionId: '1.3.0' })], ...taken });
+  try {
+    const file = await stateFile();
+    const result = await ensureCompanion({ tgz: await modulePackage(), ablePort: 8420, url: fake.url, stateFile: file });
+    assert.equal(result.state === 'ok' && result.panicButton, 'taken');
+    assert.equal(fake.state.pages[1].controls[2][4], 'w2', 'the key keeps what was on it');
+    assert.deepEqual(fake.state.placed, []);
+  } finally {
+    await fake.close();
+  }
+  const present = churchSetup();
+  present.keys.w1 = { presetRef: { connectionId: 'c9', moduleId: MODULE_ID, presetId: 'panic' } };
+  const fake2 = await fakeCompanion({ installed: ['1.3.0'], connections: [conn({ moduleVersionId: '1.3.0' })], ...present });
+  try {
+    const result = await ensureCompanion({ tgz: await modulePackage(), ablePort: 8420, url: fake2.url, stateFile: await stateFile() });
+    assert.equal(result.state === 'ok' && result.panicButton, 'present');
+    assert.deepEqual(fake2.state.placed, []);
+  } finally {
+    await fake2.close();
+  }
+});
+
+test('Oh CRAP! waits while Live plays, and a fresh Companion gets it with the button page', async () => {
+  const fake = await fakeCompanion({ installed: ['1.3.0'], connections: [conn({ moduleVersionId: '1.3.0' })], ...churchSetup() });
+  try {
+    const tgz = await modulePackage();
+    const file = await stateFile();
+    const playing = await ensureCompanion({ tgz, ablePort: 8420, url: fake.url, stateFile: file, busy: () => true });
+    assert.deepEqual(playing.state === 'ok' && [playing.steps, playing.panicButton], [[], undefined]);
+    assert.deepEqual(fake.state.placed, [], 'nothing while Live plays');
+    const stopped = await ensureCompanion({ tgz, ablePort: 8420, url: fake.url, stateFile: file });
+    assert.equal(stopped.state === 'ok' && stopped.panicButton, 'placed', 'tried again once Live stopped');
+  } finally {
+    await fake.close();
+  }
+
+  const fresh = await fakeCompanion();
+  try {
+    const result = await ensureCompanion({ tgz: await modulePackage(), ablePort: 8420, url: fresh.url, buttons: BUTTONS, stateFile: await stateFile() });
+    assert.deepEqual(result.state === 'ok' && result.steps.map((s) => s.do), ['install', 'add', 'buttons', 'panic']);
+    const [c] = [...fresh.state.connections.values()];
+    assert.deepEqual(fresh.state.placed.map((p) => [p.connectionId, p.location]), [[c.id, { pageNumber: 1, row: 2, column: 4 }]]);
+  } finally {
+    await fresh.close();
+  }
+});
+
+test('without a place to remember it, Ablecon leaves Oh CRAP! alone (and reads no keys)', async () => {
+  const fake = await fakeCompanion({ installed: ['1.3.0'], connections: [conn({ moduleVersionId: '1.3.0' })], ...churchSetup() });
+  try {
+    const result = await ensureCompanion({ tgz: await modulePackage(), ablePort: 8420, url: fake.url });
+    assert.deepEqual(result.state === 'ok' && [result.steps, result.panicButton], [[], undefined]);
+    assert.ok(!fake.state.calls.includes('controls.watchControl'));
+  } finally {
+    await fake.close();
+  }
+});
+
+test('the Mac app gives Ablecon a place to remember the Oh CRAP! button', async () => {
+  const main = await readFile(path.join(root, 'app/main.js'), 'utf8');
+  assert.match(main, /stateFile: path\.join\(app\.getPath\('userData'\), 'companion-state\.json'\)/);
 });

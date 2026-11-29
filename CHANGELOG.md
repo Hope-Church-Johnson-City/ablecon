@@ -4,6 +4,14 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.9.0
+
+- **Stream Deck:** after this update, Ablecon puts the **OH CRAP!** button on your Ablecon page in
+  Companion by itself (the bottom-right key, which was empty), on any Mac where Ablecon and Companion
+  both run, such as the tracks computer. It only uses that key if nothing is on it, does nothing if
+  there's already an OH CRAP! button, does it only once (remove it and it stays removed), and never
+  while Live is playing.
+
 ## 1.8.0
 
 - **Oh CRAP!** (a panic button, red, under Play and Stop). Pressed while a song plays: the song's
