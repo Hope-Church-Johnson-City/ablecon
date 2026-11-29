@@ -94,6 +94,52 @@ class Clip(object):
         self._pitch = int(value)
 
 
+class VolumeParameter(object):
+    """A track's volume fader as Live exposes it: value 0..1, where 0.85 is 0 dB and 1 is +6 dB.
+    The dB text follows what Live 12 showed on Jeremy's set: 1.0 is +6.0 dB, 0.85 0.0 dB, 0.7 -6.0 dB,
+    0.5 -14.0 dB (40 dB per unit down to 0.4), steeper below that, and 0 is -inf dB."""
+    min = 0.0
+    max = 1.0
+
+    def __init__(self, value=0.85):
+        self._value = float(value)
+
+    @property
+    def value(self):
+        return self._value
+
+    @value.setter
+    def value(self, v):
+        v = float(v)
+        if v < self.min or v > self.max:
+            raise ValueError("Invalid value")  # Live refuses values outside the range
+        self._value = v
+
+    def str_for_value(self, v):
+        import math
+        if v <= 0.0001:
+            return "-inf dB"
+        if v >= 0.4:
+            db = (v - 0.85) * 40.0
+        else:
+            db = -18.0 + 40.0 * math.log10(v / 0.4)  # steeper towards -inf
+        # Like Live: up to three decimals, at least one ("-9.919 dB", "0.041 dB", "-6.0 dB").
+        text = ("%.3f" % db).rstrip("0")
+        if text.endswith("."):
+            text += "0"
+        if text in ("-0.0", "0.0"):
+            text = "0.0"
+        return text + " dB"
+
+    def __str__(self):
+        return self.str_for_value(self._value)
+
+
+class MixerDevice(object):
+    def __init__(self):
+        self.volume = VolumeParameter()
+
+
 class Routing(object):
     """A RoutingType or RoutingChannel: Live identifies them by the name it shows."""
     def __init__(self, display_name):
@@ -169,6 +215,7 @@ class Track(Routable):
         self.song = None  # set by Song, so muted_via_solo can look at the other tracks
         self._clips = clips or []
         self.devices = devices or []
+        self.mixer_device = MixerDevice()
         # Live 12: a track in a group goes to the group (named after it), others to "Main". A MIDI
         # track with no instrument sends MIDI, so its choices are MIDI ports.
         if midi and not devices:
@@ -214,6 +261,7 @@ class MasterTrack(Routable):
 
     def __init__(self):
         self._init_routing(EXT_OUT, "1/2")
+        self.mixer_device = MixerDevice()
 
     def _types(self):
         return [EXT_OUT]

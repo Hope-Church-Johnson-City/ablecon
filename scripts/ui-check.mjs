@@ -438,6 +438,110 @@ async function main() {
     renderPosition();
     return before !== after || 'the played part looks the same as the unplayed part';`);
 
+  // ---- volume faders (Levels) -----------------------------------------------------------------
+  const faderHelpers = `
+    const faderOf = (name, group) => chip(name, group).querySelector('input[type=range]');
+    const drag = async (range, values) => {
+      range.focus();
+      for (const v of values) { range.value = String(v); range.dispatchEvent(new Event('input', { bubbles: true })); await wait(20); }
+      range.dispatchEvent(new Event('change', { bubbles: true }));
+    };`;
+
+  await check('Levels gives every channel a fader with its level in dB, and the master one at the top', `
+    ${faderHelpers}
+    tap($('[data-tmode=lvl]'));
+    await until(() => !$('#levelsBar').classList.contains('hidden') && !!faderOf('Bass', 'Rivr Wide'));
+    const ms = chip('Bass', 'Rivr Wide').querySelector('.ms');
+    const bassIndex = state.tracks.find((t) => t.name === 'Bass' && t.parents[0] === 'Rivr Wide').index;
+    const reading = $('[data-vol="' + bassIndex + '"]').textContent;
+    const master = $('#masterLevel input[type=range]');
+    return (!ms && reading === '0.0' && master && Math.abs(Number(master.value) - 0.85) < 0.001) || 'M/S hidden ' + !ms + ', reading ' + reading + ', master ' + (master && master.value);`);
+
+  await check('dragging a fader moves it in Live, the reading follows; double-click puts it back to 0 dB', `
+    ${faderHelpers}
+    const bass = () => state.tracks.find((t) => t.name === 'Bass' && t.parents[0] === 'Rivr Wide');
+    await drag(faderOf('Bass', 'Rivr Wide'), [0.8, 0.75, 0.7, 0.65]);
+    await until(() => Math.abs(bass().volume.value - 0.65) < 0.001);
+    await until(() => $('[data-vol="' + bass().index + '"]').textContent === dbText(bass().volume.text) && bass().volume.text !== '0.0 dB');
+    const moved = $('[data-vol="' + bass().index + '"]');
+    const marked = moved.classList.contains('off0');
+    moved.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await until(() => Math.abs(bass().volume.value - 0.85) < 0.001 && $('[data-vol="' + bass().index + '"]').textContent === '0.0');
+    return marked || "a level away from 0 dB is not marked";`);
+
+  await check('while a fader is being dragged (not let go yet), Live and the dB reading already follow it', `
+    ${faderHelpers}
+    const keys = () => state.tracks.find((t) => t.name === 'Keys 1' && t.parents[0] === 'Rivr Wide');
+    const range = faderOf('Keys 1', 'Rivr Wide');
+    const reading = () => $('[data-vol="' + keys().index + '"]').textContent;
+    range.focus();
+    let midDrag = null;
+    // A steady drag: a small step every 20 ms for 0.8 s, never pausing and never letting go.
+    for (let i = 1; i <= 40; i++) {
+      range.value = String(0.85 - i * 0.005);
+      range.dispatchEvent(new Event('input', { bubbles: true }));
+      await wait(20);
+      if (i === 30) midDrag = { reading: reading(), live: keys().volume.value };
+    }
+    range.dispatchEvent(new Event('change', { bubbles: true }));
+    await until(() => Math.abs(keys().volume.value - 0.65) < 0.001);
+    send('setVolume', { track: keys().index, name: 'Keys 1', value: 0.85 });
+    await until(() => Math.abs(keys().volume.value - 0.85) < 0.001);
+    return (midDrag.reading !== '0.0' && midDrag.live < 0.8) || 'mid-drag reading ' + midDrag.reading + ', Live at ' + midDrag.live;`);
+
+  await check('Option-click a fader, or its reading, puts it back to 0 dB; a plain click doesn\'t', `
+    ${faderHelpers}
+    const keys = () => state.tracks.find((t) => t.name === 'Keys 1' && t.parents[0] === 'Rivr Wide');
+    const at = (v) => until(() => Math.abs(keys().volume.value - v) < 0.001);
+    const press = (target, altKey) => {
+      target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, altKey }));
+      target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, altKey }));
+      target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, altKey }));
+    };
+    send('setVolume', { track: keys().index, name: 'Keys 1', value: 0.6 });
+    await at(0.6);
+    await until(() => Math.abs(Number(faderOf('Keys 1', 'Rivr Wide').value) - 0.6) < 0.001);
+    press(faderOf('Keys 1', 'Rivr Wide'), false);
+    await wait(200);
+    const plainKept = Math.abs(keys().volume.value - 0.6) < 0.001;
+    press(faderOf('Keys 1', 'Rivr Wide'), true); // Option-click on the fader
+    await at(0.85);
+    const faderZero = Math.abs(Number(faderOf('Keys 1', 'Rivr Wide').value) - 0.85) < 0.001;
+    send('setVolume', { track: keys().index, name: 'Keys 1', value: 0.6 });
+    await at(0.6);
+    press($('[data-vol="' + keys().index + '"]'), true); // Option-click on the reading
+    await at(0.85);
+    await until(() => $('[data-vol="' + keys().index + '"]').textContent === '0.0');
+    return (plainKept && faderZero) || 'plain click kept the level ' + plainKept + ', fader shows 0 dB ' + faderZero;`);
+
+  await check('levels show just the number with at most two decimals: Live\'s "-9.924 dB" reads "-9.92"', `
+    ${faderHelpers}
+    const keys = () => state.tracks.find((t) => t.name === 'Keys 1' && t.parents[0] === 'Rivr Wide');
+    send('setVolume', { track: keys().index, name: 'Keys 1', value: 0.6019 });
+    await until(() => keys().volume.text === '-9.924 dB');
+    await until(() => $('[data-vol="' + keys().index + '"]').textContent === '-9.92');
+    send('setVolume', { track: keys().index, name: 'Keys 1', value: 0.85 });
+    await until(() => keys().volume.text === '0.0 dB' && $('[data-vol="' + keys().index + '"]').textContent === '0.0');
+    return true;`);
+
+  await check('the master fader moves Live\'s master; readings stay live while a fader is held', `
+    ${faderHelpers}
+    const master = $('#masterLevel input[type=range]');
+    await drag(master, [0.8, 0.7]);
+    await until(() => Math.abs(state.masterVolume.value - 0.7) < 0.001);
+    // Hold another fader (focused): a change made elsewhere (in Live) still shows in its reading.
+    faderOf('Keys 1', 'Rivr Wide').focus();
+    const bass = state.tracks.find((t) => t.name === 'Bass' && t.parents[0] === 'Rivr Wide');
+    send('setVolume', { track: bass.index, name: 'Bass', value: 0.5 });
+    await until(() => $('[data-vol="' + bass.index + '"]').textContent !== '0.0');
+    faderOf('Keys 1', 'Rivr Wide').blur();
+    // Back to 0 dB for the checks after this one.
+    send('setVolume', { track: bass.index, name: 'Bass', value: 0.85 });
+    send('setVolume', { track: -1, name: 'Master', value: 0.85 });
+    await until(() => Math.abs(state.masterVolume.value - 0.85) < 0.001);
+    tap($('[data-tmode=out]')); // the phone check below covers the Outputs view
+    return true;`);
+
   // ---- phone width -----------------------------------------------------------------
   // (The Tracks panel is left in Outputs here, so the phone check covers the pickers too.)
   win.setContentSize(375, 812);
@@ -445,6 +549,14 @@ async function main() {
   await check('fits a phone screen (no sideways scrolling)', `
     await wait(100);
     const over = document.documentElement.scrollWidth - window.innerWidth;
+    return over <= 1 || 'page is ' + over + 'px too wide';`);
+
+  await check('the Levels view fits a phone screen', `
+    tap($('[data-tmode=lvl]'));
+    await until(() => !!document.querySelector('#tracks input[type=range]'));
+    await wait(100);
+    const over = document.documentElement.scrollWidth - window.innerWidth;
+    tap($('[data-tmode=out]'));
     return over <= 1 || 'page is ' + over + 'px too wide';`);
 
   await check('the waveform fits a phone screen', `

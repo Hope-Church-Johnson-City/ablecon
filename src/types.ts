@@ -101,6 +101,13 @@ export interface MixerTrack {
   soloed?: boolean; // missing with a Remote Script older than 1.2.0
   mutedViaSolo: boolean; // silent because another track is soloed
   output?: TrackOutput; // missing with a Remote Script older than 1.6.0
+  volume?: TrackVolume | null; // missing with a Remote Script older than 1.7.0
+}
+
+/** A volume fader: Live's value (0..1; 0.85 is 0 dB, 1 is +6 dB) and the text Live shows ("-3.2 dB"). */
+export interface TrackVolume {
+  value: number;
+  text: string | null;
 }
 
 /** Where a track's audio goes, by the names Live shows in "Audio To": a type ("Ext. Out", "Master",

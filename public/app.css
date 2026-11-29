@@ -195,6 +195,13 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .out-row select, .out-row input { min-width: 0; flex: 1 1 140px; height: 34px; font: inherit; font-size: 14px; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 0 8px; }
 .out-row button { flex: 0 0 auto; }
 select.out { flex: 0 0 auto; width: 86px; height: 34px; padding: 0 4px; font-size: 13px; border-radius: 7px; background: var(--bg); color: var(--text); border: 1px solid var(--line); }
+/* Levels: a fader per channel. */
+.tracks.levels .chips { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.fader { flex: 0 1 150px; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.fader input[type="range"] { flex: 1; min-width: 60px; height: 30px; margin: 0; accent-color: var(--accent); }
+.fader .db { flex: 0 0 auto; width: 58px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); cursor: default; -webkit-user-select: none; user-select: none; }
+.fader .db.off0 { color: var(--accent); }
+#masterLevel .fader { flex: 1 1 auto; }
 .no-out { flex: 0 0 auto; width: 86px; text-align: center; color: var(--muted); }
 select.out.moved { border-color: var(--accent); color: var(--accent); font-weight: 700; }
 .tgroup { border: 1px solid var(--line); border-radius: var(--r-btn); background: var(--bg); }

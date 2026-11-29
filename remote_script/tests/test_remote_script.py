@@ -249,7 +249,8 @@ class DispatcherTests(unittest.TestCase):
         self.assertEqual(len(tracks), 6)
         self.assertEqual(tracks[3], {"index": 3, "name": "Keys", "parents": ["Stems"], "isGroup": False,
                                      "muted": False, "soloed": False, "mutedViaSolo": False,
-                                     "output": {"type": "Stems", "channel": ""}})
+                                     "output": {"type": "Stems", "channel": ""},
+                                     "volume": {"value": 0.85, "text": "0.0 dB"}})
         before = handlers.mixer_signature(self.song)
         res = request(self.d, "mute", {"track": 3, "trackName": "Keys", "muted": True})
         self.assertEqual(res["result"], {"muted": True})
@@ -261,10 +262,34 @@ class DispatcherTests(unittest.TestCase):
         self.assertIn("muted", request(self.d, "mute", {"track": 3})["error"])
         self.assertFalse(request(self.d, "mute", {"track": 99, "muted": True})["ok"])
 
+    def test_set_volume_moves_a_fader_and_the_master(self):
+        before = handlers.mixer_signature(self.song)
+        res = request(self.d, "set_volume", {"track": 3, "trackName": "Keys", "value": 0.7})
+        self.assertEqual(res["result"]["volume"]["value"], 0.7)
+        self.assertEqual(self.song.tracks[3].mixer_device.volume.value, 0.7)
+        self.assertNotEqual(handlers.mixer_signature(self.song), before, "Ablecon hears about it")
+        res = request(self.d, "set_volume", {"track": 3, "trackName": "Keys", "value": 1.4})
+        self.assertEqual(res["result"]["volume"]["value"], 1.0, "kept inside Live's range (+6 dB)")
+        request(self.d, "set_volume", {"track": 3, "trackName": "Keys", "value": -1})
+        self.assertEqual(self.song.tracks[3].mixer_device.volume.value, 0.0)
+        res = request(self.d, "set_volume", {"track": -1, "value": 0.6})
+        self.assertEqual(self.song.master_track.mixer_device.volume.value, 0.6)
+        self.assertEqual(request(self.d, "mixer")["result"]["master"]["volume"]["value"], 0.6)
+        self.assertIn("renamed", request(self.d, "set_volume", {"track": 3, "trackName": "Pad", "value": 0.5})["error"])
+        self.assertIn("value", request(self.d, "set_volume", {"track": 3, "trackName": "Keys"})["error"])
+
+    def test_fake_faders_read_like_live_12(self):
+        # The readings Live 12 gave on Jeremy's set, so the fake shows the same text.
+        param = self.song.tracks[3].mixer_device.volume
+        for value, text in [(1.0, "6.0 dB"), (0.85, "0.0 dB"), (0.7, "-6.0 dB"), (0.5, "-14.0 dB"), (0.0, "-inf dB"),
+                            (0.6019, "-9.924 dB"), (0.851, "0.04 dB")]:
+            self.assertEqual(param.str_for_value(value), text)
+
     def test_mixer_reports_outputs(self):
         res = request(self.d, "mixer")["result"]
         self.assertEqual(res["tracks"][0]["output"], {"type": "Main", "channel": ""})  # Click (Live 12: "Main")
-        self.assertEqual(res["master"], {"output": {"type": "Ext. Out", "channel": "1/2"}})
+        self.assertEqual(res["master"], {"output": {"type": "Ext. Out", "channel": "1/2"},
+                                         "volume": {"value": 0.85, "text": "0.0 dB"}})
 
     def test_outputs_lists_the_interface_outputs_and_each_tracks_choices(self):
         res = request(self.d, "outputs")["result"]

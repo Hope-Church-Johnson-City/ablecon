@@ -31,6 +31,17 @@ export class FakeLive {
   // As Live 12 reports it: the master is "Main", a group's output is named after the group, other
   // tracks are offered too (to record one into another), and only Ext. Out has channel names.
   outputs = new Map<number, { type: string; channel: string }>([[-1, { type: FakeLive.EXT, channel: '1/2' }]]);
+  // Volume faders, as Live has them: 0..1, 0.85 is 0 dB. Index -1 is the master. The dB text follows
+  // what Live 12 showed on Jeremy's set: 1.0 +6.0, 0.85 0.0, 0.7 -6.0, 0.5 -14.0, 0 -inf.
+  volumes = new Map<number, number>();
+  volumeOf(index: number): { value: number; text: string } {
+    const value = this.volumes.get(index) ?? 0.85;
+    const db = value <= 0.0001 ? null : value >= 0.4 ? (value - 0.85) * 40 : -18 + 40 * Math.log10(value / 0.4);
+    // Like Live: up to three decimals, at least one ("-9.919 dB", "0.041 dB", "-6.0 dB").
+    let text = db === null ? '-inf' : db.toFixed(3).replace(/0+$/, '').replace(/\.$/, '.0');
+    if (text === '-0.0') text = '0.0';
+    return { value, text: `${text} dB` };
+  }
   outputOf(index: number): { type: string; channel: string } {
     const t = this.set.tracks[index];
     return this.outputs.get(index) ?? { type: index >= 0 && t?.parents.length ? t.parents[0] : 'Main', channel: '' };
@@ -197,8 +208,19 @@ export class FakeLive {
           muted: this.muted.has(t.index),
           ...(this.oldScript ? {} : { soloed: this.soloed.has(t.index) }),
           mutedViaSolo: this.soloed.size > 0 && !this.soloed.has(t.index),
-          ...(this.oldScript ? {} : { output: this.outputOf(t.index) }),
-        })), ...(this.oldScript ? {} : { master: { output: this.outputOf(-1) } }) };
+          ...(this.oldScript ? {} : { output: this.outputOf(t.index), volume: this.volumeOf(t.index) }),
+        })), ...(this.oldScript ? {} : { master: { output: this.outputOf(-1), volume: this.volumeOf(-1) } }) };
+      case 'set_volume': {
+        if (this.oldScript) throw new Error("unknown method 'set_volume'");
+        const index = Number(args.track);
+        if (index !== -1) {
+          const t = s.tracks[index];
+          if (!t || (args.trackName !== undefined && t.name !== args.trackName)) throw new Error('track was renamed or moved');
+        }
+        if (typeof args.value !== 'number') throw new Error("missing argument 'value'");
+        this.volumes.set(index, Math.max(0, Math.min(1, args.value)));
+        return { volume: this.volumeOf(index) };
+      }
       case 'outputs':
         if (this.oldScript) throw new Error("unknown method 'outputs'");
         return { external: FakeLive.EXT, channels: FakeLive.CHANNELS, tracks: s.tracks.map((t) => ({ index: t.index, types: this.outputTypes(t.index) })) };
