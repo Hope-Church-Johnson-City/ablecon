@@ -442,12 +442,17 @@ on the same Mac by itself, as soon as both are running (at launch, then checked 
   15-key layout from Jeremy's Mac (below). On a new Companion, whose only page is blank, it becomes
   page 1; otherwise it's added as a new page at the end, so no page of yours is replaced. A Companion
   that already had an Ablecon connection keeps its own buttons: there, **File → Set Up Stream Deck
-  (Companion)** offers to add the page when Companion has none called "Ablecon".
+  (Companion)** offers to add the page when Companion has none called "Ablecon";
+- once, it puts the **OH CRAP!** button in the bottom-right key of the Ablecon button page. That page
+  is found by its Ablecon keys, whatever it's called (on a Companion set up from the kit it may be
+  "PAGE"). The button goes in only if that key is empty and there's no OH CRAP! button anywhere yet.
+  Ablecon remembers that it did this (`companion-state.json` next to the setlist), so if you remove
+  the button it stays removed. A button page Ablecon adds itself always gets it.
 
 ```
    Song 1   Song 2   Song 3      Song 4         Song 5
    Song 6   Song 7   Song 8      Song 9         Song 10
-   Play     Stop     Next song   Next section   (empty)
+   Play     Stop     Next song   Next section   OH CRAP!
 ```
 
 It never changes anything while Live is playing (switching the module version restarts it in Companion

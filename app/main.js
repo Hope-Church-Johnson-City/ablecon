@@ -249,6 +249,8 @@ async function keepCompanionSetUp({ interactive = false, addButtons = false } = 
       busy: () => server.controller.position.playing,
       buttons: bundledButtons(),
       addButtons,
+      // Remembers that the Oh CRAP! button was dealt with, so one Jeremy removes stays removed.
+      stateFile: path.join(app.getPath('userData'), 'companion-state.json'),
     });
     // Log changes, and each change of state (not every quiet minute).
     for (const step of result.steps ?? []) if (result.state === 'ok') logCompanion(companion.describeStep(step));
