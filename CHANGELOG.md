@@ -4,6 +4,17 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.8.0
+
+- **Oh CRAP!** (a panic button, red, under Play and Stop). Pressed while a song plays: the song's
+  stems fade out over 2 bars (click and guide keep going), Live stops, and the next section is ready;
+  the button turns green and says where it will resume. Pressed again: that section plays straight
+  away and the stems fade back in over 2 bars to the levels they had. Pressed during the fade-out: it
+  fades straight back up and the song keeps playing. If Live is started another way while the song is
+  faded out, the levels come back by themselves.
+- **Stream Deck:** a ready-made **OH CRAP!** button in the Ablecon presets (red; yellow while fading;
+  green "RESUME" with the section), from Stream Deck module 1.3.0.
+
 ## 1.7.0
 
 - **Faders.** In the Tracks panel, a new **Levels** view (next to **Mute / Solo** and **Outputs**) gives

@@ -93,6 +93,8 @@ export function variableDefinitions() {
     remaining: { name: 'Time left in the current song (m:ss)' },
     set_length: { name: 'Total running time of the setlist (m:ss)' },
     jump_countdown: { name: '"Next section" countdown, e.g. "Chorus in 5" (empty when not waiting)' },
+    panic: { name: 'Oh CRAP! (panic): Ready, Fading out, Stopped, or Fading in' },
+    panic_resume: { name: 'Where Oh CRAP! resumes (the next section), after it stopped the song' },
   };
   for (let i = 1; i <= MAX_SONGS; i++) defs[`song_${i}`] = { name: `Setlist song ${i}` };
   for (let i = 1; i <= MAX_SECTIONS; i++) defs[`section_${i}`] = { name: `Section ${i} of the current song` };
@@ -110,6 +112,9 @@ export function variableValues(state, position, linkUp) {
   const nextSection = focus ? (secIdx >= 0 ? focus.sections[secIdx + 1] : focus.sections.find((s) => s.start > beats)) : null;
 
   values.connected = linkUp && state?.connected ? 'Yes' : 'No';
+  const panic = state?.panic ?? { phase: 'idle', resume: null };
+  values.panic = { idle: 'Ready', fadingOut: 'Fading out', stopped: 'Stopped', fadingIn: 'Fading in' }[panic.phase] ?? 'Ready';
+  values.panic_resume = panic.phase === 'stopped' ? panic.resume ?? '' : '';
   values.transport = position?.playing ? 'Playing' : 'Stopped';
   values.song_name = focus?.name ?? '';
   values.song_number = focus ? songs.indexOf(focus) + 1 : '';
@@ -153,6 +158,10 @@ function findTrack(state, name, group) {
 
 export const checks = {
   playing: (state, position) => !!position?.playing,
+  /** PANIC is fading the song out or back in. */
+  panic_fading: (state) => state?.panic?.phase === 'fadingOut' || state?.panic?.phase === 'fadingIn',
+  /** PANIC has stopped the song; the next press resumes. */
+  panic_stopped: (state) => state?.panic?.phase === 'stopped',
   live_connected: (state, position, linkUp) => !!(linkUp && state?.connected),
   /** Song n is the one playing or ready. */
   song_active: (state, position, linkUp, o) => {
@@ -199,6 +208,7 @@ export function commandFor(actionId, o, state) {
     case 'play': return ['play', {}];
     case 'stop': return ['stop', {}];
     case 'toggle_play': return ['togglePlay', {}];
+    case 'panic': return ['panic', {}];
     case 'next_song': return ['nextSong', {}];
     case 'previous_song': return ['previousSong', {}];
     case 'cue_song': return ['cueNumber', { number: Number(o.number) }];

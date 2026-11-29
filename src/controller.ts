@@ -8,6 +8,8 @@ import * as setlist from './setlist.ts';
 import * as store from './store.ts';
 import { planPreset, presetFromTracks, presetKey } from './outputs.ts';
 import { keyCheck, type HeardKey } from './keydetect.ts';
+import { fadeAt, fadeMs, panicTargets, resumePoint, type PanicPhase, type PanicTarget } from './panic.ts';
+import type { AudioTrackInfo } from './waveform.ts';
 
 /**
  * The Remote Script version this app expects (keep equal to SCRIPT_VERSION in
@@ -172,6 +174,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       position: this.position,
       pendingJump: this.pendingJump,
       barBeats: barBeats(this.signature),
+      panic: { phase: this.panicPhase, resume: this.panicResume?.label ?? null },
     };
   }
 
@@ -275,6 +278,163 @@ export class Controller extends EventEmitter<ControllerEvents> {
       this.choicesFor = shape;
     }
     this.emit('state');
+  }
+
+  // ---- PANIC ---------------------------------------------------------------------------------
+  // Press 1 (playing): fade the song's stems out over 2 bars, stop, and get the next section ready.
+  // Press 2: play that section and fade back in to the levels from before. Pressed while fading out:
+  // fade straight back in and keep playing. If Live is started some other way while faded out, the
+  // levels come back by themselves.
+
+  panicPhase: PanicPhase = 'idle';
+  private panicSaved: PanicTarget[] = []; // faders and their levels before the panic
+  private panicNow = new Map<number, number>(); // where each fader is during a fade
+  private panicResume: { songId: string; beats: number; label: string } | null = null;
+  private panicCancel: (() => void) | null = null;
+  private panicSelf = false; // Ablecon itself is starting or stopping Live for the panic
+  /** For tests: how long a fade takes (otherwise 2 bars at the playing tempo). */
+  panicFadeMs: number | null = null;
+  fadeStepMs = 40;
+
+  private panicMs(): number {
+    return this.panicFadeMs ?? fadeMs(this.position.tempo, barBeats(this.signature));
+  }
+
+  private setPanic(phase: PanicPhase): void {
+    this.panicPhase = phase;
+    this.emit('state');
+  }
+
+  /** Move the panic faders to `to` (index → level) over `ms`. False if another fade took over. */
+  private async panicFadeTo(to: Map<number, number>, ms: number): Promise<boolean> {
+    this.panicCancel?.();
+    let cancelled = false;
+    this.panicCancel = () => (cancelled = true);
+    const from = new Map(this.panicSaved.map((t) => [t.index, this.panicNow.get(t.index) ?? t.level]));
+    const t0 = Date.now();
+    for (;;) {
+      if (cancelled) return false;
+      const k = ms > 0 ? (Date.now() - t0) / ms : 1;
+      await Promise.all(this.panicSaved.map((t) => {
+        const value = fadeAt(from.get(t.index)!, to.get(t.index) ?? t.level, k);
+        this.panicNow.set(t.index, value);
+        return this.live.call('set_volume', { track: t.index, trackName: t.name, value }).catch(() => {});
+      }));
+      if (k >= 1) break;
+      await new Promise((r) => setTimeout(r, this.fadeStepMs));
+    }
+    if (cancelled) return false;
+    this.panicCancel = null;
+    return true;
+  }
+
+  private async panicFadeIn(): Promise<void> {
+    this.setPanic('fadingIn');
+    const done = await this.panicFadeTo(new Map(this.panicSaved.map((t) => [t.index, t.level])), this.panicMs());
+    if (done && this.panicPhase === 'fadingIn') {
+      this.panicSaved = [];
+      this.panicNow.clear();
+      this.panicResume = null;
+      this.setPanic('idle');
+      void this.refreshTracks().catch(() => {});
+    }
+  }
+
+  private async panicFadeOut(): Promise<void> {
+    this.setPanic('fadingOut');
+    const done = await this.panicFadeTo(new Map(this.panicSaved.map((t) => [t.index, 0])), this.panicMs());
+    if (!done || this.panicPhase !== 'fadingOut') return;
+    await this.panicStopAndCue();
+  }
+
+  /** Stop Live and leave the playhead at the start of the next section. */
+  private async panicStopAndCue(): Promise<void> {
+    const resume = this.panicResume;
+    this.panicSelf = true;
+    try {
+      await this.run(async () => {
+        if (this.position.playing) await this.markStopped();
+        if (!resume) return;
+        const here = songAt(this.songs, this.position.beats);
+        if (resume.songId === here?.id) await this.live.call('jump', { beats: resume.beats });
+        else await this.prepare(resume.songId, { jump: true, beats: resume.beats });
+      });
+    } finally {
+      this.panicSelf = false;
+    }
+    this.setPanic('stopped');
+  }
+
+  async pressPanic(): Promise<void> {
+    switch (this.panicPhase) {
+      case 'idle': {
+        if (!this.position.playing) {
+          this.notice('info', 'Oh CRAP! works while Live is playing.');
+          return;
+        }
+        const song = songAt(this.songs, this.position.beats);
+        if (!song) {
+          this.notice('warn', 'Live isn\'t in a song, so there\'s nothing for Oh CRAP! to fade.');
+          return;
+        }
+        await this.refreshTracks();
+        const { tracks } = await this.live.call<{ tracks: AudioTrackInfo[] }>('audio_clips', { start: song.start, end: song.end });
+        const targets = panicTargets(song, tracks, this.tracks, this.file.settings.sectionsTrack);
+        if (!targets.length) {
+          this.notice('warn', 'Oh CRAP! needs the newer Remote Script, or couldn\'t find this song\'s stems to fade.');
+          return;
+        }
+        const nextId = this.nextSongId(song.id);
+        this.panicSaved = targets;
+        this.panicNow = new Map(targets.map((t) => [t.index, t.level]));
+        this.panicResume = resumePoint(song, this.position.beats, nextId ? this.song(nextId) : null);
+        await this.panicFadeOut();
+        return;
+      }
+      case 'fadingOut':
+        // Pressed again while fading out: undo, fade back in, keep playing.
+        await this.panicFadeIn();
+        return;
+      case 'stopped': {
+        const resume = this.panicResume;
+        this.panicSelf = true;
+        try {
+          if (resume) await this.run(() => this.startAt(resume.beats));
+        } finally {
+          this.panicSelf = false;
+        }
+        await this.panicFadeIn();
+        return;
+      }
+      case 'fadingIn': {
+        // Pressed while fading back in: panic again from where the playhead is now.
+        const song = songAt(this.songs, this.position.beats);
+        if (song) {
+          const nextId = this.nextSongId(song.id);
+          this.panicResume = resumePoint(song, this.position.beats, nextId ? this.song(nextId) : null);
+        }
+        await this.panicFadeOut();
+        return;
+      }
+    }
+  }
+
+  /** Live started or stopped while a panic was under way, not by Ablecon's PANIC itself. */
+  private panicOnTransport(prev: Position, pos: Position): void {
+    if (this.panicSelf || this.panicPhase === 'idle') return;
+    if (this.panicPhase === 'stopped' && pos.playing && !prev.playing) {
+      // Played some other way while faded out: never leave the song silent. But Live reports the
+      // position every tick, and a report sent just before PANIC stopped it can arrive just after,
+      // still saying "playing": ask Live whether it really is playing before fading back in.
+      void this.live.call<Position>('state').then((now) => {
+        if (now.playing && this.panicPhase === 'stopped' && !this.panicSelf) void this.panicFadeIn();
+        else if (!now.playing) this.position = { ...this.position, playing: false };
+      }).catch(() => {});
+    } else if (this.panicPhase === 'fadingOut' && !pos.playing && prev.playing) {
+      // Stopped during the fade: finish the panic (next section ready, levels remembered).
+      this.panicCancel?.();
+      void this.panicStopAndCue();
+    }
   }
 
   // ---- volume faders ----------------------------------------------------------------------
@@ -441,6 +601,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
     const prev = this.position;
     this.position = pos;
     this.emit('position', pos);
+    if (pos.playing !== prev.playing) this.panicOnTransport(prev, pos);
     if (!pos.playing && prev.playing && this.scanWanted) {
       void this.run(() => this.scanTempos()).catch((err) => this.notice('error', err.message));
     }
@@ -711,6 +872,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
     try {
       await this.live.call('play_from', { beats });
       this.position = { ...this.position, beats, playing: true }; // Live's report lags a tick
+      this.panicStarted();
       return;
     } catch (err) {
       if (!/unknown method/.test((err as Error).message)) throw err;
@@ -724,6 +886,12 @@ export class Controller extends EventEmitter<ControllerEvents> {
     await playing;
     await this.live.call('jump', { beats });
     this.position = { ...this.position, beats, playing: true };
+    this.panicStarted();
+  }
+
+  /** Ablecon started playback (Play, ▶, a Stream Deck button): never leave a panicked song silent. */
+  private panicStarted(): void {
+    if (!this.panicSelf && this.panicPhase === 'stopped') void this.panicFadeIn();
   }
 
   private waitForPlaying(ms: number): Promise<void> {

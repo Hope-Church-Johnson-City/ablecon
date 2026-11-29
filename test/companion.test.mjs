@@ -122,12 +122,29 @@ test('presets: every button uses a real action and feedback, and the connection 
   const ids = structure.flatMap((s) => s.definitions);
   assert.equal(new Set(ids).size, ids.length, 'no preset listed twice');
   for (const id of ids) assert.ok(presets[id], `preset ${id} exists`);
-  const actionIds = new Set(['play', 'stop', 'toggle_play', 'next_song', 'previous_song', 'cue_song', 'start_song', 'next_section', 'cancel_jump', 'jump_section', 'loop_section', 'loop_off', 'mute_track', 'solo_track', 'clear_solos', 'reread']);
+  const actionIds = new Set(['play', 'stop', 'toggle_play', 'panic', 'next_song', 'previous_song', 'cue_song', 'start_song', 'next_section', 'cancel_jump', 'jump_section', 'loop_section', 'loop_off', 'mute_track', 'solo_track', 'clear_solos', 'reread']);
   for (const p of Object.values(presets)) {
     for (const a of p.steps[0].down) assert.ok(actionIds.has(a.actionId), `action ${a.actionId}`);
     for (const f of p.feedbacks) assert.ok(checks[f.feedbackId], `feedback ${f.feedbackId}`);
   }
   assert.match(presets.song_1.style.text, /\$\(mydeck:song_1\)/);
+});
+
+test('PANIC: the action sends panic, and the button shows fading, stopped (resume where) and ready', () => {
+  assert.deepEqual(commandFor('panic', {}, null), ['panic', {}]);
+  const { presets } = presetDefinitions('mydeck');
+  assert.equal(presets.panic.steps[0].down[0].actionId, 'panic');
+  assert.equal(presets.panic.style.text, 'OH\\nCRAP!', 'the button is called Oh CRAP!');
+  assert.match(presets.panic.name, /^Oh CRAP!/);
+  const st = (phase, resume = null) => ({ panic: { phase, resume } });
+  assert.equal(checks.panic_fading(st('fadingOut')), true);
+  assert.equal(checks.panic_fading(st('fadingIn')), true);
+  assert.equal(checks.panic_fading(st('stopped')), false);
+  assert.equal(checks.panic_stopped(st('stopped', 'Chorus 2')), true);
+  assert.equal(checks.panic_stopped(st('idle')), false);
+  assert.equal(variableValues(st('stopped', 'Chorus 2'), null, true).panic_resume, 'Chorus 2');
+  assert.equal(variableValues(st('fadingOut'), null, true).panic, 'Fading out');
+  assert.equal(variableValues(null, null, false).panic, 'Ready');
 });
 
 test("presets: buttons come without Companion's top bar (no page/button number on the key)", () => {

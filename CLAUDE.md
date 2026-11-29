@@ -156,6 +156,13 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   mixer reads coalesced; readings are Live's text as a number with ≤2 decimals and no "dB"; Option-click
   or double-click the reading for 0 dB (0.85). Fakes read like Live 12 (0.7 = -6.0, 0.5 = -14.0, up to
   three decimals). Checked on Jeremy's real Live 12 set.
+- Oh CRAP! (panic; `src/panic.ts`, controller `pressPanic`, page `#panicBtn`, Companion action `panic`):
+  idle → fadingOut (2 bars, the song's group faders / loose stems, never click/guide/Sections) → stop
+  and cue the next section (`stopped`) → press: play it and fade back in to the saved levels. Press
+  during fade-out = undo. Started another way while stopped = fade back in, but only after asking Live
+  (`state`), since a late "playing" report arrives after a stop (the fake can send one:
+  `lateReportAfterStop`). Ablecon's own Play/▶ also fades back in. Checked on Jeremy's set (picks each
+  song's own group).
 - Section loops, six looks (per device; **Ableton** is the default), outdated Remote Script warning,
   phone layout.
 - One-click updates (`src/update.ts`, `app/main.js`): newer GitHub release found at launch and every 6 h,

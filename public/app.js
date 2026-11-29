@@ -781,6 +781,23 @@ function drawWave(row, beats) {
 
 window.addEventListener('resize', () => renderPosition());
 
+/** The Oh CRAP! (panic) button: what pressing it will do now. */
+function renderPanic() {
+  const btn = $('#panicBtn');
+  const p = (state && state.panic) || { phase: 'idle', resume: null };
+  btn.classList.toggle('fading', p.phase === 'fadingOut' || p.phase === 'fadingIn');
+  btn.classList.toggle('resume', p.phase === 'stopped');
+  const text = {
+    idle: 'Oh CRAP!',
+    fadingOut: 'Fading out… tap to undo',
+    stopped: `▶ Resume${p.resume ? `: ${p.resume}` : ''}`,
+    fadingIn: 'Fading in…',
+  }[p.phase] || 'Oh CRAP!';
+  if (btn.textContent !== text) btn.textContent = text;
+  btn.disabled = p.phase === 'idle' && !position.playing;
+  btn.dataset.phase = p.phase;
+}
+
 function renderPosition() {
   if (!state) return;
   const here = rowAt(position.beats);
@@ -790,6 +807,7 @@ function renderPosition() {
 
   const playBtn = $('#playBtn');
   playBtn.classList.toggle('active', position.playing);
+  renderPanic();
 
   if (focus) {
     const inside = here && here.songId === focus.songId;
@@ -852,6 +870,7 @@ function renderPosition() {
 
 $('#playBtn').onclick = () => send('play');
 $('#stopBtn').onclick = () => send('stop');
+$('#panicBtn').onclick = () => send('panic');
 $('#nextBtn').onclick = () => {
   const base = rowAt(position.beats) || focusRow();
   const next = base && nextAfter(base.songId);
