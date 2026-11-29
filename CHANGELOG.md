@@ -4,6 +4,15 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.9.1
+
+- **Key heard in the stems:** a song you transposed in Live yourself (the clips' Transpose) is now heard
+  in the key it plays in. Stems recorded in A and brought down 3 in Live are F#, so a locator saying F#
+  no longer shows as a conflict. When Ablecon has its own key change for the song, the key still counts
+  from the recorded one, because Ablecon sets the clips' Transpose itself.
+- A locator that names the key a song plays in after Ablecon's key change (Angels: recorded in A,
+  −3 in Ablecon, locator F#) now agrees with the stems instead of showing a conflict.
+
 ## 1.9.0
 
 - **Stream Deck:** after this update, Ablecon puts the **OH CRAP!** button on your Ablecon page in

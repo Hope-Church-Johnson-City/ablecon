@@ -175,3 +175,102 @@ test('a key heard clearly replaces the locator\'s in the setlist, and key change
     fake.close();
   }
 });
+
+// ---- the clips' Transpose in Live ----------------------------------------------------------
+
+test("the Transpose a song's stems have in Live: the clips that start in it, not click, Sections or groups", async () => {
+  const { liveTranspose } = await import('../src/planning.ts');
+  const clip = (index: number, start: number, pitch: number | null, warping: boolean | null = true) => ({ index, name: `c${index}`, start, end: start + 16, isAudio: pitch !== null, warping, pitch });
+  const track = (index: number, name: string, clips: ReturnType<typeof clip>[], over = {}) =>
+    ({ index, name, parents: [] as string[], isMidi: false, isAudio: true, isGroup: false, pitchDevices: [], clips, ...over });
+  const song = { start: 100, end: 200 };
+  const tracks = [
+    track(0, 'Click Foundations', [clip(0, 100, 0)]),
+    track(1, 'Sections', [clip(0, 100, 5)]),
+    track(2, 'Bass', [clip(0, 100, -3)]),
+    track(3, 'Keys', [clip(0, 100, -3), clip(1, 150, -3)]),
+    track(4, 'EG', [clip(0, 100, 0)]), // one stem left at 0
+    track(5, 'Pad', [clip(0, 90, 7)]), // starts in the song before
+    track(6, 'Loop', [clip(0, 120, 9, false)]), // not warped: Live can't transpose it
+  ];
+  assert.equal(liveTranspose(song, tracks, '[nokey], click, guide', 'Sections'), -3, 'most of the stems');
+  assert.equal(liveTranspose(song, [tracks[0], tracks[4]], '[nokey], click, guide', 'Sections'), 0, 'the stems at 0 (the click is not counted)');
+  assert.equal(liveTranspose({ start: 500, end: 600 }, tracks, 'click', 'Sections'), null, 'no clips');
+});
+
+test("a song transposed in Live by hand is heard in the key it sounds in, not the one it was recorded in", async () => {
+  const live = demoSet();
+  live.cues[0].name = '*First (F#)'; // what Jeremy wrote: the key it plays in
+  live.tracks[1].clips[0].pitch = -3; // Keys 1 (First's stem), brought down 3 in Live
+  const fake = new FakeLive(live);
+  const port = await fake.start();
+  const client = new LiveClient({ port, timeoutMs: 500, heartbeatMs: 60_000 });
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'ablecon-livekey-'));
+  const controller = new Controller(client, path.join(dir, 's.json'));
+  controller.scanSettleMs = 5;
+  await controller.init();
+  await client.start();
+  try {
+    const end = Date.now() + 3000;
+    while (controller.snapshot().rows.length < 2 || !controller.liveTransposes.size) {
+      if (Date.now() > end) throw new Error('timed out');
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    const first = () => controller.snapshot().rows.find((r) => r.name === 'First')!;
+    const firstId = first().songId;
+    // The stems were recorded in A.
+    controller.heardKey = (id) => (id === firstId ? { key: { pitch: 9, minor: false }, confidence: 0.95, next: { pitch: 4, minor: false }, nextConfidence: 0.6, confirmed: true, stems: 8 } : undefined);
+    assert.deepEqual(first().keyCheck, { status: 'match', heard: 'F#', locator: 'F#' }, 'A moved -3 in Live is F#: no conflict');
+    assert.equal(first().originalKey, 'F#');
+    assert.equal(first().liveTranspose, -3);
+
+    // With a key change set in Ablecon, Ablecon sets the clips' Transpose itself (absolute), so its
+    // change counts from the key the stems were recorded in.
+    await controller.setKey(firstId, 1);
+    assert.equal(first().originalKey, 'A');
+    assert.equal(first().playedKey, 'Bb', 'the clips will be at +1: A up 1');
+    assert.equal(first().liveTranspose, null);
+
+    // Transpose changed in Live by hand is read again (here, as when Live stops or the set changes).
+    await controller.setKey(firstId, null);
+    live.tracks[1].clips[0].pitch = 0;
+    await controller.readTransposes();
+    assert.deepEqual(first().keyCheck, { status: 'differs', heard: 'A', locator: 'F#' }, 'back at the recorded key');
+  } finally {
+    client.stop();
+    fake.close();
+  }
+});
+
+test("a locator naming the key a song plays in after Ablecon's key change agrees with the stems", async () => {
+  const heardA: HeardKey = { key: { pitch: 9, minor: false }, confidence: 0.95, next: { pitch: 4, minor: false }, nextConfidence: 0.6, confirmed: true, stems: 25 };
+  const Fs = { pitch: 6, minor: false };
+  // Angels on Jeremy's set: stems recorded in A, -3 in Ablecon, locator "Angels (F#)".
+  assert.deepEqual(keyCheck(heardA, Fs, true, -3), { status: 'match', heard: 'A', locator: 'F#', played: true });
+  assert.deepEqual(keyCheck(heardA, Fs, true, null), { status: 'differs', heard: 'A', locator: 'F#' }, 'no key change: they do differ');
+  assert.deepEqual(keyCheck(heardA, Fs, true, -2), { status: 'differs', heard: 'A', locator: 'F#' });
+  assert.deepEqual(keyCheck(heardA, { pitch: 9, minor: false }, true, -3), { status: 'match', heard: 'A', locator: 'A' }, 'the recorded key still agrees');
+
+  const live = demoSet();
+  live.cues[0].name = '*First (F#)';
+  const fake = new FakeLive(live);
+  const port = await fake.start();
+  const client = new LiveClient({ port, timeoutMs: 500, heartbeatMs: 60_000 });
+  const controller = new Controller(client, path.join(await mkdtemp(path.join(os.tmpdir(), 'ablecon-playedkey-')), 's.json'));
+  controller.scanSettleMs = 5;
+  await controller.init();
+  await client.start();
+  try {
+    const end = Date.now() + 3000;
+    while (controller.snapshot().rows.length < 2) { if (Date.now() > end) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 10)); }
+    const first = () => controller.snapshot().rows.find((r) => r.name === 'First')!;
+    const firstId = first().songId;
+    controller.heardKey = (id) => (id === firstId ? heardA : undefined);
+    await controller.setKey(firstId, -3);
+    assert.equal(first().keyCheck!.status, 'match');
+    assert.equal(`${first().originalKey} → ${first().playedKey}`, 'A → F#');
+  } finally {
+    client.stop();
+    fake.close();
+  }
+});

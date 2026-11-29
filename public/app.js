@@ -169,7 +169,14 @@ function renderSetlist() {
 function keySourceText(row) {
   const c = row.keyCheck;
   if (!c) return '';
+  const live = row.liveTranspose && (c.status === 'differs' || c.status === 'match')
+    ? ` (counting the stems' Transpose in Live, ${keyText(row.liveTranspose)})` : '';
+  return keySourceBase(c).replace(/^(Heard in the stems|Your locator's key, confirmed by the stems)/, (m) => m + live);
+}
+
+function keySourceBase(c) {
   if (c.status === 'differs') return c.locator ? `Heard in the stems. Your locator says ${c.locator}.` : 'Heard in the stems (the locator has no key).';
+  if (c.status === 'match' && c.played) return `Heard in the stems in ${c.heard}; with the key change it plays in ${c.locator}, as your locator says.`;
   if (c.status === 'match') return 'Your locator\'s key, confirmed by the stems.';
   if (c.status === 'unclear') return 'The stems didn\'t make the key clear, so this is your locator\'s key.';
   if (c.status === 'listening') return 'Listening to the stems for the key…';

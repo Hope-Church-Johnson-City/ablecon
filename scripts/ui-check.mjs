@@ -572,6 +572,13 @@ async function main() {
     return (stopped && resumeText === '▶ Resume: Intro' && silent && clickKept && green && fromIntro)
       || ['stopped ' + stopped, 'button "' + resumeText + '"', 'song silent ' + silent, 'click kept ' + clickKept, 'green ' + green, 'played from ' + position.beats].join(', ');`);
 
+  await check("a key heard in stems transposed in Live says it counted Live's Transpose", `
+    const t = keySourceText({ keyCheck: { status: 'match', heard: 'F#', locator: 'F#' }, liveTranspose: -3 });
+    const plain = keySourceText({ keyCheck: { status: 'match', heard: 'G', locator: 'G' }, liveTranspose: null });
+    const played = keySourceText({ keyCheck: { status: 'match', heard: 'A', locator: 'F#', played: true }, liveTranspose: null, semitones: -3 });
+    return (t === "Your locator's key, confirmed by the stems (counting the stems' Transpose in Live, -3)." && plain === "Your locator's key, confirmed by the stems."
+      && played === 'Heard in the stems in A; with the key change it plays in F#, as your locator says.') || t + ' | ' + plain + ' | ' + played;`);
+
   // ---- phone width -----------------------------------------------------------------
   // (The Tracks panel is left in Outputs here, so the phone check covers the pickers too.)
   win.setContentSize(375, 812);

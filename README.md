@@ -340,7 +340,13 @@ a key and its neighbour (A or E).
   something else (or nothing), the key turns orange and **Now Playing** says "locator says G";
   hovering over the key explains.
 - When it isn't clear (a near tie between two keys), the locator's key is shown.
-- The key heard is the key of the audio files, before Ablecon's own key changes.
+- The key heard is the key the stems play in Live. If you transposed a song's clips in Live yourself
+  (and Ablecon has no key change for it), that's counted: stems recorded in A at −3 in Live are F#.
+  Hovering over the key says so. With a key change in Ablecon, the key is the recorded one, because
+  Ablecon sets the clips' Transpose itself (its change counts from there). Transpose changed in Live is
+  noticed when Live stops or the set changes.
+- A locator may name either the recorded key or the key the song plays in after Ablecon's key change:
+  "Angels (F#)" with stems recorded in A and −3 in Ablecon agrees (shown **A → F#**, not orange).
 - Listening takes about 2–3 seconds a song, only while Live is stopped, in the background. Answers
   are kept in `ablecon-waveforms/keys.json` next to the setlist; a song is listened to again when its
   stems change or a stem file is replaced.
