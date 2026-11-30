@@ -151,6 +151,12 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
   .song .row-spacer { width: auto; overflow: visible; margin-left: 0; padding: 6px 10px; border: 1px solid transparent; }
 }
 .editing .song .row-spacer { display: none; }
+/* Session Builder: the songs in set order, and what's between each two. */
+.builder-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.builder-list .bsong { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r-btn); font-weight: 600; }
+.builder-list .bsong .num { width: 22px; color: var(--muted); font-weight: 400; text-align: right; }
+.builder-list .between { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 12px 2px 44px; font-size: 13px; color: var(--muted); min-height: 34px; }
+.builder-list .between.joined { color: var(--accent); }
 .song .edit { display: none; flex-direction: column; padding: 0 12px 12px; gap: 8px; }
 .edit-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .editing .song .edit { display: flex; }

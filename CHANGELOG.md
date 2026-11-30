@@ -4,6 +4,16 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.11.0
+
+- **Session Builder** (above the setlist, next to **Edit**): the songs in the Live set in order, showing
+  where each one stops and where two run straight into each other. **Separate** puts a STOP between two
+  songs that run together: the second song and everything after it (stems, Sections, click, guide,
+  locators and the tempo) move later in the set, after the first song's stems have finished, with a
+  short gap. Save the set in Live first (⌘S). Ablecon changes the saved set, keeps the set as it was in
+  its Backup folder, and Live opens it again by itself. Only while Live is stopped, and only when the
+  saved set is exactly what's open in Live.
+
 ## 1.10.0
 
 - **Keys from Shepherd.** Paste Shepherd's connected-app key in **Settings → Keys from Shepherd**.
