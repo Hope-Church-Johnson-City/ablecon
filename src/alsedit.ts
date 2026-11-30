@@ -34,16 +34,16 @@ interface Edit {
   text: string;
 }
 
-const fmt = (n: number) => String(Math.round(n * 1e9) / 1e9);
+export const fmt = (n: number) => String(Math.round(n * 1e9) / 1e9);
 
 /** The time a number in the file stands for, and where its digits are. */
-interface Num {
+export interface Num {
   value: number;
   from: number;
   to: number;
 }
 
-interface Tag {
+export interface Tag {
   name: string;
   attrs: string;
   start: number; // index of "<"
@@ -52,7 +52,7 @@ interface Tag {
   closing: boolean;
 }
 
-function* tags(xml: string): Generator<Tag> {
+export function* tags(xml: string): Generator<Tag> {
   const re = /<(\/?)([A-Za-z_][\w.-]*)([^>]*?)(\/?)>/g;
   for (let m = re.exec(xml); m; m = re.exec(xml)) {
     if (xml[m.index + 1] === '?' || xml[m.index + 1] === '!') continue;
@@ -61,7 +61,7 @@ function* tags(xml: string): Generator<Tag> {
 }
 
 /** An attribute's number and where it is in the file. */
-function attrNum(xml: string, tag: Tag, attr: string): Num | null {
+export function attrNum(xml: string, tag: Tag, attr: string): Num | null {
   const re = new RegExp(`\\s${attr}="(-?[0-9.eE+-]+)"`);
   const m = re.exec(tag.attrs);
   if (!m) return null;

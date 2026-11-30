@@ -4,6 +4,20 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.12.0
+
+- **Session Builder does more.** Besides **Separate**:
+  - **Join** (at a STOP): the STOP goes and the next song starts where the song before's music ends
+    (its Sections, click and guide all finished), so its stems ring on into it, the way multitrack sets
+    come.
+  - **−1 bar / +1 bar** (at a STOP): less or more silence before the next song.
+  - **↑ / ↓** on a song: move it one place earlier or later in the set.
+  - **Remove** on a song: take it out of the set; the songs after it move up.
+  Everything that belongs to a song (stems, Sections, click, guide, locators and its tempo) goes with it.
+  A song that runs straight into another has to be separated before it can be moved or removed. As with
+  Separate: save the set in Live first; Ablecon keeps the set as it was in its Backup folder, and Live
+  opens the changed set by itself.
+
 ## 1.11.0
 
 - **Session Builder** (above the setlist, next to **Edit**): the songs in the Live set in order, showing

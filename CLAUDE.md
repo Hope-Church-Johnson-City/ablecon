@@ -209,6 +209,17 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   atomic write, then `open` reloads it in Live (checked: Live reloads by itself). Only while stopped.
   Tests: `test/alsedit.test.ts`, `test/arrange.test.ts`, page checks (stubbed `separateSet`). Tried end to
   end on a copy of Jeremy's Dec 6 set.
+  1.12.0, Join / Move (↑↓) / Remove / gap ±1 bar (`src/relayout.ts`, `changeOpenSet`, controller
+  `changeSession`, command `session`): the set is cut into one block per song (locator to next song's
+  locator); each change is a new layout of the blocks; contents belong to the block they start in; each
+  changing automation lane gets a point at every block's start and end (steps at a song's start shared
+  out: first to the song before, last to the song), so a song keeps its tempo anywhere. Join puts the
+  next song at the song before's music end (where its Sections, click and guide clips all end) and drops
+  its STOP; Move/Remove
+  only for songs with a STOP before and after; moves and removals by whole bars; refuses overlapping
+  clips on a track; **each track's clips are written back in time order** (Live silently drops clips
+  stored out of order: a Move lost 29 Sections/click/guide clips before this was fixed). Checked on Jeremy's Dec 6 set: Separate then Join gives back the original exactly
+  (clips, locators, tempo at every half beat). Tests: `test/relayout.test.ts`, page checks.
 - Section loops, six looks (per device; **Ableton** is the default), outdated Remote Script warning,
   phone layout.
 - One-click updates (`src/update.ts`, `app/main.js`): newer GitHub release found at launch and every 6 h,

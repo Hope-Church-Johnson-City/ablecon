@@ -13,13 +13,17 @@ import { fadeAt, fadeMs, panicTargets, resumePoint, type PanicPhase, type PanicT
 import type { AudioTrackInfo } from './waveform.ts';
 import { decideKey, parseKey, type PlanMatch, type ShepherdStatus } from './shepherd.ts';
 import { keyName } from './keys.ts';
-import { separateOpenSet, type OpenSet, type SeparateResult } from './arrange.ts';
+import { changeOpenSet, separateOpenSet, type OpenSet, type SeparateResult } from './arrange.ts';
+import type { Change, RelayoutReport, SongSpan } from './relayout.ts';
 
 /**
  * The Remote Script version this app expects (keep equal to SCRIPT_VERSION in
  * remote_script/Ablecon/handlers.py; a test checks this).
  */
 export const EXPECTED_SCRIPT_VERSION = '1.7.0';
+
+/** "the set" or the saved set's name, e.g. "Sunday 12 06 26". */
+const setName = (file?: string) => (file ? `"${file.replace(/^.*\//, '').replace(/\.als$/, '')}"` : 'the set');
 
 /** True when Live is running an older Ablecon Remote Script than this app needs. */
 export function isOlderScript(running: string | null): boolean {
@@ -97,6 +101,9 @@ export class Controller extends EventEmitter<ControllerEvents> {
   private shepherdWaiting = false; // keys from Shepherd wait until Live stops
   /** Separates two songs in the saved set and opens it again in Live (src/arrange.ts; tests stand in). */
   separateSet: (open: OpenSet, at: number) => Promise<SeparateResult> = (open, at) => separateOpenSet(open, at);
+  /** Join, Move, Remove and gap changes in the saved set, opened again in Live (tests stand in). */
+  changeSet: (open: OpenSet, songs: SongSpan[], change: Change, sectionsTrack: string) => Promise<{ file?: string; report: RelayoutReport }> =
+    (open, songs, change, sectionsTrack) => changeOpenSet(open, songs, change, { sectionsTrack });
   masterOutput: TrackOutput | null = null; // where the master goes (null with an older Remote Script)
   masterVolume: TrackVolume | null = null; // the master fader (null with an older Remote Script)
   outputChoices: OutputChoices | null = null; // null until read, or with an older Remote Script
@@ -1224,23 +1231,64 @@ export class Controller extends EventEmitter<ControllerEvents> {
    * everything after it later in the set (see src/arrange.ts). Only while Live is stopped, and only
    * when the saved set is exactly what's open in Live. Live then opens the set again.
    */
+  /** What Live has open, for finding the saved set (Ablecon's own key changes allowed). */
+  private async openSet(): Promise<OpenSet> {
+    const { cues } = await this.live.call<{ cues: Cue[] }>('cues');
+    const { tracks } = await this.live.call<{ tracks: TrackInfo[] }>('tracks', { start: 0, end: 1e9 });
+    // Ablecon's own key changes don't count as unsaved changes: it applies them again on cue.
+    const ableconPitch = (beats: number) => {
+      const owner = this.songs.find((s) => beats >= s.start - 1e-6 && beats < s.end - 1e-6);
+      return owner ? this.entry(owner.id)?.semitones ?? null : null;
+    };
+    return { cues, tracks, ableconPitch };
+  }
+
+  /**
+   * Session Builder's other changes, in the saved set: join a song to the one before it, move it one
+   * place earlier or later, remove it, or make the gap before it longer or shorter. Only while Live is
+   * stopped; Live opens the set again afterwards.
+   */
+  changeSession(songId: string, what: 'join' | 'up' | 'down' | 'remove' | 'gapMore' | 'gapLess'): Promise<void> {
+    return this.run(async () => {
+      if (this.position.playing) throw new Error('Stop Live first: Session Builder opens the set again.');
+      const song = this.song(songId);
+      const songs = [...this.songs].sort((a, b) => a.start - b.start);
+      const k = songs.findIndex((s) => s.id === songId);
+      const change: Change =
+        what === 'join' ? { do: 'join', song: k }
+        : what === 'up' ? { do: 'move', song: k, by: -1 }
+        : what === 'down' ? { do: 'move', song: k, by: 1 }
+        : what === 'remove' ? { do: 'remove', song: k }
+        : what === 'gapMore' ? { do: 'gap', song: k, beats: 4 }
+        : what === 'gapLess' ? { do: 'gap', song: k, beats: -4 }
+        : (() => { throw new Error(`unknown change "${what}"`); })();
+      const spans = songs.map((s) => ({ name: s.name, start: s.start, end: s.end, stopAtEnd: s.stopAtEnd }));
+      const open = await this.openSet();
+      const prev = songs[k - 1]?.name;
+      const said = {
+        join: `"${song.name}" now runs straight on from "${prev}"`,
+        up: `"${song.name}" moved one place earlier`,
+        down: `"${song.name}" moved one place later`,
+        remove: `"${song.name}" taken out of the set`,
+        gapMore: `the gap before "${song.name}" is a bar longer`,
+        gapLess: `the gap before "${song.name}" is a bar shorter`,
+      }[what];
+      const done = await this.changeSet(open, spans, change, this.file.settings.sectionsTrack);
+      this.notice('info', `Done: ${said}. Live is opening ${setName(done.file)} again; the set as it was is in its Backup folder.`);
+    });
+  }
+
   separate(songId: string): Promise<void> {
     return this.run(async () => {
       if (this.position.playing) throw new Error('Stop Live first: separating songs opens the set again.');
       const song = this.song(songId);
       const before = this.joinedTo(songId);
       if (!before) throw new Error(`"${song.name}" doesn't run straight on from another song.`);
-      const { cues } = await this.live.call<{ cues: Cue[] }>('cues');
-      const { tracks } = await this.live.call<{ tracks: TrackInfo[] }>('tracks', { start: 0, end: 1e9 });
-      // Ablecon's own key changes don't count as unsaved changes: it applies them again on cue.
-      const ableconPitch = (beats: number) => {
-        const owner = this.songs.find((s) => beats >= s.start - 1e-6 && beats < s.end - 1e-6);
-        return owner ? this.entry(owner.id)?.semitones ?? null : null;
-      };
+      const open = await this.openSet();
       this.notice('info', `Separating "${before}" and "${song.name}"…`);
-      const done = await this.separateSet({ cues, tracks, ableconPitch }, song.start);
+      const done = await this.separateSet(open, song.start);
       const r = done.report;
-      this.notice('info', `Separated: STOP after "${before}", and "${song.name}" and everything after it ${r.shift} beats later. Live is opening the set again; the set as it was is in its Backup folder.`);
+      this.notice('info', `Separated: STOP after "${before}", and "${song.name}" and everything after it ${r.shift} beats later. Live is opening ${setName(done.file)} again; the set as it was is in its Backup folder.`);
     });
   }
 

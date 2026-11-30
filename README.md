@@ -435,10 +435,29 @@ Paste the key and press **Save key**. Ablecon checks the key with Shepherd befor
 - **Keeps working if Shepherd can't be reached:** Settings says so, and the last plan read keeps being
   used.
 
-### Session Builder: separating songs that run together
+### Session Builder: putting the set together
 
 **Session Builder** (above the setlist, next to **Edit**) lists the songs in the Live set in order, with
-what's between each two: **STOP**, or "Runs straight into …" with a **Separate** button.
+what's between each two: **STOP** (and how many beats of silence follow it), or "Runs straight into …".
+
+| Button | Where | What it does |
+|---|---|---|
+| **Separate** | between two songs that run together | a STOP between them (below) |
+| **Join** | at a STOP | the STOP goes; the next song starts where the song before's music ends (when its Sections, click and guide have all finished), so its stems ring on into it, the way multitrack sets come |
+| **−1 bar / +1 bar** | at a STOP | 4 beats less or more silence before the next song |
+| **↑ / ↓** | on a song | swaps it with the song before or after it |
+| **Remove** | on a song | takes it out: its clips, locators and tempo go and the songs after it move up (its tracks stay, empty) |
+
+Everything that belongs to a song goes with it: every clip that starts in it (on every track), its
+locators, and every automation point in it, the tempo included. Each song keeps its own tempo wherever it
+goes (Ablecon puts a tempo point at each song's start and end). Moved songs move by whole bars, so bar
+lines stay where they were. A song that runs straight into another can't be moved or removed until it is
+separated (its buttons are greyed out), and nothing is ever put on top of another clip on the same track.
+
+Every change works like Separate: save the set in Live first (⌘S), Ablecon keeps the set as it was in its
+Backup folder, and Live opens the changed set by itself.
+
+#### Separate
 
 **Separate** puts a STOP between the two songs, like Live's own Insert Silence across every track:
 
