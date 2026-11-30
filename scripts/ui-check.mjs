@@ -9,6 +9,7 @@
 import { app, BrowserWindow } from 'electron';
 import { spawn } from 'node:child_process';
 import dgram from 'node:dgram';
+import http from 'node:http';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,6 +20,31 @@ const results = [];
 const consoleErrors = [];
 let fake = null;
 let server = null;
+let shepherd = null;
+
+/**
+ * A stand-in for Shepherd's Integration API (/api/v1, Bearer key, scope services:read): one Sunday
+ * plan, two days from now, with Morning Light in A (its locator says G) and River Wide in Bb.
+ */
+const SHEPHERD_TEST_KEY = 'shp_uicheck_test_key';
+async function startFakeShepherd() {
+  const starts = new Date(Date.now() + 2 * 86400_000).toISOString();
+  const plan = {
+    id: 'plan1', title: 'Living Water', service_type: { id: 'st', name: 'Sunday Morning' }, starts_at: starts, updated_at: starts,
+    items: [['Morning Light', 'A'], ['River Wide', 'Bb'], ['Doxology', 'G']].map(([title, key]) => ({ kind: 'song', title, key, song: { title, key } })),
+  };
+  const srv = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    const json = (status, body) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    if (req.headers.authorization !== `Bearer ${SHEPHERD_TEST_KEY}`) return json(401, { error: 'Unauthorized' });
+    if (url.pathname === '/api/v1/ping') return json(200, { ok: true, app: 'Ablecon', scopes: ['services:read'] });
+    if (url.pathname === '/api/v1/services/plans') return json(200, { plans: [{ ...plan, items: undefined }] });
+    if (url.pathname === '/api/v1/services/plans/plan1') return json(200, plan);
+    return json(404, { error: 'Not found' });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  return srv;
+}
 
 function record(name, ok, detail = '') {
   results.push({ name, ok, detail });
@@ -80,7 +106,11 @@ async function main() {
 
   const { startServer } = await import(pathToFileURL(path.join(root, 'dist/server.js')).href);
   const dir = await mkdtemp(path.join(os.tmpdir(), 'ablecon-ui-'));
-  server = await startServer({ port: 0, host: '127.0.0.1', livePort, setlistPath: path.join(dir, 'setlist.json'), publicDir: path.join(root, 'public'), log: () => {} });
+  shepherd = await startFakeShepherd();
+  server = await startServer({
+    port: 0, host: '127.0.0.1', livePort, setlistPath: path.join(dir, 'setlist.json'), publicDir: path.join(root, 'public'), log: () => {},
+    shepherdUrl: `http://127.0.0.1:${shepherd.address().port}`, shepherdKey: null,
+  });
   server.controller.scanSettleMs = 40;
   server.controller.panicFadeMs = 400; // PANIC's 2-bar fade, shortened for the checks
 
@@ -224,14 +254,16 @@ async function main() {
     return ok || 'playhead at ' + position.beats;`);
 
   // ---- next section ---------------------------------------------------------------
-  await check('Next section waits for a bar line, counts down, and can be cancelled', `
+  // (The page's own Next section button was removed in 1.10.0 at Jeremy's request; the Stream Deck's
+  // NEXT ▸ key sends the same command, checked here.)
+  await check('Next section (from the Stream Deck) waits for a bar line, highlights its section, and can be cancelled', `
     send('start', { songId: 'river wide', section: 1 });
     await until(() => position.playing && position.beats >= 148);
-    tap($('#nextSectionBtn'));
-    await until(() => state.pendingJump && /→ Verse in \\d+ beats/.test($('#nextSectionBtn').textContent));
+    send('nextSection');
+    await until(() => state.pendingJump && state.pendingJump.name === 'Verse' && !!$('#sections button.target'));
     const target = $('#sections button.target')?.textContent;
-    tap($('#nextSectionBtn'));
-    await until(() => !state.pendingJump);
+    send('cancelJump');
+    await until(() => !state.pendingJump && !$('#sections button.target'));
     tap($('#stopBtn'));
     await until(() => !position.playing);
     return target === 'Verse' || 'target was ' + target;`);
@@ -562,7 +594,10 @@ async function main() {
     const silent = group().volume.value === 0;
     const clickKept = click().volume.value === 0.85;
     const green = $('#panicBtn').classList.contains('resume');
-    const readyAt = position.beats; // the Intro, at 148
+    // The Intro, at 148. Live's report that the playhead moved there can come a moment after the
+    // "stopped" state, so wait for it (it must still be exactly 148).
+    await until(() => position.beats === 148, 2000).catch(() => {});
+    const readyAt = position.beats;
     tap($('#panicBtn'));
     await until(() => position.playing && state.panic.phase === 'idle' && Math.abs(group().volume.value - 0.85) < 0.001, 4000);
     await until(() => $('#panicBtn').textContent === 'Oh CRAP!');
@@ -570,7 +605,7 @@ async function main() {
     send('stop');
     await until(() => !position.playing);
     return (stopped && resumeText === '▶ Resume: Intro' && silent && clickKept && green && fromIntro)
-      || ['stopped ' + stopped, 'button "' + resumeText + '"', 'song silent ' + silent, 'click kept ' + clickKept, 'green ' + green, 'played from ' + position.beats].join(', ');`);
+      || ['stopped ' + stopped, 'button "' + resumeText + '"', 'song silent ' + silent, 'click kept ' + clickKept, 'green ' + green, 'ready at ' + readyAt, 'played from ' + position.beats].join(', ');`);
 
   await check("a key heard in stems transposed in Live says it counted Live's Transpose", `
     const t = keySourceText({ keyCheck: { status: 'match', heard: 'F#', locator: 'F#' }, liveTranspose: -3 });
@@ -578,6 +613,53 @@ async function main() {
     const played = keySourceText({ keyCheck: { status: 'match', heard: 'A', locator: 'F#', played: true }, liveTranspose: null, semitones: -3 });
     return (t === "Your locator's key, confirmed by the stems (counting the stems' Transpose in Live, -3)." && plain === "Your locator's key, confirmed by the stems."
       && played === 'Heard in the stems in A; with the key change it plays in F#, as your locator says.') || t + ' | ' + plain + ' | ' + played;`);
+  await check('⌘, opens Settings', `
+    const was = $('#settings').open;
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ',', metaKey: true, bubbles: true }));
+    await until(() => $('#settings').open);
+    $('#settings').close();
+    return !was || 'Settings was already open';`);
+
+  // ---- keys from Shepherd ------------------------------------------------------------
+  await check('Settings connects to Shepherd with a key; the songs in its plan get its keys, tagged "Shepherd"', `
+    await until(() => !position.playing);
+    const hiddenBefore = $('#shepherdCheck').classList.contains('hidden');
+    tap($('#settingsBtn'));
+    const before = $('#shepherdStatus').textContent;
+    $('#shepherdKey').value = 'shp_wrong';
+    tap($('#shepherdSave'));
+    await until(() => !!$('#toasts').textContent.match(/doesn't accept this key/));
+    $('#shepherdKey').value = '${SHEPHERD_TEST_KEY}';
+    tap($('#shepherdSave'));
+    await until(() => state.shepherd && state.shepherd.state === 'ok' && rowTags(0).includes('Shepherd'));
+    const status = $('#shepherdStatus').textContent;
+    const placeholder = $('#shepherdKey').placeholder;
+    $('#settings').close();
+    const tags0 = rowTags(0), tags1 = rowTags(1), tags2 = rowTags(2);
+    const ok = before.startsWith('Not connected') && tags0[0] === 'G → A' && tags0.includes('Shepherd') && tags1[0] === 'Bb' && tags1.includes('Shepherd')
+      && !tags2.some((t) => t.startsWith('Shepherd')) && /Sunday Morning: Living Water, .*: 2 of 3 songs are in this Live set\. Not in the set: Doxology\./.test(status)
+      && placeholder === 'shp_uich… (saved)' && !JSON.stringify(state).includes('${SHEPHERD_TEST_KEY}');
+    return (ok && hiddenBefore) || [hiddenBefore, before, tags0.join('/'), tags1.join('/'), tags2.join('/'), status, placeholder].join(' | ');`);
+
+  await check('"Check Shepherd For Keys" sits next to Edit above the setlist and asks Shepherd straight away', `
+    const before = state.shepherd.checkedAt;
+    await wait(20);
+    const btn = $('#shepherdCheck');
+    const beside = btn.parentElement === $('#editBtn').parentElement && btn.closest('.list-head') && !btn.closest('dialog');
+    const shown = !btn.classList.contains('hidden') && btn.getBoundingClientRect().width > 0 && btn.textContent === 'Check Shepherd For Keys';
+    tap(btn);
+    await until(() => state.shepherd.checkedAt !== before);
+    return (beside && shown && state.shepherd.state === 'ok') || 'beside Edit ' + !!beside + ', shown ' + shown + ', state ' + state.shepherd.state;`);
+
+  await check('a key changed by hand after Shepherd\'s stays, and the tag says Shepherd has another', `
+    const id = state.rows[0].songId;
+    send('key', { songId: id, semitones: 3 });
+    await until(() => state.rows[0].semitones === 3);
+    send('shepherdRefresh');
+    await wait(300);
+    const tags = rowTags(0);
+    const title = rows()[0].querySelector('.tag.shep').title;
+    return (state.rows[0].semitones === 3 && tags.includes('Shepherd A') && /Shepherd has this song in A/.test(title)) || tags.join('/') + ' | ' + title;`);
 
   // ---- phone width -----------------------------------------------------------------
   // (The Tracks panel is left in Outputs here, so the phone check covers the pickers too.)
@@ -603,11 +685,29 @@ async function main() {
     const c = $('#waveCanvas');
     return (box.left >= panel.left && box.right <= panel.right && c.width >= Math.floor(box.width) - 1 && $('#waveCanvas').dataset.wave === 'yes') || 'waveform box ' + box.left + '–' + box.right + ' in panel ' + panel.left + '–' + panel.right + ', canvas ' + c.width;`);
 
-  await check('Next section never shows "null" when there is no next section', `
-    renderNextSection(null, null);
-    const text = $('#nextSectionBtn').textContent;
-    renderPosition();
-    return (text === 'Next section') || 'button says ' + JSON.stringify(text);`);
+  await check('songs in the setlist have no ▶ button (removed in 1.10.0); tapping a song still gets it ready', `
+    const none = rows().every((r) => !r.querySelector('.main button')) && !$('.go-btn');
+    // Each song box keeps the height it had with the button, and the key, tags, BPM and time move over
+    // to where the button was (Jeremy asked for both): put the old button back and compare.
+    const sizes = rows().map((r) => {
+      const main = r.querySelector('.main');
+      const sp = main.querySelector('.row-spacer');
+      const height = Math.round(main.getBoundingClientRect().height);
+      const timeEnds = Math.round(main.querySelector('.dur').getBoundingClientRect().right);
+      sp.style.display = 'none';
+      const b = document.createElement('button'); b.textContent = '▶'; b.style.padding = '6px 10px'; if (innerWidth <= 600) b.style.order = '2';
+      sp.after(b);
+      const old = { height: Math.round(main.getBoundingClientRect().height), buttonEnds: Math.round(b.getBoundingClientRect().right) };
+      b.remove(); sp.style.display = '';
+      return height === old.height && timeEnds === old.buttonEnds ? null : 'height ' + height + ' (was ' + old.height + '), time ends ' + timeEnds + ' (button ended ' + old.buttonEnds + ')';
+    }).filter(Boolean);
+    const invisible = rows().every((r) => getComputedStyle(r.querySelector('.row-spacer')).visibility === 'hidden');
+    tap(rows()[0].querySelector('.main'));
+    await until(() => state.cuedId === state.rows[0].songId && !position.playing);
+    return (none && invisible && !sizes.length) || 'button ' + !none + ', spacer visible ' + !invisible + ', sizes ' + sizes.join(' | ');`);
+
+  await check('the Sections area has no Next section button (removed in 1.10.0)', `
+    return (!$('#nextSectionBtn') && !$$('.sections button, .stage button').some((b) => /^Next section/.test(b.textContent))) || 'a Next section button is still there';`);
 
   // ---- the Mac app's window: no separate title bar ------------------------------------------
   win.setContentSize(1280, 900);
@@ -636,6 +736,7 @@ async function finish(code) {
     if (server) await server.close();
   } catch { /* closing anyway */ }
   if (fake) fake.kill();
+  if (shepherd) shepherd.close();
   app.exit(code);
 }
 

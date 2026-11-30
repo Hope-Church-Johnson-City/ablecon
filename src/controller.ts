@@ -11,6 +11,8 @@ import { keyCheck, type HeardKey } from './keydetect.ts';
 import { transposeKey } from './keys.ts';
 import { fadeAt, fadeMs, panicTargets, resumePoint, type PanicPhase, type PanicTarget } from './panic.ts';
 import type { AudioTrackInfo } from './waveform.ts';
+import { decideKey, parseKey, type PlanMatch, type ShepherdStatus } from './shepherd.ts';
+import { keyName } from './keys.ts';
 
 /**
  * The Remote Script version this app expects (keep equal to SCRIPT_VERSION in
@@ -88,6 +90,10 @@ export class Controller extends EventEmitter<ControllerEvents> {
   heardKey: (songId: string) => HeardKey | null | undefined = () => undefined;
   /** The Transpose each song's stems have in Live (read from the clips; missing: not read or none). */
   liveTransposes = new Map<string, number>();
+  /** Shepherd's plan for the open Live set (set by the server's ShepherdSync; null: none). */
+  shepherdMatch: PlanMatch | null = null;
+  shepherdStatus: () => ShepherdStatus | null = () => null;
+  private shepherdWaiting = false; // keys from Shepherd wait until Live stops
   masterOutput: TrackOutput | null = null; // where the master goes (null with an older Remote Script)
   masterVolume: TrackVolume | null = null; // the master fader (null with an older Remote Script)
   outputChoices: OutputChoices | null = null; // null until read, or with an older Remote Script
@@ -178,7 +184,11 @@ export class Controller extends EventEmitter<ControllerEvents> {
     }
     const same = next.size === this.liveTransposes.size && [...next].every(([id, t]) => this.liveTransposes.get(id) === t);
     this.liveTransposes = next;
-    if (!same) this.emit('state');
+    if (!same) {
+      this.emit('state');
+      // Shepherd's key for a song transposed in Live counts differently (see applyShepherd).
+      if (this.shepherdMatch) void this.applyShepherd(this.shepherdMatch).catch((err) => this.notice('error', err.message));
+    }
   }
 
   snapshot() {
@@ -202,6 +212,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
           key: this.keyStatus.get(r.songId) ?? null,
           keyCheck: r.missing ? null : keyCheck(heard, locatorKey.get(r.songId) ?? null, heard !== undefined, r.semitones),
           liveTranspose: transposed || null, // the clips' Transpose in Live, counted in the heard key
+          shepherdKey: this.shepherdKeyOf(r.songId),
         };
       }),
       totalSeconds,
@@ -215,6 +226,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       cuedId: this.cuedId,
       position: this.position,
       pendingJump: this.pendingJump,
+      shepherd: this.shepherdStatus() ? { ...this.shepherdStatus()!, waiting: this.shepherdWaiting } : null,
       barBeats: barBeats(this.signature),
       panic: { phase: this.panicPhase, resume: this.panicResume?.label ?? null },
     };
@@ -647,6 +659,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
     if (pos.playing !== prev.playing) this.panicOnTransport(prev, pos);
     // Transpose changed in Live by hand is noticed when Live stops (Live doesn't report it).
     if (!pos.playing && prev.playing) void this.readTransposes();
+    if (!pos.playing && prev.playing && this.shepherdWaiting) void this.applyShepherd(this.shepherdMatch).catch((err) => this.notice('error', err.message));
     if (!pos.playing && prev.playing && this.scanWanted) {
       void this.run(() => this.scanTempos()).catch((err) => this.notice('error', err.message));
     }
@@ -1127,6 +1140,71 @@ export class Controller extends EventEmitter<ControllerEvents> {
       await this.save(setlist.setTempo(this.file, songId, tempo));
       const current = songAt(this.songs, this.position.beats);
       if (!this.position.playing && (current?.id === songId || this.cuedId === songId)) await this.applyTempo(songId);
+    });
+  }
+
+  /**
+   * Shepherd's key for a song in the plan for this set, and whether the song is in it now: null when
+   * the song isn't in the plan (or Shepherd has no key for it).
+   */
+  private shepherdKeyOf(songId: string): { key: string; set: boolean; plan: string } | null {
+    const found = this.shepherdMatch?.matches.get(songId);
+    const target = parseKey(found?.key);
+    if (!found || !target) return null;
+    const e = this.entry(songId);
+    const mark = e?.shepherd;
+    const set = !!mark && mark.key === keyName(target) && (e?.semitones ?? 0) === mark.semitones;
+    const p = this.shepherdMatch!.plan;
+    return { key: keyName(target), set, plan: [p.serviceType, p.title].filter(Boolean).join(': ') };
+  }
+
+  /**
+   * Give the songs in Shepherd's plan for this set Shepherd's keys (see decideKey in shepherd.ts:
+   * only keys new to Ablecon; a key changed by hand afterwards stays). Waits while Live plays. The
+   * cued song is moved in Live straight away, as Apply does; the others when they're cued.
+   */
+  applyShepherd(match: PlanMatch | null): Promise<void> {
+    this.shepherdMatch = match;
+    return this.run(async () => {
+      if (!match) {
+        this.shepherdWaiting = false;
+        this.emit('state');
+        return;
+      }
+      if (this.position.playing) {
+        this.shepherdWaiting = true;
+        this.emit('state');
+        return;
+      }
+      this.shepherdWaiting = false;
+      let file = this.file;
+      const changed: string[] = [];
+      for (const e of file.entries) {
+        const planned = match.matches.get(e.songId);
+        const song = this.songs.find((s) => s.id === e.songId);
+        if (!planned || !song) continue;
+        // Count from the key the stems were recorded in: Ablecon's key change sets the clips' Transpose
+        // from there (heardKey is the recording, before Live's Transpose). Without a clear heard key,
+        // the locator's; but not for a song transposed in Live by hand, whose locator may name either.
+        const heard = this.heardKey(song.id);
+        const live = e.semitones == null ? this.liveTransposes.get(song.id) ?? 0 : 0;
+        const original = heard?.confirmed ? heard.key : live ? null : song.key;
+        const d = decideKey({ id: song.id, original, semitones: e.semitones, mark: e.shepherd ?? null, liveTranspose: live }, planned.key);
+        if (d.do !== 'set') continue;
+        file = setlist.setShepherdKey(file, song.id, d.semitones, d.mark);
+        this.keyStatus.delete(song.id);
+        this.pendingKeys.delete(song.id);
+        changed.push(song.id);
+      }
+      if (!changed.length) {
+        this.emit('state');
+        return;
+      }
+      await this.save(file);
+      const names = changed.map((id) => `${this.song(id).name} ${this.entry(id)!.shepherd!.key}`);
+      this.notice('info', `Keys from Shepherd: ${names.join(', ')}`);
+      const cued = this.cuedId ?? songAt(this.songs, this.position.beats)?.id;
+      if (cued && changed.includes(cued) && !this.position.playing) await this.applyKey(cued);
     });
   }
 

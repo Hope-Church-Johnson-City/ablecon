@@ -18,3 +18,10 @@ test('the app window hides its title bar and tells the page it is the Mac app', 
   const html = await readFile(path.join(root, 'public/index.html'), 'utf8');
   assert.match(html, /get\('app'\) === 'mac'/, 'the page switches its top bar before it draws');
 });
+
+test('⌘, opens Settings in the Mac app, as in any Mac app', async () => {
+  const main = await readFile(path.join(root, 'app/main.js'), 'utf8');
+  assert.match(main, /label: 'Settings…', accelerator: 'CmdOrCtrl\+,', click: \(\) => win\?\.webContents\.executeJavaScript\('window\.openSettings && window\.openSettings\(\)'\)/);
+  const page = await readFile(path.join(root, 'public/app.js'), 'utf8');
+  assert.match(page, /window\.openSettings = openSettings;/);
+});

@@ -140,6 +140,7 @@ function render() {
   $('#jumpBars').value = String(state.settings.jumpBars ?? 2);
   if (document.activeElement !== $('#noKeyTag')) $('#noKeyTag').value = state.settings.noKeyTag;
   if (document.activeElement !== $('#sectionsTrack')) $('#sectionsTrack').value = state.settings.sectionsTrack;
+  renderShepherd(state.shepherd);
 
   const active = document.activeElement;
   if (active && active.matches('input') && $('#setlist').contains(active)) {
@@ -183,12 +184,43 @@ function keySourceBase(c) {
   return '';
 }
 
+/** What the Shepherd tag means for one song. */
+function shepherdText(shep) {
+  if (shep.set) return `Key from Shepherd: ${shep.key} (${shep.plan}).`;
+  return `Shepherd has this song in ${shep.key} (${shep.plan}). Not set here: it was changed by hand, Live is playing, or the song's own key isn't known.`;
+}
+
+/** The Shepherd part of Settings. */
+function renderShepherd(s) {
+  const status = $('#shepherdStatus');
+  $('#shepherdForget').disabled = !s || !s.configured;
+  $('#shepherdCheck').classList.toggle('hidden', !s || !s.configured);
+  if (document.activeElement !== $('#shepherdKey')) {
+    $('#shepherdKey').value = '';
+    $('#shepherdKey').placeholder = s && s.keyHint ? `${s.keyHint} (saved)` : 'shp_…';
+  }
+  if (!s || s.state === 'off') { status.textContent = 'Not connected. Paste the key and press Save key.'; return; }
+  if (s.state === 'checking') { status.textContent = 'Asking Shepherd…'; return; }
+  if (s.state === 'error' || s.state === 'no-plan') { status.textContent = s.message || ''; return; }
+  const p = s.plan;
+  const when = new Date(p.startsAt).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  const name = [p.serviceType, p.title].filter(Boolean).join(': ');
+  let text = `${name}, ${when}: ${p.matched} of ${p.songs} songs are in this Live set.`;
+  if (p.notInSet.length) text += ` Not in the set: ${p.notInSet.join(', ')}.`;
+  if (s.waiting) text += ' Keys are set when Live stops.';
+  status.textContent = text;
+}
+
 function songItem(row, i) {
   const tags = [];
   const keyTag = keyLabel(row);
   const differs = row.keyCheck && row.keyCheck.status === 'differs';
   const moved = row.semitones ? `${keyText(row.semitones)} semitones. ` : '';
   if (keyTag) tags.push(el('span', { class: `tag key${differs ? ' heard' : ''}`, title: (moved + keySourceText(row)) || 'Original key' }, keyTag));
+  const shep = row.missing ? null : row.shepherdKey;
+  if (shep) {
+    tags.push(el('span', { class: `tag shep${shep.set ? '' : ' off'}`, title: shepherdText(shep) }, shep.set ? 'Shepherd' : `Shepherd ${shep.key}`));
+  }
   if (!row.missing) tags.push(tempoTag(row));
   if (row.key && row.key.pending) tags.push(el('span', { class: 'tag pending', title: 'Finishes when Live stops' }, 'Key waiting'));
   if (row.key && (row.key.warnings.length || row.key.error)) tags.push(el('span', { class: 'tag warn' }, '⚠'));
@@ -199,10 +231,8 @@ function songItem(row, i) {
     el('span', { class: 'name' }, row.name),
     el('span', { class: 'tags' }, tags),
     el('span', { class: 'dur' }, row.seconds === null ? '' : clock(row.seconds)),
-    row.missing ? null : el('button', {
-      class: 'go-btn', title: 'Play this song now', 'aria-label': `Play ${row.name} now`,
-      onclick: (e) => { e.stopPropagation(); send('start', { songId: row.songId }); },
-    }, '▶'),
+    // Keeps the box the size it had with the old ▶ button (removed in 1.10.0): the same size, invisible.
+    el('span', { class: 'row-spacer', 'aria-hidden': 'true' }, '▶'),
   );
 
   // Fixed rows, so no control ever moves when a value changes (a key change
@@ -598,29 +628,15 @@ function renderTracks() {
   renderLevel(trackTree(tracks).children, box);
 }
 
-/** The Next section button: what it will do, or the countdown to a waiting jump. */
-function renderNextSection(here, focus) {
-  const btn = $('#nextSectionBtn');
+/**
+ * A "next section" jump waiting for its bar line (started from the Stream Deck): its section is
+ * highlighted. (The page's own Next section button was removed in 1.10.0.)
+ */
+function renderPendingJump(focus) {
   const pj = state.pendingJump;
   document.querySelectorAll('#sections button').forEach((b) => {
     b.classList.toggle('target', !!pj && focus && pj.songId === focus.songId && Number(b.dataset.i) === pj.sectionIndex);
   });
-  if (pj) {
-    const left = Math.max(0, Math.ceil(pj.at - position.beats - 1e-6));
-    btn.classList.add('pending');
-    btn.disabled = false;
-    btn.replaceChildren(el('span', {}, `→ ${pj.name} in ${left} beat${left === 1 ? '' : 's'}`), el('span', { class: 'sub' }, 'Tap to cancel'));
-    return;
-  }
-  btn.classList.remove('pending');
-  const row = here || focus;
-  const i = row ? row.sections.findIndex((s) => position.beats >= s.start && position.beats < s.end) : -1;
-  const next = row ? (i >= 0 ? row.sections[i + 1] : row.sections.find((s) => s.start > position.beats)) : null;
-  btn.disabled = !next;
-  const bars = state.settings.jumpBars ?? 2;
-  const when = position.playing ? ` · after ${bars} bar${bars === 1 ? '' : 's'}` : '';
-  // (replaceChildren would write a null out as the word "null": leave it out instead.)
-  btn.replaceChildren(...[el('span', {}, next ? `Next section → ${next.name}` : 'Next section'), next ? el('span', { class: 'sub' }, when.replace(' · ', '')) : null].filter(Boolean));
 }
 
 let sectionsFor = null;
@@ -837,6 +853,7 @@ function renderPosition() {
     if (kc && kc.status === 'differs' && label) {
       $('#nowKey').append(el('span', { class: 'keynote' }, kc.locator ? ` · locator says ${kc.locator}` : ' · heard in the stems'));
     }
+    if (focus.shepherdKey && focus.shepherdKey.set && label) $('#nowKey').append(el('span', { class: 'keynote' }, ' · from Shepherd'));
     document.querySelectorAll('#sections button').forEach((b) => {
       const s = focus.sections[Number(b.dataset.i)];
       b.classList.toggle('here', Number(b.dataset.i) === secIdx);
@@ -850,7 +867,7 @@ function renderPosition() {
     drawWave(null, null);
   }
   $('#loopOffBtn').classList.toggle('hidden', !position.loop.enabled);
-  renderNextSection(here, focus);
+  renderPendingJump(focus);
 
   document.querySelectorAll('#setlist .song').forEach((li) => li.classList.toggle('current', !!here && li.dataset.id === here.songId));
 
@@ -884,7 +901,6 @@ $('#nextBtn').onclick = () => {
   if (next) send('cue', { songId: next.songId });
 };
 $('#loopOffBtn').onclick = () => send('loopOff');
-$('#nextSectionBtn').onclick = () => send(state && state.pendingJump ? 'cancelJump' : 'nextSection');
 $('#clearSolosBtn').onclick = () => send('clearSolos');
 document.querySelectorAll('.tracks-mode button').forEach((b) => {
   b.onclick = () => {
@@ -935,13 +951,17 @@ document.querySelectorAll('.sections-head .seg button').forEach((b) => {
     document.querySelectorAll('.sections-head .seg button').forEach((o) => o.classList.toggle('on', o === b));
   };
 });
-$('#settingsBtn').onclick = async () => {
+/** Settings (⚙, ⌘, on the page, and Ablecon → Settings… in the Mac app). */
+async function openSettings() {
+  if ($('#settings').open) return;
   $('#settings').showModal();
   try {
     const urls = await (await fetch('/api/urls')).json();
     $('#urls').textContent = `Open on other devices: ${urls.join('  ·  ')}`;
   } catch { /* offline */ }
-};
+}
+window.openSettings = openSettings;
+$('#settingsBtn').onclick = openSettings;
 function setLook(look) {
   if (look === 'stage') delete document.documentElement.dataset.look;
   else document.documentElement.dataset.look = look;
@@ -957,8 +977,23 @@ $('#jumpBars').onchange = (e) => send('settings', { settings: { jumpBars: Number
 $('#noKeyTag').onchange = (e) => send('settings', { settings: { noKeyTag: e.target.value } });
 $('#sectionsTrack').onchange = (e) => send('settings', { settings: { sectionsTrack: e.target.value } });
 $('#rescanBtn').onclick = () => send('refresh');
+$('#shepherdSave').onclick = () => {
+  const key = $('#shepherdKey').value.trim();
+  if (!key) return;
+  $('#shepherdStatus').textContent = 'Checking the key with Shepherd…';
+  send('shepherdKey', { apiKey: key });
+  $('#shepherdKey').value = '';
+  $('#shepherdKey').blur();
+};
+$('#shepherdForget').onclick = () => send('shepherdKey', { apiKey: null });
+$('#shepherdCheck').onclick = () => {
+  $('#shepherdStatus').textContent = 'Asking Shepherd…';
+  toast('Asking Shepherd for its keys…');
+  send('shepherdRefresh');
+};
 
 document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === ',') { e.preventDefault(); openSettings(); return; }
   if (e.target.matches('input, select, textarea')) return;
   if (e.code === 'Space') { e.preventDefault(); send(position.playing ? 'stop' : 'play'); }
 });

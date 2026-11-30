@@ -190,7 +190,6 @@ A song with no section locators still gets its sections from the Sections track,
 - **Tap a song** to get it ready. If Live is stopped, the playhead moves to it and its tempo and key are
   set. If Live is playing, it becomes **Up next**: at the current song's end, Ablecon goes to it (stopping
   first if there's a STOP marker).
-- **▶ next to a song** jumps straight to it and plays.
 - **Play / Stop.** Play always starts from where the page says the playhead is ("Ready at …"), not
   from Live's insert marker. Stop while a song is queued gets that song ready (playhead, tempo, key).
   Pressing Stop while already stopped returns to the start of the current song. The space bar also
@@ -214,11 +213,11 @@ A song with no section locators still gets its sections from the Sections track,
 - **Sections:** with **Tap jumps**, a section button moves the playhead there and keeps playing.
   With **Tap loops**, it turns on Live's loop around that section (tap again, or **Loop off**, to stop
   looping). The looping section is highlighted blue.
-- **Next section** (above the section buttons) goes to the next section of the current song. While Live
-  is playing, it waits and jumps on the second bar line after your tap (tap halfway through bar 5 and
-  it jumps when bar 7 would start), so the new section starts on a downbeat. The button counts down
-  ("→ Chorus in 5 beats") and the target section is highlighted; tap it again to cancel. Stop, Play,
-  or jumping somewhere else also cancels it. If the next section would start before then anyway, there
+- **Next section** (the Stream Deck's **NEXT ▸** key; the page's own button was removed in 1.10.0) goes
+  to the next section of the current song. While Live is playing, it waits and jumps on the second bar
+  line after the press (press halfway through bar 5 and it jumps when bar 7 would start), so the new
+  section starts on a downbeat. The key counts down and the target section is highlighted on the page;
+  press the key again to cancel. Stop, Play, or jumping somewhere else also cancels it. If the next section would start before then anyway, there
   is nothing to jump over and it says so. When Live is stopped it moves there straight away. The wait
   can be 1, 2 or 4 bars (**Settings**). Bars are counted from the start of the arrangement in the set's
   time signature, so time-signature changes inside the set can throw the count off. The timing runs
@@ -278,6 +277,8 @@ A song with no section locators still gets its sections from the Sections track,
   tempo in the setlist is timed at that tempo. Otherwise Ablecon uses the tempo at the song's locator
   in the tempo automation (see above). Tempo changes in the middle of a song aren't
   taken into account.
+
+**⌘,** opens **Settings** (in the Mac app, also **Ablecon → Settings…**).
 
 ### Looks
 
@@ -388,6 +389,52 @@ The ⚠ tag on a song means there's something you should look at, listed under t
 - a MIDI track with clips in the song but no Pitch device,
 - a change Live refused (for example a track renamed since Ablecon read it; just apply again).
 
+### Keys from Shepherd
+
+Ablecon can take each song's key from **Shepherd**'s service plan, so the stems play in the key the
+band rehearsed.
+
+**To connect:** in Shepherd, **Settings → Connected apps** has a connection called **Ablecon** with
+**services:read** access. Copy its key (`shp_…`) and, in Ablecon, open **Settings → Keys from Shepherd**.
+Paste the key and press **Save key**. Ablecon checks the key with Shepherd before saving it.
+
+- **Where the key is kept:** `shepherd.json` next to the setlist, on that Mac only (owner-only file),
+  never in the setlist.
+- **What the page shows of it:** only the first letters ("shp_ab12… (saved)").
+- **Removing it:** **Forget the key**.
+
+**What it does:**
+
+- **Picks the plan.** Every minute (or right away with **Check Shepherd For Keys**, next to **Edit** above the
+  setlist, shown once a key is saved) Ablecon reads Shepherd's plans from 3 days ago to 8 weeks
+  ahead, with each song's key for that service. It picks the plan that shares the most songs with the
+  open Live set (at least two, or the set's only song). On a tie it takes the nearest one, an upcoming
+  plan before a past one.
+- **Matches songs by title,** however they're written ("You've Already Won (Ab)" = "You’ve already won";
+  "Promises" = "Promises (Live)").
+- **Shows the plan in Settings,** with how many of its songs are in the set and which aren't.
+- **Sets each matched song to Shepherd's key.** The key change counts from the key the stems were
+  recorded in (heard in the stems, else the locator's), the shortest way: B → Bb is −1, and a tritone
+  goes down. A minor key against a major one counts as its relative major (Em = G).
+- **Songs you transposed in Live yourself:** the change still counts from the recording, so it lands
+  right. Stems recorded in A at −3 in Live, with Shepherd saying G, get −2. If such a song's key wasn't
+  clearly heard, Ablecon leaves it alone, because its locator could name either key.
+- **Only while Live is stopped.** If Live is playing, the keys wait until it stops.
+- **Like a key set by hand:** the song is moved in Live when it's cued. The cued song moves straight
+  away, as **Apply** does.
+- **Tags the song.** A song set from Shepherd has a **Shepherd** tag, and **Now Playing** says "from
+  Shepherd".
+- **Follows changes in Shepherd.** Change a song's key in Shepherd's plan and Ablecon sets it within a
+  minute, or right away with **Check Shepherd For Keys** (once Live is stopped).
+- **Leaves your own changes alone.** A key you change afterwards stays: the tag then reads
+  **Shepherd A** (dashed), meaning Shepherd has the song in A. Ablecon only sets a key again when
+  Shepherd's key for that song changes. What it last set is kept with the song's tempo and key in the
+  setlist file.
+- **Leaves some songs alone:** songs that aren't in the plan, and songs whose own key isn't known (no
+  key in the locator or heard in the stems).
+- **Keeps working if Shepherd can't be reached:** Settings says so, and the last plan read keeps being
+  used.
+
 ### One setlist per Live set
 
 Each Live set gets its own setlist. Live doesn't tell a script which file is open, so Ablecon recognises
@@ -418,7 +465,7 @@ The `companion-module/` folder is a module for [Bitfocus Companion](https://bitf
 Ablecon the same way the page does, so Companion can run on the same Mac or another computer.
 
 **Ready-made buttons** (Buttons → Presets → ablecon): Play/Stop, Play, Stop, Previous/Next song (shows
-what's up next), Next section (counts down; press again to cancel), Loop off, Clear solos; songs 1–12
+what's up next), Next section (counts down; press again to cancel; on the Stream Deck only since 1.10.0), Loop off, Clear solos; songs 1–12
 with their names (green when playing or ready, orange when up next); sections 1–16 of the current
 song (orange where the playhead is, blue when looping); displays for now playing, key and tempo, set
 length and the Live connection; mute buttons for the click and guide tracks. They come without Companion's top

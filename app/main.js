@@ -458,6 +458,9 @@ function buildMenu() {
           : { label: 'Check for Updates…', click: () => checkForUpdates({ offer: true, interactive: true }) },
         { label: 'Show Previous Version in Finder', click: showPreviousVersion },
         { type: 'separator' },
+        // The page's own Settings (⚙), like any Mac app's.
+        { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => win?.webContents.executeJavaScript('window.openSettings && window.openSettings()').catch(() => {}) },
+        { type: 'separator' },
         { role: 'services' },
         { type: 'separator' },
         { role: 'hide' },

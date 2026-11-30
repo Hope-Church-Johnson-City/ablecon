@@ -9,13 +9,14 @@
 
 import { promises as fs } from 'node:fs';
 import { DEFAULT_SETTINGS, parseSetlistFile, setSettings, validateSemitones, validateTempo } from './setlist.ts';
-import type { OutputPreset, SetlistEntry, SetlistFile, SetlistSettings, Song } from './types.ts';
+import type { OutputPreset, SetlistEntry, SetlistFile, SetlistSettings, ShepherdMark, Song } from './types.ts';
 
 export interface SongSettings {
   name: string;
   tempo: number | null;
   semitones: number | null;
   seenTempo?: number;
+  shepherd?: ShepherdMark; // the key last set from Shepherd
 }
 
 export interface StoredSet {
@@ -84,6 +85,8 @@ export function withSongSettings(file: SetlistFile, store: StoreFile): SetlistFi
     const out: SetlistEntry = { ...e, tempo: saved.tempo, semitones: saved.semitones };
     if (saved.seenTempo !== undefined) out.seenTempo = saved.seenTempo;
     else delete out.seenTempo;
+    if (saved.shepherd) out.shepherd = saved.shepherd;
+    else delete out.shepherd;
     return out;
   });
   return { ...file, entries };
@@ -107,6 +110,7 @@ export function commit(store: StoreFile, index: number, file: SetlistFile, now =
   for (const e of file.entries) {
     const s: SongSettings = { name: e.name, tempo: e.tempo, semitones: e.semitones };
     if (e.seenTempo != null) s.seenTempo = e.seenTempo;
+    if (e.shepherd) s.shepherd = e.shepherd;
     songs[e.songId] = s;
   }
   let sets = store.sets.slice();
@@ -130,6 +134,14 @@ export function commit(store: StoreFile, index: number, file: SetlistFile, now =
 }
 
 // ---- file I/O ----------------------------------------------------------------
+
+/** A saved Shepherd mark, or null when it's missing or not one. */
+function parseMark(raw: unknown): ShepherdMark | null {
+  const m = raw as Partial<ShepherdMark> | null;
+  if (!m || typeof m !== 'object' || typeof m.key !== 'string' || typeof m.from !== 'string') return null;
+  const semitones = safe(() => validateSemitones(m.semitones));
+  return semitones === null ? null : { key: m.key, from: m.from, semitones };
+}
 
 /** Read either the current format or the single shared setlist from before. */
 export function parseStore(text: string): StoreFile {
@@ -158,6 +170,8 @@ export function parseStore(text: string): StoreFile {
     };
     const seen = safe(() => validateTempo(raw.seenTempo));
     if (seen !== null) s.seenTempo = seen;
+    const mark = parseMark(raw.shepherd);
+    if (mark) s.shepherd = mark;
     store.songs[id] = s;
   }
   for (const raw of data.sets) {

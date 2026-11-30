@@ -3,7 +3,7 @@
 
 import { promises as fs } from 'node:fs';
 import { keyName, transposeKey } from './keys.ts';
-import type { EndOfSong, SetlistEntry, SetlistFile, SetlistSettings, Song } from './types.ts';
+import type { EndOfSong, SetlistEntry, SetlistFile, SetlistSettings, ShepherdMark, Song } from './types.ts';
 
 export const DEFAULT_SETTINGS: SetlistSettings = { endOfSong: 'stop', noKeyTag: '[nokey], click, guide', sectionsTrack: 'Sections', jumpBars: 2 };
 const JUMP_BARS = [1, 2, 4];
@@ -96,6 +96,11 @@ export function setTempo(file: SetlistFile, songId: string, tempo: unknown): Set
 
 export function setSemitones(file: SetlistFile, songId: string, semitones: unknown): SetlistFile {
   return updateEntry(file, songId, { semitones: validateSemitones(semitones) });
+}
+
+/** A key set from Shepherd: the key change, and what Ablecon did (so a later change by hand stays). */
+export function setShepherdKey(file: SetlistFile, songId: string, semitones: number | null, mark: ShepherdMark): SetlistFile {
+  return updateEntry(file, songId, { semitones: validateSemitones(semitones), shepherd: mark });
 }
 
 /** Remember the tempo Live plays a song at, so the set length is right even with tempo automation. */

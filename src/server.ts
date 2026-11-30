@@ -11,6 +11,7 @@ import { LiveClient } from './liveClient.ts';
 import { APP_VERSION } from './version.ts';
 import { EnvelopeCache, Waveforms } from './waveform.ts';
 import { KeyDetector } from './keydetect.ts';
+import { keyFile, ShepherdSync } from './shepherd.ts';
 
 export interface ServerOptions {
   port?: number; // web UI port (default 8420)
@@ -20,6 +21,8 @@ export interface ServerOptions {
   publicDir: string;
   waveformDir?: string; // where read audio is remembered (default: next to the setlist)
   log?: (msg: string) => void;
+  shepherdUrl?: string; // Shepherd's address (default https://shepherd.hopejc.org; ABLECON_SHEPHERD_URL)
+  shepherdKey?: string | null; // a key to use instead of the saved one (ABLECON_SHEPHERD_KEY; testing)
 }
 
 export interface RunningServer {
@@ -57,7 +60,7 @@ function mode(v: unknown): 'on' | 'off' | 'toggle' {
   return v === 'on' || v === 'off' ? v : 'toggle';
 }
 
-async function dispatch(c: Controller, cmd: Command): Promise<void> {
+async function dispatch(c: Controller, cmd: Command, shepherd: ShepherdSync): Promise<void> {
   const id = String(cmd.songId ?? '');
   const n = (v: unknown) => Number(v);
   switch (cmd.action) {
@@ -77,6 +80,8 @@ async function dispatch(c: Controller, cmd: Command): Promise<void> {
     case 'key': return c.setKey(id, cmd.semitones);
     case 'applyKey': return c.applyKeyNow(id);
     case 'settings': return c.updateSettings((cmd.settings as object) ?? {});
+    case 'shepherdKey': return shepherd.setKey(typeof cmd.apiKey === 'string' ? cmd.apiKey : null);
+    case 'shepherdRefresh': return shepherd.refresh();
     case 'refresh': return c.refresh();
     case 'mute': return c.setMute(n(cmd.track), String(cmd.name ?? ''), Boolean(cmd.muted));
     case 'solo': return c.setSolo(n(cmd.track), String(cmd.name ?? ''), Boolean(cmd.soloed));
@@ -116,11 +121,25 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const keys = new KeyDetector(
     live,
     path.join(opts.waveformDir ?? path.join(path.dirname(opts.setlistPath), 'ablecon-waveforms'), 'keys.json'),
-    () => broadcast({ type: 'state', state: snapshot() }),
+    () => {
+      broadcast({ type: 'state', state: snapshot() });
+      // A key heard in the stems may change how far Shepherd's key is from the song's.
+      if (controller.shepherdMatch) void controller.applyShepherd(controller.shepherdMatch).catch(() => {});
+    },
     () => controller.position.playing,
   );
   controller.heardKey = (id) => keys.get(id);
+  const shepherd = new ShepherdSync({
+    keyFile: keyFile(opts.setlistPath),
+    envKey: opts.shepherdKey ?? process.env.ABLECON_SHEPHERD_KEY ?? null,
+    baseUrl: opts.shepherdUrl ?? process.env.ABLECON_SHEPHERD_URL ?? undefined,
+    songs: () => controller.songs.map((s) => ({ id: s.id, name: s.name })),
+    onMatch: (m) => controller.applyShepherd(m),
+    onStatus: () => broadcast({ type: 'state', state: snapshot() }),
+  });
+  controller.shepherdStatus = () => shepherd.status;
   controller.on('songs', () => {
+    void shepherd.rematch().catch(() => {});
     keys.update(controller.songs.map((s) => ({ id: s.id, start: s.start, end: s.end })), controller.file.settings.sectionsTrack);
     const tempoOf = (id: string) => {
       const e = controller.file.entries.find((x) => x.songId === id);
@@ -189,7 +208,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         return;
       }
       try {
-        await dispatch(controller, cmd);
+        await dispatch(controller, cmd, shepherd);
         ws.send(JSON.stringify({ type: 'result', id: cmd.id, ok: true }));
       } catch (err) {
         ws.send(JSON.stringify({ type: 'result', id: cmd.id, ok: false, error: (err as Error).message }));
@@ -207,6 +226,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
   live.on('connection', (up) => log(up ? `Connected to Live ${live.liveVersion ?? ''}`.trim() : 'Waiting for Live (is the Ablecon control surface selected?)'));
   await live.start();
+  void shepherd.start().catch(() => {}); // problems show in Settings
 
   const running: RunningServer = {
     port,
@@ -217,6 +237,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       broadcast({ type: 'state', state: snapshot() });
     },
     close: async () => {
+      shepherd.stop();
       live.stop();
       for (const client of wss.clients) client.terminate();
       await new Promise<void>((resolve) => wss.close(() => resolve()));

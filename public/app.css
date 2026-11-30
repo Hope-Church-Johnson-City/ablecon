@@ -97,10 +97,6 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-btn); overflow: hidden; }
 .seg button { border: 0; border-radius: 0; padding: 6px 10px; font-size: 14px; background: transparent; }
 .seg button.on { background: var(--panel2); color: var(--accent); }
-.next-section { width: 100%; margin: 0 0 10px; padding: var(--sec-pad) 12px; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: calc(var(--big-size) - 1px); font-weight: 600; text-align: left; }
-.next-section .sub { font-size: 13px; font-weight: 500; color: var(--muted); }
-.next-section.pending { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.next-section.pending .sub { color: var(--on-accent); opacity: 0.75; }
 .sections button.target { border-color: var(--accent); background: var(--accent-soft); }
 .sections { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
 .sections button { text-align: left; padding: var(--sec-pad) 12px; min-height: var(--sec-min-h); overflow-wrap: anywhere; }
@@ -110,6 +106,7 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 
 .side { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
 .list-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.list-btns { display: flex; gap: 8px; }
 .setlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .song { background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r-btn); }
 .song.cued { border-color: var(--accent); }
@@ -132,7 +129,7 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
   .song .main { flex-wrap: wrap; }
   .song .num { order: 0; }
   .song .name { order: 1; flex: 1 1 calc(100% - 110px); }
-  .song .go-btn { order: 2; }
+  .song .row-spacer { order: 2; }
   .song .tags { order: 3; margin-left: 32px; }
   .song .dur { order: 4; margin-left: auto; }
 }
@@ -145,11 +142,18 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 .tag.tempo.set { border-color: var(--accent); color: var(--accent); }
 .tag.tempo.unknown { opacity: 0.6; }
 .song .dur { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14px; }
-.song .go-btn { padding: 6px 10px; }
+/* The ▶ button that used to end each song's line is gone (1.10.0). Its height stays (6px padding, 1px
+   border), so every song box keeps its size, but no width: the key, Shepherd, BPM and time move over to
+   where it was (the negative margin takes back the gap before it). On a phone it keeps its whole size:
+   there the tags have their own line, and the first line keeps its old layout. */
+.song .row-spacer { display: inline-block; visibility: hidden; width: 0; overflow: hidden; margin-left: -10px; padding: 6px 0; border: 1px solid transparent; border-left: 0; border-right: 0; font: inherit; }
+@media (max-width: 600px) {
+  .song .row-spacer { width: auto; overflow: visible; margin-left: 0; padding: 6px 10px; border: 1px solid transparent; }
+}
+.editing .song .row-spacer { display: none; }
 .song .edit { display: none; flex-direction: column; padding: 0 12px 12px; gap: 8px; }
 .edit-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .editing .song .edit { display: flex; }
-.editing .song .go-btn { display: none; }
 .edit label { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); }
 .edit input { width: 76px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
 .stepper { display: inline-flex; align-items: center; gap: 6px 4px; flex-wrap: wrap; min-width: 0; }
@@ -171,6 +175,11 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .hint { margin: 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .hint a { color: var(--accent); }
 .row-btns { display: flex; justify-content: space-between; gap: 10px; }
+.settings fieldset.shepherd { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 0; min-width: 0; }
+.settings fieldset.shepherd legend { color: var(--muted); font-size: 14px; padding: 0 4px; }
+.settings fieldset.shepherd .hint { margin: 0; }
+.tag.shep { border-color: var(--loop); color: var(--loop); }
+.tag.shep.off { border-style: dashed; opacity: 0.8; }
 
 .toasts { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 10; width: min(520px, calc(100vw - 32px)); }
 .toast { background: var(--panel2); border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: 8px; padding: 10px 12px; font-size: 14px; }
