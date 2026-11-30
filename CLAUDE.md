@@ -94,7 +94,8 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   from names; sections from the **Sections** track's clips or from locators.
 - One setlist per Live set, recognised by its songs; tempo/key belong to the song; songs missing from
   the set are only kept if they have a tempo or key; the old shared file converts on first use.
-- Play/▶ start exactly at the cued song (start marker moved, `play_from`), Stop readies a queued song,
+- Play starts exactly at the cued song (the setlist's per-song ▶ was removed in 1.10.0 at Jeremy's
+  request; the `start` command stays for the Stream Deck) (start marker moved, `play_from`), Stop readies a queued song,
   Stop while stopped returns to the song's start.
 - Song ends: stop only at STOP markers; otherwise play straight into the next song with its tempo set
   and stems pre-transposed; a queued song wins at the boundary.
@@ -103,7 +104,9 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
 - Key per song: warped audio clips that start in the song, Pitch devices on MIDI tracks; never the
   Sections track or tracks/groups named with `[nokey]`, `click`, `guide`; nothing sounding is changed.
 - Next section: waits for the configured bar line (default 2), jumps on Live's last tick before it so
-  the downbeat is on time, countdown and cancel on the page.
+  the downbeat is on time; from the Stream Deck (the page's button was removed in 1.10.0 at Jeremy's
+  request), the waiting section highlighted on the page. ⌘, (and Ablecon → Settings… in the Mac app)
+  opens Settings.
 - Tracks panel: groups fold, current song's group opens (fuzzy name match), Sections hidden, M and S
   buttons per track and group, Clear solos.
 - Edit mode: controls never move when a value changes (Key on its own fixed line, fixed-width value,
@@ -172,8 +175,28 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   and cue the next section (`stopped`) → press: play it and fade back in to the saved levels. Press
   during fade-out = undo. Started another way while stopped = fade back in, but only after asking Live
   (`state`), since a late "playing" report arrives after a stop (the fake can send one:
-  `lateReportAfterStop`). Ablecon's own Play/▶ also fades back in. Checked on Jeremy's set (picks each
+  `lateReportAfterStop`). Ablecon's own Play also fades back in. Checked on Jeremy's set (picks each
   song's own group).
+- Keys from Shepherd (`src/shepherd.ts`, ShepherdSync in `src/server.ts`, controller `applyShepherd`,
+  Settings **Keys from Shepherd**; 1.10.0):
+  - **Access:** Shepherd's Integration API (`https://shepherd.hopejc.org/api/v1`, Bearer `shp_…`
+    connected-app key, scope `services:read`; guide at `/docs/integration-api.md`). The key is in
+    `shepherd.json` next to the setlist (mode 600), checked with `/ping` before saving, and never sent to
+    the page (first letters only). Never put a real key in the repo (it's public).
+  - **Picking the plan:** plans from 3 days back to 8 weeks ahead, read every minute (and on Settings'
+    **Check Shepherd now**, `shepherdRefresh`); a plan is read
+    in full only when its `updated_at` changes. The plan sharing the most song titles with the set wins
+    (at least 2); on a tie, the nearest one, upcoming first.
+  - **Setting keys:** each matched song gets the shortest move from its recorded key (`heardKey`, raw,
+    not `songHeardKey`; else the locator's, but not for a song transposed in Live by hand) to Shepherd's,
+    because Ablecon's change sets the clips' Transpose absolutely. Only while stopped. Applied in Live like
+    a key set by hand (cued song at once).
+  - **Changes by hand:** `shepherd` mark per song (`{key, from, semitones}`) in the song library, so a
+    change by hand stays until Shepherd's key changes; recomputed when the heard key changes the start
+    point.
+  - **Tests:** `test/shepherd.test.ts` (stand-in Shepherd) and two page checks. Checked read-only
+    against the real Shepherd (Jeremy's key) and his Live set, which isn't in any plan, so no plan
+    was matched.
 - Section loops, six looks (per device; **Ableton** is the default), outdated Remote Script warning,
   phone layout.
 - One-click updates (`src/update.ts`, `app/main.js`): newer GitHub release found at launch and every 6 h,

@@ -65,7 +65,6 @@
         </div>
         <button id="loopOffBtn" class="ghost small hidden">Loop off</button>
       </div>
-      <button id="nextSectionBtn" class="next-section" disabled>Next section</button>
       <div id="sections" class="sections"></div>
     </section>
 
@@ -73,7 +72,10 @@
       <section class="list">
         <div class="list-head">
           <h2>Setlist</h2>
-          <button id="editBtn" class="ghost small">Edit</button>
+          <div class="list-btns">
+            <button id="shepherdCheck" class="ghost small hidden" title="Ask Shepherd for its keys now (it also checks every minute)">Check Shepherd For Keys</button>
+            <button id="editBtn" class="ghost small">Edit</button>
+          </div>
         </div>
         <ol id="setlist" class="setlist"></ol>
         <div id="warnings" class="warnings hidden"></div>
@@ -150,6 +152,18 @@
         <input id="sectionsTrack" type="text" autocomplete="off" spellcheck="false" placeholder="none">
       </label>
       <p class="hint">Each clip on this track becomes a section button, named after the clip. Used for songs without section locators.</p>
+      <fieldset class="shepherd">
+        <legend>Keys from Shepherd</legend>
+        <p class="hint">Each song gets the key Shepherd's service plan has for it (the plan with this Live set's songs), whenever Live is stopped. Ablecon checks Shepherd every minute, or press Check Shepherd For Keys above the setlist. A key you change here afterwards stays until Shepherd's changes.</p>
+        <label>Connected-app key (from Shepherd: Settings → Connected apps)
+          <input id="shepherdKey" type="password" autocomplete="off" spellcheck="false" placeholder="shp_…">
+        </label>
+        <div class="row-btns">
+          <button type="button" id="shepherdForget" class="ghost">Forget the key</button>
+          <button type="button" id="shepherdSave">Save key</button>
+        </div>
+        <p class="hint" id="shepherdStatus"></p>
+      </fieldset>
       <div class="row-btns">
         <button type="button" id="rescanBtn" class="ghost">Re-read locators</button>
         <button value="close">Done</button>

@@ -27,6 +27,14 @@ export interface SetlistEntry {
   tempo: number | null; // BPM, null = leave Live's tempo alone
   semitones: number | null; // -12..12, null = leave pitch alone
   seenTempo?: number | null; // tempo Live reported near the song's start (tempo automation), for timing
+  shepherd?: ShepherdMark; // the key Ablecon last set from Shepherd (src/shepherd.ts)
+}
+
+/** What Ablecon last did for a song because of Shepherd's key for a service. */
+export interface ShepherdMark {
+  key: string; // Shepherd's key, e.g. "Bb"
+  from: string; // the key the song was in then, e.g. "B"
+  semitones: number; // what Ablecon set
 }
 
 export type EndOfSong = 'stop' | 'next' | 'continue';

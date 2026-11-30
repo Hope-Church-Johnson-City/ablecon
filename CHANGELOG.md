@@ -4,6 +4,19 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.10.0
+
+- **Keys from Shepherd.** Paste Shepherd's connected-app key in **Settings → Keys from Shepherd**.
+  Ablecon then finds the service plan with your Live set's songs and sets each song to the key Shepherd
+  has for that service. It only does this while Live is stopped, and the songs show a **Shepherd** tag.
+  A key you change afterwards stays until Shepherd's key for that song changes. The key is kept only on
+  that Mac. Ablecon checks Shepherd every minute; **Check Shepherd For Keys** (next to **Edit** above the setlist)
+  checks right away.
+- The **▶** button on each song in the setlist is gone. Tap a song to get it ready, then **Play**.
+- **⌘,** opens Settings (in the Mac app, also **Ablecon → Settings…**).
+- The **Next section** button is gone from the Sections area. Next section still works from the Stream
+  Deck's **NEXT ▸** key, and the section it's waiting for is still highlighted on the page.
+
 ## 1.9.1
 
 - **Key heard in the stems:** a song you transposed in Live yourself (the clips' Transpose) is now heard
