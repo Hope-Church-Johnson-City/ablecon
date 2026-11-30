@@ -113,6 +113,13 @@ async function main() {
   });
   server.controller.scanSettleMs = 40;
   server.controller.panicFadeMs = 400; // PANIC's 2-bar fade, shortened for the checks
+  // Session Builder's Separate edits the saved set on disk (tested in test/arrange.test.ts): here it
+  // only records what it was asked.
+  const separated = [];
+  server.controller.separateSet = async (open, at) => {
+    separated.push({ at, cues: open.cues.length });
+    return { file: '/x.als', backup: '/Backup/x.als', report: { at, shift: 12, stopAt: at, clips: 1, locators: 1, automationPoints: 0, heldPoints: 0, tails: [] } };
+  };
 
   const win = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { backgroundThrottling: false } });
   win.webContents.on('console-message', (event) => {
@@ -705,6 +712,22 @@ async function main() {
     tap(rows()[0].querySelector('.main'));
     await until(() => state.cuedId === state.rows[0].songId && !position.playing);
     return (none && invisible && !sizes.length) || 'button ' + !none + ', spacer visible ' + !invisible + ', sizes ' + sizes.join(' | ');`);
+
+  await check('Session Builder lists the songs in order, with Separate where two run together', `
+    await until(() => !position.playing);
+    const btn = $('#builderBtn');
+    const beside = btn.parentElement === $('#editBtn').parentElement && btn.textContent === 'Session Builder';
+    tap(btn);
+    await until(() => $('#builder').open && $$('#builderList li').length >= 5);
+    const lines = $$('#builderList li').map((li) => li.textContent.replace(/\\s+/g, ' ').trim());
+    const expected = ['1Morning Light', 'STOP', '2River Wide', 'Runs straight into “Still Waters”Separate', '3Still Waters'];
+    let asked = '';
+    window.confirm = (text) => { asked = text; return true; };
+    tap($('#builderList .between.joined button'));
+    await until(() => !!$('#toasts').textContent.match(/Separated: STOP after "River Wide"/));
+    $('#builder').close();
+    return (beside && JSON.stringify(lines) === JSON.stringify(expected) && /Save the set in Live first/.test(asked)) || [beside, lines.join(' | '), asked.slice(0, 40)].join(' / ');`);
+  record('Session Builder asked to separate Still Waters, at its start', separated.length === 1 && separated[0].at === 263, JSON.stringify(separated));
 
   await check('the Sections area has no Next section button (removed in 1.10.0)', `
     return (!$('#nextSectionBtn') && !$$('.sections button, .stage button').some((b) => /^Next section/.test(b.textContent))) || 'a Next section button is still there';`);

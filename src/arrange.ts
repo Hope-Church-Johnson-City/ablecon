@@ -1,0 +1,160 @@
+// Separating two songs in the set open in Live (the Separate button; see src/alsedit.ts for the edit).
+//
+// Live doesn't tell a Remote Script which file is open or whether it has unsaved changes, so Ablecon
+// looks for the saved set (.als) whose arrangement is exactly what Live reports: the same locators,
+// the same clips in the same places, and the same Transpose on each clip (apart from Ablecon's own key
+// changes, which it applies again when a song is cued). If none matches, the set has unsaved changes
+// (or isn't saved anywhere Ablecon looks) and nothing is done. Otherwise Ablecon copies the set into
+// the project's Backup folder, writes the separated set over it, and opens it in Live again.
+
+import { spawn } from 'node:child_process';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
+import { readArrangement, separateAls, type SavedArrangement, type SeparateReport } from './alsedit.ts';
+import type { Cue, TrackInfo } from './types.ts';
+
+/** What Live reports about the open set. */
+export interface OpenSet {
+  cues: Cue[];
+  tracks: TrackInfo[]; // with every arrangement clip
+  /** The Transpose Ablecon itself puts on clips starting at `beats` (its key change), or null. */
+  ableconPitch?: (beats: number) => number | null;
+}
+
+const decode = (s: string) => s
+  .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+  .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+  .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
+const near = (a: number, b: number) => Math.abs(a - b) < 1e-3;
+
+/**
+ * Why the saved arrangement isn't the one open in Live, or null when it is. Ablecon's own key
+ * changes don't count (it applies them again); any other difference is a change not saved yet.
+ */
+export function differences(saved: SavedArrangement, open: OpenSet): string | null {
+  const cues = [...open.cues].sort((a, b) => a.time - b.time);
+  if (cues.length !== saved.locators.length) return `the saved set has ${saved.locators.length} locators, Live has ${cues.length}`;
+  for (let i = 0; i < cues.length; i++) {
+    const s = saved.locators[i];
+    if (decode(s.name) !== cues[i].name || !near(s.time, cues[i].time)) return `locator "${cues[i].name}" isn't the same in the saved set`;
+  }
+  const live = open.tracks.flatMap((t) => t.clips.map((c) => ({ start: c.start, end: c.end, pitch: c.isAudio ? c.pitch : null, track: t.name })));
+  if (live.length !== saved.clips.length) return `the saved set has ${saved.clips.length} clips, Live has ${live.length}`;
+  const key = (c: { start: number; end: number }) => `${Math.round(c.start * 1000)}/${Math.round(c.end * 1000)}`;
+  const pool = new Map<string, Array<{ pitch: number | null; track: string }>>();
+  for (const c of saved.clips) pool.set(key(c), [...(pool.get(key(c)) ?? []), c]);
+  for (const c of live) {
+    const same = pool.get(key(c));
+    if (!same?.length) return `a clip on "${c.track}" at beat ${Math.round(c.start * 100) / 100} isn't in the saved set`;
+    const ours = open.ableconPitch?.(c.start) ?? null;
+    const i = same.findIndex((s) => s.pitch === c.pitch || (c.pitch !== null && ours !== null && c.pitch === ours));
+    if (i < 0) return `"${c.track}" at beat ${Math.round(c.start * 100) / 100} is transposed ${c.pitch} in Live but ${same[0].pitch} in the saved set`;
+    same.splice(i, 1);
+  }
+  return null;
+}
+
+/** Where Ablecon looks for saved sets: Spotlight's list of .als files, else the usual folders. */
+export async function savedSets(): Promise<string[]> {
+  const found = await new Promise<string[]>((resolve) => {
+    const p = spawn('mdfind', ['kMDItemFSName == "*.als"'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    let out = '';
+    p.stdout.on('data', (d) => (out += d));
+    p.on('error', () => resolve([]));
+    p.on('close', () => resolve(out.split('\n').filter(Boolean)));
+  });
+  if (found.length) return found;
+  const files: string[] = [];
+  const walk = async (dir: string, depth: number) => {
+    for (const e of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory() && depth > 0 && !e.name.startsWith('.') && e.name !== 'Backup') await walk(full, depth - 1);
+      else if (e.isFile() && e.name.endsWith('.als')) files.push(full);
+    }
+  };
+  for (const d of ['Desktop', 'Music', 'Documents']) await walk(path.join(os.homedir(), d), 3);
+  return files;
+}
+
+export interface FindOptions {
+  files?: () => Promise<string[]>; // candidate .als files (default: savedSets)
+  maxAgeDays?: number; // only sets saved this recently (default 60)
+}
+
+/** The saved set that is the one open in Live, or why there isn't one. */
+export async function findSavedSet(open: OpenSet, opts: FindOptions = {}): Promise<{ file: string } | { error: string }> {
+  const files = (await (opts.files ?? savedSets)()).filter((f) => !f.split(path.sep).includes('Backup'));
+  const since = Date.now() - (opts.maxAgeDays ?? 60) * 86400_000;
+  const candidates: Array<{ file: string; mtime: number }> = [];
+  for (const file of files) {
+    const st = await fs.stat(file).catch(() => null);
+    if (st && st.mtimeMs >= since) candidates.push({ file, mtime: st.mtimeMs });
+  }
+  candidates.sort((a, b) => b.mtime - a.mtime);
+  let closest: string | null = null; // why the newest set with the same songs didn't match
+  const names = new Set(open.cues.map((c) => c.name));
+  for (const { file } of candidates) {
+    let saved: SavedArrangement;
+    try {
+      saved = readArrangement(gunzipSync(await fs.readFile(file)).toString('utf8'));
+    } catch {
+      continue; // not a set Ablecon can read
+    }
+    const why = differences(saved, open);
+    if (!why) return { file };
+    if (!closest && saved.locators.some((l) => names.has(decode(l.name)) && !/^(stop|--)$/i.test(l.name))) closest = `${path.basename(file)}: ${why}`;
+  }
+  return {
+    error: closest
+      ? `The saved set isn't the same as the one open in Live (${closest}). Save the set in Live (⌘S) and try again.`
+      : 'Ablecon couldn\'t find this set saved on this Mac. Save it in Live (⌘S) and try again.',
+  };
+}
+
+/** "Sunday 12 06 26 [2026-11-30 181502].als", Live's own backup naming. */
+export function backupName(file: string, now = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())} ${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
+  return path.join(path.dirname(file), 'Backup', `${path.basename(file, '.als')} [${stamp}].als`);
+}
+
+/** Opens a set in Live (macOS `open`), which loads it again if it's the one open. */
+export function openInLive(file: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const p = spawn('open', [file], { stdio: 'ignore' });
+    p.on('error', reject);
+    p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`couldn't open ${file} in Live`))));
+  });
+}
+
+export interface SeparateResult {
+  file: string;
+  backup: string;
+  report: SeparateReport;
+}
+
+/**
+ * Separates the song starting at `at` from the one before it in the saved set that is open in Live,
+ * keeping a backup, then opens the set in Live again.
+ */
+export async function separateOpenSet(
+  open: OpenSet,
+  at: number,
+  opts: FindOptions & { open?: (file: string) => Promise<void>; now?: Date } = {},
+): Promise<SeparateResult> {
+  const found = await findSavedSet(open, opts);
+  if ('error' in found) throw new Error(found.error);
+  const original = await fs.readFile(found.file);
+  const { als, report } = separateAls(original, { at });
+  const backup = backupName(found.file, opts.now);
+  await fs.mkdir(path.dirname(backup), { recursive: true });
+  await fs.writeFile(backup, original, { flag: 'wx' });
+  const tmp = `${found.file}.ablecon-tmp`;
+  await fs.writeFile(tmp, als);
+  await fs.rename(tmp, found.file); // never a half-written set
+  await (opts.open ?? openInLive)(found.file);
+  return { file: found.file, backup, report };
+}

@@ -141,6 +141,7 @@ function render() {
   if (document.activeElement !== $('#noKeyTag')) $('#noKeyTag').value = state.settings.noKeyTag;
   if (document.activeElement !== $('#sectionsTrack')) $('#sectionsTrack').value = state.settings.sectionsTrack;
   renderShepherd(state.shepherd);
+  renderBuilder();
 
   const active = document.activeElement;
   if (active && active.matches('input') && $('#setlist').contains(active)) {
@@ -258,6 +259,39 @@ function songItem(row, i) {
   if (row.missing) cls.push('missing');
   if (state.cuedId === row.songId) cls.push('cued');
   return el('li', { class: cls.join(' '), 'data-id': row.songId }, main, edit);
+}
+
+/** Session Builder: the songs in set order, and a Separate button where two run together. */
+function renderBuilder() {
+  const list = $('#builderList');
+  if (!$('#builder').open || !state) return;
+  const songs = state.rows.filter((r) => !r.missing && r.start !== null).sort((a, b) => a.start - b.start);
+  const items = [];
+  songs.forEach((row, i) => {
+    if (i > 0) {
+      items.push(row.joinedTo
+        ? el('li', { class: 'between joined' }, el('span', {}, `Runs straight into “${row.name}”`),
+          el('button', { class: 'small', disabled: position.playing, onclick: () => separateSong(row) }, 'Separate'))
+        : el('li', { class: 'between' }, el('span', {}, 'STOP')));
+    }
+    items.push(el('li', { class: 'bsong' }, el('span', { class: 'num' }, String(i + 1)), el('span', {}, row.name)));
+  });
+  if (!songs.length) items.push(el('li', { class: 'hint' }, 'No songs in the Live set.'));
+  list.replaceChildren(...items);
+}
+
+/** Separate a song from the one that runs into it, after saying what will happen. */
+function separateSong(row) {
+  if (position.playing) {
+    toast('Stop Live first.', 'error');
+    return;
+  }
+  const ok = window.confirm(`Separate “${row.name}” from “${row.joinedTo}”?
+
+Ablecon adds a STOP after “${row.joinedTo}” and moves “${row.name}” and everything after it later in the set: stems, Sections, click, guide, locators and tempo.
+
+Save the set in Live first (⌘S). Live opens it again afterwards; the set as it was is kept in its Backup folder.`);
+  if (ok) send('separate', { songId: row.songId });
 }
 
 function keyStepper(row) {
@@ -823,6 +857,7 @@ function renderPanic() {
 
 function renderPosition() {
   if (!state) return;
+  document.querySelectorAll('#builderList button').forEach((b) => { b.disabled = position.playing; }); // only while stopped
   const here = rowAt(position.beats);
   const focus = focusRow();
   if ((focus ? focus.songId : null) !== sectionsFor) renderSections();
@@ -984,6 +1019,10 @@ $('#shepherdSave').onclick = () => {
   send('shepherdKey', { apiKey: key });
   $('#shepherdKey').value = '';
   $('#shepherdKey').blur();
+};
+$('#builderBtn').onclick = () => {
+  $('#builder').showModal();
+  renderBuilder();
 };
 $('#shepherdForget').onclick = () => send('shepherdKey', { apiKey: null });
 $('#shepherdCheck').onclick = () => {

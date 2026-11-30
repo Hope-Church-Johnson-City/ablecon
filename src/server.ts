@@ -87,6 +87,7 @@ async function dispatch(c: Controller, cmd: Command, shepherd: ShepherdSync): Pr
     case 'solo': return c.setSolo(n(cmd.track), String(cmd.name ?? ''), Boolean(cmd.soloed));
     case 'clearSolos': return c.clearSolos();
     case 'panic': return c.pressPanic();
+    case 'separate': return c.separate(id);
     case 'setVolume': return c.setVolume(n(cmd.track), String(cmd.name ?? ''), Number(cmd.value));
     case 'setOutput': return c.setOutput(n(cmd.track), String(cmd.name ?? ''), String(cmd.type ?? ''), typeof cmd.channel === 'string' && cmd.channel ? cmd.channel : null);
     case 'saveOutputPreset': await c.saveOutputPreset(String(cmd.name ?? '')); return;

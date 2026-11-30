@@ -435,6 +435,34 @@ Paste the key and press **Save key**. Ablecon checks the key with Shepherd befor
 - **Keeps working if Shepherd can't be reached:** Settings says so, and the last plan read keeps being
   used.
 
+### Session Builder: separating songs that run together
+
+**Session Builder** (above the setlist, next to **Edit**) lists the songs in the Live set in order, with
+what's between each two: **STOP**, or "Runs straight into …" with a **Separate** button.
+
+**Separate** puts a STOP between the two songs, like Live's own Insert Silence across every track:
+
+- the STOP goes where the first song's stems end (its tail rings out);
+- the second song and everything after it move later by whole bars, leaving about 2 bars of gap after
+  the STOP: every clip on every track (stems, Sections, click, guide), the locators, and every
+  automation point, the tempo included (a tempo change inside a later song stays under its stems);
+- a tempo change just before the second song's start stays where it is.
+
+How it works, and the one thing to do first:
+
+1. **Save the set in Live (⌘S).** Live doesn't let Ablecon move automation or insert time in the open
+   set, so Ablecon changes the saved file. It finds the file by comparing every saved set on this Mac
+   with what's open in Live: the same locators, the same clips in the same places, the same Transpose
+   (Ablecon's own key changes excepted; it applies them again). If nothing matches exactly, for example
+   because of changes not saved yet, it says so and changes nothing.
+2. Ablecon copies the set into the project's **Backup** folder (named the way Live names its backups,
+   e.g. `Sunday 12 06 26 [2026-11-30 181832].als`), writes the separated set, and asks Live to open it.
+   Live opens it again by itself; nothing that wasn't saved survives, which is why step 1 matters.
+3. Only while Live is stopped.
+
+Checked on a copy of Jeremy's Dec 6 set (He Who Is To Come / All Hail King Jesus): STOP at 1336, the
+rest 20 beats later, the tempo lane moved with it, and Live reopened the set by itself.
+
 ### One setlist per Live set
 
 Each Live set gets its own setlist. Live doesn't tell a script which file is open, so Ablecon recognises

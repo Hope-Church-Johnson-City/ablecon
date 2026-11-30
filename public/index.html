@@ -73,6 +73,7 @@
         <div class="list-head">
           <h2>Setlist</h2>
           <div class="list-btns">
+            <button id="builderBtn" class="ghost small" title="Change how the songs in the Live set are put together">Session Builder</button>
             <button id="shepherdCheck" class="ghost small hidden" title="Ask Shepherd for its keys now (it also checks every minute)">Check Shepherd For Keys</button>
             <button id="editBtn" class="ghost small">Edit</button>
           </div>
@@ -171,6 +172,18 @@
       <p class="hint" id="urls"></p>
       <p class="hint" id="version"></p>
       <p class="hint hidden" id="updateNote"></p>
+    </form>
+  </dialog>
+
+  <dialog id="builder">
+    <form method="dialog" class="settings">
+      <h2>Session Builder</h2>
+      <p class="hint">The songs in the Live set, in order. Where two run straight into each other, <b>Separate</b> puts a STOP between them: the second song and everything after it (stems, Sections, click, guide, locators and tempo) move later in the set. Save the set in Live first (⌘S); Live opens it again afterwards, and the set as it was is kept in its Backup folder. Only while Live is stopped.</p>
+      <ol id="builderList" class="builder-list"></ol>
+      <div class="row-btns">
+        <span></span>
+        <button value="close">Done</button>
+      </div>
     </form>
   </dialog>
 

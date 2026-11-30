@@ -13,6 +13,7 @@ import { fadeAt, fadeMs, panicTargets, resumePoint, type PanicPhase, type PanicT
 import type { AudioTrackInfo } from './waveform.ts';
 import { decideKey, parseKey, type PlanMatch, type ShepherdStatus } from './shepherd.ts';
 import { keyName } from './keys.ts';
+import { separateOpenSet, type OpenSet, type SeparateResult } from './arrange.ts';
 
 /**
  * The Remote Script version this app expects (keep equal to SCRIPT_VERSION in
@@ -94,6 +95,8 @@ export class Controller extends EventEmitter<ControllerEvents> {
   shepherdMatch: PlanMatch | null = null;
   shepherdStatus: () => ShepherdStatus | null = () => null;
   private shepherdWaiting = false; // keys from Shepherd wait until Live stops
+  /** Separates two songs in the saved set and opens it again in Live (src/arrange.ts; tests stand in). */
+  separateSet: (open: OpenSet, at: number) => Promise<SeparateResult> = (open, at) => separateOpenSet(open, at);
   masterOutput: TrackOutput | null = null; // where the master goes (null with an older Remote Script)
   masterVolume: TrackVolume | null = null; // the master fader (null with an older Remote Script)
   outputChoices: OutputChoices | null = null; // null until read, or with an older Remote Script
@@ -213,6 +216,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
           keyCheck: r.missing ? null : keyCheck(heard, locatorKey.get(r.songId) ?? null, heard !== undefined, r.semitones),
           liveTranspose: transposed || null, // the clips' Transpose in Live, counted in the heard key
           shepherdKey: this.shepherdKeyOf(r.songId),
+          joinedTo: this.joinedTo(r.songId), // the song this one runs straight on from, if any
         };
       }),
       totalSeconds,
@@ -1205,6 +1209,38 @@ export class Controller extends EventEmitter<ControllerEvents> {
       this.notice('info', `Keys from Shepherd: ${names.join(', ')}`);
       const cued = this.cuedId ?? songAt(this.songs, this.position.beats)?.id;
       if (cued && changed.includes(cued) && !this.position.playing) await this.applyKey(cued);
+    });
+  }
+
+  /** The song that runs straight into this one (no STOP between them), by name. */
+  private joinedTo(songId: string): string | null {
+    const song = this.songs.find((s) => s.id === songId);
+    if (!song) return null;
+    return this.songs.find((s) => s.id !== songId && flowsInto(this.songs, s)?.id === songId)?.name ?? null;
+  }
+
+  /**
+   * Separate a song from the one that runs into it: a STOP after the first, and this song and
+   * everything after it later in the set (see src/arrange.ts). Only while Live is stopped, and only
+   * when the saved set is exactly what's open in Live. Live then opens the set again.
+   */
+  separate(songId: string): Promise<void> {
+    return this.run(async () => {
+      if (this.position.playing) throw new Error('Stop Live first: separating songs opens the set again.');
+      const song = this.song(songId);
+      const before = this.joinedTo(songId);
+      if (!before) throw new Error(`"${song.name}" doesn't run straight on from another song.`);
+      const { cues } = await this.live.call<{ cues: Cue[] }>('cues');
+      const { tracks } = await this.live.call<{ tracks: TrackInfo[] }>('tracks', { start: 0, end: 1e9 });
+      // Ablecon's own key changes don't count as unsaved changes: it applies them again on cue.
+      const ableconPitch = (beats: number) => {
+        const owner = this.songs.find((s) => beats >= s.start - 1e-6 && beats < s.end - 1e-6);
+        return owner ? this.entry(owner.id)?.semitones ?? null : null;
+      };
+      this.notice('info', `Separating "${before}" and "${song.name}"…`);
+      const done = await this.separateSet({ cues, tracks, ableconPitch }, song.start);
+      const r = done.report;
+      this.notice('info', `Separated: STOP after "${before}", and "${song.name}" and everything after it ${r.shift} beats later. Live is opening the set again; the set as it was is in its Backup folder.`);
     });
   }
 

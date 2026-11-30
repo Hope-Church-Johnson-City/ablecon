@@ -197,6 +197,18 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   - **Tests:** `test/shepherd.test.ts` (stand-in Shepherd) and two page checks. Checked read-only
     against the real Shepherd (Jeremy's key) and his Live set, which isn't in any plan, so no plan
     was matched.
+- Session Builder (`src/alsedit.ts`, `src/arrange.ts`, controller `separate`, page `#builderBtn`/
+  `#builder`; 1.11.0): Separate two songs that run together. Live's API can't move arrangement
+  automation (tempo included) or insert time, so the **saved .als** is edited: every arrangement clip
+  (not Session clips, grooves or clip envelopes), locator, track-level automation point and the
+  transport playhead/loop at or after the song's start move later by whole bars (STOP after the first
+  song's longest stem + 8 beats of gap); ramps across the split hold their value; a STOP locator is
+  added; only numbers change in the file. The file is found by matching every recent .als (Spotlight,
+  not Backup folders) against Live's cues, clips and clip Transpose (Ablecon's own key changes allowed);
+  no exact match → nothing done, "save first". Backup in the project's `Backup/` with Live's naming,
+  atomic write, then `open` reloads it in Live (checked: Live reloads by itself). Only while stopped.
+  Tests: `test/alsedit.test.ts`, `test/arrange.test.ts`, page checks (stubbed `separateSet`). Tried end to
+  end on a copy of Jeremy's Dec 6 set.
 - Section loops, six looks (per device; **Ableton** is the default), outdated Remote Script warning,
   phone layout.
 - One-click updates (`src/update.ts`, `app/main.js`): newer GitHub release found at launch and every 6 h,
