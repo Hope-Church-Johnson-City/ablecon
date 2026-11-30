@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { readArrangement, separateAls, type SavedArrangement, type SeparateReport } from './alsedit.ts';
+import { changeAls, type Change, type RelayoutReport, type SongSpan } from './relayout.ts';
 import type { Cue, TrackInfo } from './types.ts';
 
 /** What Live reports about the open set. */
@@ -143,12 +144,30 @@ export interface SeparateResult {
 export async function separateOpenSet(
   open: OpenSet,
   at: number,
-  opts: FindOptions & { open?: (file: string) => Promise<void>; now?: Date } = {},
+  opts: RewriteOptions = {},
 ): Promise<SeparateResult> {
+  return rewriteOpenSet(open, (als) => separateAls(als, { at }), opts);
+}
+
+export interface RewriteOptions extends FindOptions {
+  open?: (file: string) => Promise<void>; // default: open it in Live
+  now?: Date;
+}
+
+/**
+ * Changes the saved set that is open in Live: finds it (exactly what Live has open), keeps a backup in
+ * its Backup folder, writes the changed set in one go, and opens it in Live again. `edit` throws, in
+ * words for Jeremy, when the change can't be made; then nothing is written.
+ */
+export async function rewriteOpenSet<R>(
+  open: OpenSet,
+  edit: (als: Buffer) => { als: Buffer; report: R },
+  opts: RewriteOptions = {},
+): Promise<{ file: string; backup: string; report: R }> {
   const found = await findSavedSet(open, opts);
   if ('error' in found) throw new Error(found.error);
   const original = await fs.readFile(found.file);
-  const { als, report } = separateAls(original, { at });
+  const { als, report } = edit(original);
   const backup = backupName(found.file, opts.now);
   await fs.mkdir(path.dirname(backup), { recursive: true });
   await fs.writeFile(backup, original, { flag: 'wx' });
@@ -157,4 +176,14 @@ export async function separateOpenSet(
   await fs.rename(tmp, found.file); // never a half-written set
   await (opts.open ?? openInLive)(found.file);
   return { file: found.file, backup, report };
+}
+
+/** Join, Move, Remove or a gap change, in the saved set open in Live (see src/relayout.ts). */
+export function changeOpenSet(
+  open: OpenSet,
+  songs: SongSpan[],
+  change: Change,
+  opts: RewriteOptions & { sectionsTrack?: string } = {},
+): Promise<{ file: string; backup: string; report: RelayoutReport }> {
+  return rewriteOpenSet(open, (als) => changeAls(als, songs, change, { sectionsTrack: opts.sectionsTrack }), opts);
 }

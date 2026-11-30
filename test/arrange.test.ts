@@ -191,6 +191,7 @@ test('a song joined to the one before can be separated; what Live has open is pa
     assert.equal(got!.open.ableconPitch!(40), 2, "Second's clips may carry Ablecon's key change");
     assert.equal(got!.open.ableconPitch!(0), null);
     assert.ok(notices.some((n) => /Separated: STOP after "First", and "Second" and everything after it 12 beats later/.test(n)), notices.join(' | '));
+    assert.ok(notices.some((n) => /Live is opening "x" again/.test(n)), 'says which saved set it changed');
 
     await assert.rejects(controller.separate(id('First')), /doesn't run straight on from another song/);
     fake.set.playing = true;
@@ -198,6 +199,39 @@ test('a song joined to the one before can be separated; what Live has open is pa
     const until = Date.now() + 2000;
     while (!controller.position.playing && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
     await assert.rejects(controller.separate(id('Second')), /Stop Live first/);
+  } finally {
+    done();
+  }
+});
+
+test('Session Builder\'s other changes: what each button asks for, and only while Live is stopped', async () => {
+  const { fake, controller, id, done } = await setup();
+  try {
+    const asked: Array<{ change: unknown; songs: string; sections: string }> = [];
+    controller.changeSet = async (_open, songs, change, sectionsTrack) => {
+      asked.push({ change, songs: songs.map((s) => `${s.name} ${s.start}-${s.end}${s.stopAtEnd ? ' STOP' : ''}`).join(', '), sections: sectionsTrack });
+      return { report: { change, clipsMoved: 0, clipsRemoved: 0, locatorsRemoved: [], pointsAdded: 0, pointsRemoved: 0, starts: [] } };
+    };
+    const notices: string[] = [];
+    controller.on('notice', (n) => notices.push(n.text));
+    for (const what of ['join', 'up', 'down', 'remove', 'gapMore', 'gapLess'] as const) await controller.changeSession(id('Second'), what);
+    assert.deepEqual(asked.map((a) => a.change), [
+      { do: 'join', song: 1 }, { do: 'move', song: 1, by: -1 }, { do: 'move', song: 1, by: 1 },
+      { do: 'remove', song: 1 }, { do: 'gap', song: 1, beats: 4 }, { do: 'gap', song: 1, beats: -4 },
+    ]);
+    assert.equal(asked[0].songs, 'First 0-40, Second 40-72', 'the songs as Live has them, in order (the last runs to the end)');
+    assert.equal(asked[0].sections, 'Sections');
+    assert.ok(notices.some((n) => n.startsWith('Done: "Second" taken out of the set.')), notices.join(' | '));
+
+    controller.changeSet = async () => { throw new Error('"First" runs straight into "Second": separate them first'); };
+    await assert.rejects(controller.changeSession(id('Second'), 'up'), /separate them first/);
+    await assert.rejects(controller.changeSession(id('Second'), 'sideways' as never), /unknown change/);
+
+    fake.set.playing = true;
+    fake.pushPosition();
+    const until = Date.now() + 2000;
+    while (!controller.position.playing && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
+    await assert.rejects(controller.changeSession(id('Second'), 'join'), /Stop Live first/);
   } finally {
     done();
   }

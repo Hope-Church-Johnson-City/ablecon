@@ -120,6 +120,11 @@ async function main() {
     separated.push({ at, cues: open.cues.length });
     return { file: '/x.als', backup: '/Backup/x.als', report: { at, shift: 12, stopAt: at, clips: 1, locators: 1, automationPoints: 0, heldPoints: 0, tails: [] } };
   };
+  const changed = [];
+  server.controller.changeSet = async (open, songs, change) => {
+    changed.push(change);
+    return { report: { change, clipsMoved: 0, clipsRemoved: 0, locatorsRemoved: [], pointsAdded: 0, pointsRemoved: 0, starts: [] } };
+  };
 
   const win = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { backgroundThrottling: false } });
   win.webContents.on('console-message', (event) => {
@@ -720,7 +725,9 @@ async function main() {
     tap(btn);
     await until(() => $('#builder').open && $$('#builderList li').length >= 5);
     const lines = $$('#builderList li').map((li) => li.textContent.replace(/\\s+/g, ' ').trim());
-    const expected = ['1Morning Light', 'STOP', '2River Wide', 'Runs straight into “Still Waters”Separate', '3Still Waters'];
+    // (Since 1.12.0 each line also has its buttons: ↑ ↓ Remove on songs, −1 bar +1 bar Join at a STOP.)
+    const expected = ['1Morning Light↑↓Remove', 'STOP · 5 beats before the next song−1 bar+1 barJoin', '2River Wide↑↓Remove',
+      'Runs straight into “Still Waters”Separate', '3Still Waters↑↓Remove'];
     let asked = '';
     window.confirm = (text) => { asked = text; return true; };
     tap($('#builderList .between.joined button'));
@@ -728,6 +735,33 @@ async function main() {
     $('#builder').close();
     return (beside && JSON.stringify(lines) === JSON.stringify(expected) && /Save the set in Live first/.test(asked)) || [beside, lines.join(' | '), asked.slice(0, 40)].join(' / ');`);
   record('Session Builder asked to separate Still Waters, at its start', separated.length === 1 && separated[0].at === 263, JSON.stringify(separated));
+
+  await check('Session Builder: Join, gap, move and remove send their change; songs running into another can\'t be moved or removed', `
+    tap($('#builderBtn'));
+    await until(() => $('#builder').open && $$('#builderList li').length >= 5);
+    const li = $$('#builderList li');
+    const enabled = (i) => [...li[i].querySelectorAll('button')].map((b) => b.textContent + (b.disabled ? '-' : '+')).join(' ');
+    // Morning Light can go down only past a song that stands alone: River Wide runs into Still Waters.
+    const states = [enabled(0), enabled(1), enabled(2), enabled(4)];
+    const want = ['↑- ↓- Remove+', '−1 bar+ +1 bar+ Join+', '↑- ↓- Remove-', '↑- ↓- Remove-'];
+    const asked = [];
+    window.confirm = (text) => { asked.push(text); return true; };
+    const press = async (i, label) => {
+      const before = $('#toasts').textContent.length;
+      tap([...$$('#builderList li')[i].querySelectorAll('button')].find((b) => b.textContent === label));
+      await until(() => $('#toasts').textContent.length > before && /Done: /.test($('#toasts').textContent));
+    };
+    await press(1, '+1 bar');
+    await press(1, '−1 bar');
+    await press(1, 'Join');
+    await press(0, 'Remove');
+    $('#builder').close();
+    const ok = JSON.stringify(states) === JSON.stringify(want) && asked.length === 4 && /Take “Morning Light” out of the set\?/.test(asked[3])
+      && asked.every((a) => /Save the set in Live first/.test(a));
+    return ok || [JSON.stringify(states), asked.length, (asked[3] || '').slice(0, 50)].join(' / ');`);
+  record('Session Builder asked for those changes, for the right songs', JSON.stringify(changed) === JSON.stringify([
+    { do: 'gap', song: 1, beats: 4 }, { do: 'gap', song: 1, beats: -4 }, { do: 'join', song: 1 }, { do: 'remove', song: 0 },
+  ]), JSON.stringify(changed));
 
   await check('the Sections area has no Next section button (removed in 1.10.0)', `
     return (!$('#nextSectionBtn') && !$$('.sections button, .stage button').some((b) => /^Next section/.test(b.textContent))) || 'a Next section button is still there';`);

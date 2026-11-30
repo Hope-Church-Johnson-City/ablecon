@@ -267,17 +267,55 @@ function renderBuilder() {
   if (!$('#builder').open || !state) return;
   const songs = state.rows.filter((r) => !r.missing && r.start !== null).sort((a, b) => a.start - b.start);
   const items = [];
+  const last = songs.length - 1;
+  // A song stands alone (can be moved or taken out) with a STOP before and after it.
+  const alone = (i) => (i === 0 || !songs[i].joinedTo) && (i === last || !songs[i + 1].joinedTo);
+  const btn = (label, title, onclick, disabled = false) =>
+    el('button', { class: 'small', title, disabled: disabled || position.playing, onclick }, label);
   songs.forEach((row, i) => {
     if (i > 0) {
-      items.push(row.joinedTo
-        ? el('li', { class: 'between joined' }, el('span', {}, `Runs straight into “${row.name}”`),
-          el('button', { class: 'small', disabled: position.playing, onclick: () => separateSong(row) }, 'Separate'))
-        : el('li', { class: 'between' }, el('span', {}, 'STOP')));
+      if (row.joinedTo) {
+        items.push(el('li', { class: 'between joined' }, el('span', {}, `Runs straight into “${row.name}”`),
+          el('span', { class: 'bbtns' }, btn('Separate', 'Put a STOP between them', () => separateSong(row)))));
+      } else {
+        const prev = songs[i - 1];
+        const gap = Math.round((row.start - prev.end) * 100) / 100;
+        items.push(el('li', { class: 'between' }, el('span', {}, `STOP · ${gap} beat${gap === 1 ? '' : 's'} before the next song`),
+          el('span', { class: 'bbtns' },
+            btn('−1 bar', 'A bar less silence before the next song', () => sessionChange(row, 'gapLess'), gap <= 0),
+            btn('+1 bar', 'A bar more silence before the next song', () => sessionChange(row, 'gapMore')),
+            btn('Join', `Let “${prev.name}” run straight into “${row.name}”`, () => sessionChange(row, 'join')))));
+      }
     }
-    items.push(el('li', { class: 'bsong' }, el('span', { class: 'num' }, String(i + 1)), el('span', {}, row.name)));
+    const why = alone(i) ? '' : ' (runs into another song: separate it first)';
+    items.push(el('li', { class: 'bsong' }, el('span', { class: 'num' }, String(i + 1)), el('span', { class: 'bname' }, row.name),
+      el('span', { class: 'bbtns' },
+        btn('↑', `Move one place earlier${why}`, () => sessionChange(row, 'up'), i === 0 || !alone(i) || !alone(i - 1)),
+        btn('↓', `Move one place later${why}`, () => sessionChange(row, 'down'), i === last || !alone(i) || !alone(i + 1)),
+        btn('Remove', `Take this song out of the set${why}`, () => sessionChange(row, 'remove'), !alone(i) || songs.length < 2))));
   });
   if (!songs.length) items.push(el('li', { class: 'hint' }, 'No songs in the Live set.'));
   list.replaceChildren(...items);
+}
+
+/** Join, move, remove or a gap change, after saying what will happen. */
+function sessionChange(row, what) {
+  if (position.playing) {
+    toast('Stop Live first.', 'error');
+    return;
+  }
+  const words = {
+    join: `Let “${row.name}” follow straight on from the song before it? The STOP between them goes, and “${row.name}” starts where that song's music ends (its stems ring on into it).`,
+    up: `Move “${row.name}” one place earlier in the set?`,
+    down: `Move “${row.name}” one place later in the set?`,
+    remove: `Take “${row.name}” out of the set? Its clips, locators and tempo go, and the songs after it move up. Its tracks stay, empty, for you to delete in Live if you like.`,
+    gapMore: `Make the silence before “${row.name}” a bar longer?`,
+    gapLess: `Make the silence before “${row.name}” a bar shorter?`,
+  }[what];
+  const ok = window.confirm(`${words}
+
+Everything that belongs to each song (stems, Sections, click, guide, locators and tempo) goes with it. Save the set in Live first (⌘S). Live opens it again afterwards; the set as it was is kept in its Backup folder.`);
+  if (ok) send('session', { songId: row.songId, what });
 }
 
 /** Separate a song from the one that runs into it, after saying what will happen. */
