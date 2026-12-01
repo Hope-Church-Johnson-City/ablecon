@@ -1,0 +1,152 @@
+// Session Builder's Swap (src/swapsong.ts): a song of a built Sunday changed for another prepped song.
+// On a made-up MultiTracks drive: a Sunday built by Build Sundays, a song swapped, must come out as if
+// Build Sundays had built it with the new song in that place (the same sound on every track at every
+// beat, the same tempo, the same locators); and swapping back gives the set as it was.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { buildSunday, type SetList, type SetSong } from '../src/sundaybuild.ts';
+import { checkSwap, swapXml, type SwapPlan } from '../src/swapsong.ts';
+import { prepSong } from '../src/prepsongs.ts';
+import { find, findAll, iter, parseXml, serializeXml, setValue, value, type XmlElement } from '../src/xmltree.ts';
+import type { SongSpan } from '../src/relayout.ts';
+import { drive, finishedSunday, referenceSet, songs } from './multitracks-fixtures.ts';
+
+async function prepped() {
+  const d = await drive(songs);
+  const sessions: Record<string, string> = {};
+  for (const name of ['Slow-Album-G-72.00bpm', 'Fast-Album-A-128.00bpm', 'Changes-Album-Bb-70.00bpm', 'Waltz-Album-D-70.00bpm']) {
+    const file = `${name.split('-')[0]}.als`;
+    await prepSong(d.config, d.dirs[name], file);
+    sessions[name.split('-')[0]] = path.join(d.dirs[name], file);
+  }
+  const sessionsDir = path.join(d.root, 'Sessions & Temps');
+  await mkdir(sessionsDir, { recursive: true });
+  const template = path.join(sessionsDir, 'Hope Multitracks Temp.als');
+  await writeFile(template, gzipSync(referenceSet(d.refDir, path.join(d.root, 'Click and Guide Samples'))));
+  const groupRef = await finishedSunday(d.root);
+  return { ...d, sessions, template, groupRef };
+}
+
+type D = Awaited<ReturnType<typeof prepped>>;
+const song = (d: D, title: string, after: 'stop' | 'flow'): SetSong => ({ title, key: 'C', after, session: d.sessions[title] });
+const build = (d: D, list: SetSong[], dir: string) => buildSunday({ name: 'Sunday 12 06 26', template: d.template, group_reference: d.groupRef, songs: list } as SetList, { out: dir });
+
+/** The songs as Ablecon reads them from the locators ("Title (Key)", STOP). */
+function spans(xml: string): SongSpan[] {
+  const locs = findAll(parseXml(xml), 'LiveSet/Locators/Locators/Locator').map((l) => ({ t: Number(value(l, 'Time')), n: value(l, 'Name') })).sort((a, b) => a.t - b.t);
+  const starts = locs.filter((l) => /\(.*\)$/.test(l.n));
+  return starts.map((s, i) => {
+    const next = starts[i + 1]?.t ?? Infinity;
+    const stop = locs.find((l) => l.n === 'STOP' && l.t > s.t && l.t <= next);
+    return { name: s.n.replace(/\s*\([^)]*\)$/, ''), start: s.t, end: stop ? stop.t : next, stopAtEnd: !!stop };
+  });
+}
+
+/**
+ * What the set plays: each track's (by name) sound file and place in it at a beat, the tempo, the
+ * locators. `files` turns a project's MultiTracks name back into the song's own stem.
+ */
+function heard(xml: string, files: Map<string, string>) {
+  const root = parseXml(xml);
+  const tracks = find(root, 'LiveSet/Tracks')!.children.map((t) => ({
+    name: value(t, 'Name/EffectiveName'),
+    clips: [...iter(t, 'ArrangerAutomation')].flatMap((a) => find(a, 'Events')!.children).filter((c) => c.tag.endsWith('Clip')).map((c: XmlElement) => {
+      const rel = find(c, 'SampleRef/FileRef/RelativePath') ? value(c, 'SampleRef/FileRef/RelativePath') : value(c, 'Name');
+      return { a: Number(value(c, 'CurrentStart')), e: Number(value(c, 'CurrentEnd')), ls: opt(c, 'Loop/LoopStart'), sr: opt(c, 'Loop/StartRelative'), file: files.get(rel) ?? rel };
+    }),
+  }));
+  const at = (b: number) => tracks.map((t) => {
+    const c = t.clips.find((x) => b >= x.a - 1e-9 && b < x.e - 1e-9);
+    return c ? `${t.name}:${c.file}@${Math.round((c.ls + c.sr + b - c.a) * 1e6) / 1e6}` : '';
+  }).filter(Boolean).sort().join(' | ');
+  const mx = find(root, 'LiveSet/MainTrack/DeviceChain/Mixer')!;
+  const tid = find(mx, 'Tempo/AutomationTarget')!.attrs.find(([k]) => k === 'Id')![1];
+  const env = [...iter(find(root, 'LiveSet/MainTrack')!, 'AutomationEnvelope')].find((e) => value(e, 'EnvelopeTarget/PointeeId') === tid)!;
+  const ev = find(env, 'Automation/Events')!.children.map((x) => [Number(x.attrs.find(([k]) => k === 'Time')![1]), Number(x.attrs.find(([k]) => k === 'Value')![1])]);
+  const tempo = (b: number) => ev.filter(([t]) => t <= b + 1e-9).at(-1)![1];
+  const locs = findAll(root, "LiveSet/Locators/Locators/Locator").map((l) => `${Math.round(Number(value(l, "Time")) * 1e6) / 1e6} ${value(l, "Name")}`).sort();
+  const groups = find(root, 'LiveSet/Tracks')!.children.filter((t) => t.tag === 'GroupTrack').map((g) => value(g, 'Name/EffectiveName'));
+  return { at, tempo, locs, groups };
+}
+
+const opt = (c: XmlElement, p: string) => (find(c, p) ? Number(value(c, p)) : 0);
+const filesOf = (copies: Array<[string, string]>) => new Map(copies.map(([src, dst]) => [`MultiTracks/${dst}`, src]));
+/** The stems that are (or will be) in the project: the made-up drive doesn't copy them. */
+const inProject = (project: string, ...lists: Array<Array<[string, string]>>) => new Set(lists.flat().map(([, n]) => path.join(project, 'MultiTracks', n)));
+
+function sameAs(a: ReturnType<typeof heard>, b: ReturnType<typeof heard>, end: number, what: string) {
+  assert.deepEqual(b.locs, a.locs, `${what}: locators`);
+  assert.deepEqual(b.groups, a.groups, `${what}: the song groups, in order`);
+  for (let t = 0.125; t < end; t += 0.5) {
+    assert.equal(b.at(t), a.at(t), `${what}: what plays at beat ${t}`);
+    assert.equal(b.tempo(t), a.tempo(t), `${what}: tempo at beat ${t}`);
+  }
+}
+
+test('a swapped song comes out as Build Sundays would have built it there: in the middle, running into the next, and last', async () => {
+  const d = await prepped();
+  const project = path.join(d.root, 'Sessions & Temps', 'Sunday 12 06 26 Project');
+  const original = [song(d, 'Slow', 'flow'), song(d, 'Fast', 'stop'), song(d, 'Changes', 'stop')];
+  const built = await build(d, original, project);
+  const songsNow = spans(built.xml);
+  assert.deepEqual(songsNow.map((s) => `${s.name}${s.stopAtEnd ? ' STOP' : ''}`), ['Slow', 'Fast STOP', 'Changes STOP']);
+  for (const [k, after] of [[0, 'flow'], [1, 'stop'], [2, 'stop']] as const) {
+    const plan: SwapPlan = await swapXml(built.xml, songsNow, k, { from: 'session', session: d.sessions.Waltz, title: 'Waltz' }, { project, taken: new Map(built.copies) });
+    checkSwap(built.xml, plan, songsNow, k, project, inProject(project, built.copies, plan.copies));
+    const want = original.map((s, j) => (j === k ? song(d, 'Waltz', after) : s));
+    const direct = await build(d, want, path.join(d.root, `direct-${k}`));
+    const end = 4 + Math.max(...direct.songs.map((s) => s.end));
+    sameAs(heard(direct.xml, filesOf(direct.copies)), heard(plan.xml, filesOf([...built.copies, ...plan.copies])), end, `${original[k].title} swapped for Waltz`);
+    assert.equal(plan.oldTitle, original[k].title);
+    assert.equal(plan.newTitle, 'Waltz');
+    assert.ok(plan.copies.every(([src]) => src.startsWith(path.dirname(d.sessions.Waltz))), 'only the new song\'s stems to copy');
+    assert.ok(plan.copies.every(([, n]) => !built.copies.some(([, m]) => m === n)), 'never over a stem already in the project');
+  }
+});
+
+test('swapping back gives the set as it was', async () => {
+  const d = await prepped();
+  const project = path.join(d.root, 'Sessions & Temps', 'Sunday 12 06 26 Project');
+  const built = await build(d, [song(d, 'Slow', 'flow'), song(d, 'Fast', 'stop'), song(d, 'Changes', 'stop')], project);
+  const before = spans(built.xml);
+  for (const k of [0, 1, 2]) {
+    const plan = await swapXml(built.xml, before, k, { from: 'session', session: d.sessions.Waltz, title: 'Waltz' }, { project, taken: new Map(built.copies) });
+    const now = spans(plan.xml);
+    assert.equal(now[k].name, 'Waltz');
+    const back = await swapXml(plan.xml, now, k, { from: 'backup', xml: built.xml, songs: before, index: k, title: before[k].name }, { project });
+    checkSwap(plan.xml, back, now, k, project, inProject(project, built.copies, plan.copies));
+    const files = filesOf([...built.copies, ...plan.copies]);
+    sameAs(heard(built.xml, files), heard(back.xml, files), 4 + Math.max(...built.songs.map((s) => s.end)), `${before[k].name} swapped and back`);
+    assert.ok(Math.abs(back.shift + plan.shift) < 1e-9, "back by as much as it moved");
+  }
+});
+
+test('a song already in the set can\'t be swapped in again; a set without song groups is refused', async () => {
+  const d = await prepped();
+  const project = path.join(d.root, 'Sessions & Temps', 'Sunday 12 06 26 Project');
+  const built = await build(d, [song(d, 'Slow', 'stop'), song(d, 'Fast', 'stop')], project);
+  const s = spans(built.xml);
+  await assert.rejects(swapXml(built.xml, s, 0, { from: 'session', session: d.sessions.Fast, title: 'Fast' }, { project }), /"Fast" is already in the set/);
+  const noGroups = built.xml.replace(/<GroupTrack /g, '<OtherTrack ').replace(/<\/GroupTrack>/g, '</OtherTrack>');
+  await assert.rejects(swapXml(noGroups, s, 0, { from: 'session', session: d.sessions.Waltz, title: 'Waltz' }, { project }), /can't tell which group track holds "Slow"'s stems/);
+});
+
+test('the check stops a swap that went wrong before anything is written', async () => {
+  const d = await prepped();
+  const project = path.join(d.root, 'Sessions & Temps', 'Sunday 12 06 26 Project');
+  const built = await build(d, [song(d, 'Slow', 'stop'), song(d, 'Fast', 'stop')], project);
+  const s = spans(built.xml);
+  const plan = await swapXml(built.xml, s, 0, { from: 'session', session: d.sessions.Waltz, title: 'Waltz' }, { project, taken: new Map(built.copies) });
+  const copied = inProject(project, built.copies, plan.copies);
+  assert.doesNotThrow(() => checkSwap(built.xml, plan, s, 0, project, copied));
+  assert.throws(() => checkSwap(built.xml, plan, s, 0, project, inProject(project, built.copies)), /uses .*\.wav, which isn't there.*nothing was changed/, 'the new stems not copied yet');
+  const moved = parseXml(plan.xml);
+  const fast = findAll(moved, 'LiveSet/Locators/Locators/Locator').find((l) => value(l, 'Name') === 'Fast (A)')!;
+  setValue(fast, 'Time', 999);
+  assert.throws(() => checkSwap(built.xml, { ...plan, xml: serializeXml(moved) }, s, 0, project, copied), /"Fast \(A\)" isn't at beat/);
+  assert.throws(() => checkSwap(built.xml, { ...plan, xml: plan.xml.replace('</Ableton>', '') }, s, 0, project, copied), /didn't read back/);
+});

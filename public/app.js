@@ -263,6 +263,62 @@ function songItem(row, i) {
 
 /** Session Builder: the songs in set order, and a Separate button where two run together. */
 const openSections = new Set(); // songs whose sections are shown in Session Builder
+const openSwaps = new Set(); // songs whose Swap list is shown
+const swapPanels = new Map(); // songId -> its Swap panel (kept, so typing in it survives redraws)
+let swapChoices = null; // the prepped song sessions on the drive (from the Levels list)
+
+/** The Swap panel under a song: find a prepped song and swap it in. */
+function swapPanel(row) {
+  let li = swapPanels.get(row.songId);
+  if (li) return li;
+  const input = el('input', { type: 'search', placeholder: 'Find a prepped song', autocomplete: 'off', spellcheck: 'false', 'aria-label': `Swap “${row.name}” for…` });
+  const status = el('span', { class: 'hint' });
+  const list = el('ol', { class: 'swaplist' });
+  const show = () => {
+    if (!swapChoices) return;
+    const q = input.value.trim().toLowerCase();
+    const shown = swapChoices.filter((s) => !q || `${s.song} ${s.name}`.toLowerCase().includes(q));
+    status.textContent = `${shown.length} of ${swapChoices.length} prepped songs`;
+    list.replaceChildren(...shown.slice(0, 40).map((s) => el('li', {},
+      el('span', { class: 'sname' }, s.song, el('small', {}, s.name)),
+      el('button', { type: 'button', class: 'small', onclick: () => swapSong(row, s) }, 'Swap in'))));
+  };
+  input.oninput = show;
+  li = el('li', { class: 'bswap' }, input, status, list);
+  swapPanels.set(row.songId, li);
+  if (swapChoices) show();
+  else {
+    status.textContent = 'Finding the prepped songs…';
+    levelsCall('').then((r) => { swapChoices = r.sessions; show(); }).catch((e) => { status.textContent = e.message; });
+  }
+  return li;
+}
+
+function swapSong(row, s) {
+  if (position.playing) return toast('Stop Live first.', 'error');
+  const ok = window.confirm(`Swap “${row.name}” for “${s.song}” (${s.name})?
+
+“${row.name}” comes out (its group of stems too), and “${s.song}” goes in where it was, the way Build Sundays puts a song in: its stems copied into the project, its Guide, click, Sections and tempo, and ${row.stopAtEnd ? 'a STOP after it' : 'running straight into the next song from its Ending'}. The songs after it move to make room. Ablecon remembers “${row.name}”, so you can swap it back.
+
+${SAVE_FIRST}`);
+  if (!ok) return;
+  openSwaps.delete(row.songId);
+  swapPanels.delete(row.songId);
+  send('songSwap', { songId: row.songId, session: s.file });
+}
+
+function swapBack(row, r) {
+  if (position.playing) return toast('Stop Live first.', 'error');
+  if (window.confirm(`Swap “${row.name}” back for “${r.oldName}”? “${r.oldName}” comes back exactly as it was, from the set kept in the Backup folder.\n\n${SAVE_FIRST}`)) {
+    send('songSwapBack', { songId: row.songId });
+  }
+}
+
+function forgetSwap(row, r) {
+  if (window.confirm(`Keep “${row.name}” and stop remembering “${r.oldName}”? (The set from before is still in its Backup folder.)`)) {
+    send('songSwapForget', { swap: r.id });
+  }
+}
 
 function renderBuilder() {
   const list = $('#builderList');
@@ -297,10 +353,22 @@ function renderBuilder() {
         btn('Remove', `Take this song out of the set${why}`, () => sessionChange(row, 'remove'), !alone(i) || songs.length < 2),
         el('button', { type: 'button', class: `small ghost${openSections.has(row.songId) ? ' on' : ''}`, title: 'Take a section out, or add another copy of one',
           'aria-expanded': String(openSections.has(row.songId)),
-          onclick: () => { if (openSections.has(row.songId)) openSections.delete(row.songId); else openSections.add(row.songId); renderBuilder(); } }, 'Sections'))));
+          onclick: () => { if (openSections.has(row.songId)) openSections.delete(row.songId); else openSections.add(row.songId); renderBuilder(); } }, 'Sections'),
+        el('button', { type: 'button', class: `small ghost${openSwaps.has(row.songId) ? ' on' : ''}`, title: 'Change this song for another prepped song',
+          'aria-expanded': String(openSwaps.has(row.songId)),
+          onclick: () => { if (openSwaps.has(row.songId)) openSwaps.delete(row.songId); else openSwaps.add(row.songId); renderBuilder(); } }, 'Swap'))));
     // (type="button": Session Builder stays open while you work on a song's sections)
     const sbtn = (label, title, onclick, disabled = false) =>
       el('button', { type: 'button', class: 'small', title, disabled: disabled || position.playing, onclick }, label);
+    if (row.swappedFrom) {
+      const r = row.swappedFrom;
+      items.push(el('li', { class: 'bswapped' },
+        el('span', {}, `Swapped in for “${r.oldName}”`),
+        el('span', { class: 'bbtns' },
+          sbtn('Swap back', `Put “${r.oldName}” back, exactly as it was`, () => swapBack(row, r)),
+          sbtn('Forget', `Keep “${row.name}” and stop remembering “${r.oldName}”`, () => forgetSwap(row, r)))));
+    }
+    if (openSwaps.has(row.songId)) items.push(swapPanel(row));
     if (openSections.has(row.songId)) items.push(el('li', { class: 'bsections' }, ...sectionRows(row, sbtn)));
   });
   if (!songs.length) items.push(el('li', { class: 'hint' }, 'No songs in the Live set.'));

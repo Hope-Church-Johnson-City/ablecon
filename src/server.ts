@@ -97,6 +97,9 @@ async function dispatch(c: Controller, cmd: Command, shepherd: ShepherdSync): Pr
     case 'sectionRepeat': return c.changeSection(id, 'repeat', n(cmd.section), n(cmd.after));
     case 'sectionPutBack': return c.putBackSection(id, String(cmd.removed ?? ''));
     case 'sectionForget': return c.forgetSection(id, String(cmd.removed ?? ''));
+    case 'songSwap': return c.swapSong(id, String(cmd.session ?? ''));
+    case 'songSwapBack': return c.swapBack(id);
+    case 'songSwapForget': return c.forgetSwap(String(cmd.swap ?? ''));
     case 'setVolume': return c.setVolume(n(cmd.track), String(cmd.name ?? ''), Number(cmd.value));
     case 'setOutput': return c.setOutput(n(cmd.track), String(cmd.name ?? ''), String(cmd.type ?? ''), typeof cmd.channel === 'string' && cmd.channel ? cmd.channel : null);
     case 'saveOutputPreset': await c.saveOutputPreset(String(cmd.name ?? '')); return;
@@ -213,6 +216,12 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
   // ---- Session Builder's Prep Songs (src/prepsongs.ts) ----
   const prepConfigFile = configFile(opts.setlistPath);
+  // Swap only takes a prepped song session Ablecon lists on the MultiTracks drive.
+  controller.findSession = async (file) => {
+    const c = await loadConfig(prepConfigFile);
+    if (!existsSync(c.root)) return null;
+    return (await levelSessions(c.root)).find((s) => s.file === file) ?? null;
+  };
   const json = (res: http.ServerResponse, status: number, body: unknown) =>
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
   const readBody = (req: http.IncomingMessage) => new Promise<Record<string, unknown>>((resolve) => {

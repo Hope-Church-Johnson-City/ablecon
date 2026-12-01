@@ -237,6 +237,20 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   sections identical (one STOP 7e-6 beats off its section end comes back at the end). Tests:
   `test/sectionedit.test.ts`, `test/arrange.test.ts`, `test/store.test.ts`, page check. Section buttons are
   type="button" so the dialog stays open.
+- Swap a song (Session Builder This set tab, per song; `src/swapsong.ts`, `swapOpenSet` in
+  `src/arrange.ts`, controller `swapSong`/`swapBack`/`forgetSwap`, `findSession` set by the server from the
+  Levels list, commands `songSwap`/`songSwapBack`/`songSwapForget`; 1.17.0): old block out with
+  `relayoutXml` (place[k] = null); later songs: flow chains move by the length difference, after each STOP
+  the next keeps its gap from `barCeil` (Build Sundays' rule, keeps hand-changed gaps); old group found by
+  content (its stems start at the song's start; names are the email title, e.g. "Angels (Glory to God)");
+  new song via `placeSong` (pulled out of `buildSunday`, which still matches build_sunday.py on all four
+  December services) with the old group as gref; swap back copies the old group/tracks/shared clips/
+  locators/tempo from the backup .als (ids renumbered, PointeeIds mapped). Stems copied first (names
+  never over files in MultiTracks; `.stem_copies.json` appended), Collect All, `checkSwap` before writing.
+  Swaps remembered per stored set (`swaps`, rows' `swappedFrom`). Tests: `test/swapsong.test.ts` (swap
+  == building with that song; swap back == original), `test/arrange.test.ts`, `test/store.test.ts`, page
+  check. Real sets: 26 swaps and back identical. Also fixed in 1.17.0: relayout's `lineStart` takes only the
+  element when it doesn't start its line (sets Build Sundays wrote, before Live saves them).
 - Prep songs (Session Builder tab; `src/songprep.ts`, `src/prepsongs.ts`, `src/xmltree.ts`, server
   `/api/prep*`; 1.13.0): a line-for-line port of Jeremy's `prep_session.py` (Claude Tools on his
   MultiTracks drive; copy in `test/fixtures/prep_session.py`), writing numbers the way Python did

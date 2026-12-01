@@ -13,7 +13,7 @@ import { fadeAt, fadeMs, panicTargets, resumePoint, type PanicPhase, type PanicT
 import type { AudioTrackInfo } from './waveform.ts';
 import { decideKey, parseKey, type PlanMatch, type ShepherdStatus } from './shepherd.ts';
 import { keyName } from './keys.ts';
-import { changeOpenSet, separateOpenSet, type OpenSet, type SeparateResult, sectionOpenSet } from './arrange.ts';
+import { changeOpenSet, separateOpenSet, swapOpenSet, type OpenSet, type SeparateResult, sectionOpenSet } from './arrange.ts';
 import type { Change, RelayoutReport, SongSpan } from './relayout.ts';
 import type { SectionEdit, SectionReport } from './sectionedit.ts';
 
@@ -36,7 +36,7 @@ export function isOlderScript(running: string | null): boolean {
   }
   return false;
 }
-import type { Cue, KeyOp, MixerTrack, OutputChoices, OutputPreset, Position, RemovedSection, SetlistFile, SetlistSettings, Song, TrackInfo, TrackOutput, TrackVolume } from './types.ts';
+import type { Cue, KeyOp, MixerTrack, OutputChoices, OutputPreset, Position, RemovedSection, SetlistFile, SwapRecord, SetlistSettings, Song, TrackInfo, TrackOutput, TrackVolume } from './types.ts';
 
 /** The parts of LiveClient the controller uses (so tests can pass a stub). */
 export interface LiveLink extends EventEmitter {
@@ -102,6 +102,11 @@ export class Controller extends EventEmitter<ControllerEvents> {
   private shepherdWaiting = false; // keys from Shepherd wait until Live stops
   /** Separates two songs in the saved set and opens it again in Live (src/arrange.ts; tests stand in). */
   separateSet: (open: OpenSet, at: number) => Promise<SeparateResult> = (open, at) => separateOpenSet(open, at);
+  /** Song swaps in the saved set, opened again in Live (tests stand in). */
+  swapSet: (open: OpenSet, songs: SongSpan[], k: number, source: Parameters<typeof swapOpenSet>[3], progress: (text: string) => void) => Promise<{ file?: string; backup: string; copied: number }> =
+    (open, songs, k, source, progress) => swapOpenSet(open, songs, k, source, { progress });
+  /** A prepped song session on the MultiTracks drive, by its file (set by the server; null: not one). */
+  findSession: (file: string) => Promise<{ file: string; song: string } | null> = async () => null;
   /** Section changes in the saved set, opened again in Live (tests stand in). */
   sectionSet: (open: OpenSet, edit: SectionEdit, songNames: string[], old: string | null) => Promise<{ file?: string; backup: string; report: SectionReport }> =
     (open, edit, songNames, old) => sectionOpenSet(open, edit, songNames, old);
@@ -1321,6 +1326,56 @@ export class Controller extends EventEmitter<ControllerEvents> {
       if (moved.length) await this.save(setlist.setRemoved(this.file, songId, moved));
       this.notice('info', `Done: another "${section.name}" after "${target.name}" in "${song.name}", and everything after it moved down. Live is opening ${setName(done.file ?? '')} again; the set as it was is in its Backup folder.`);
     });
+  }
+
+  /**
+   * Session Builder's Swap: song `songId` out, the prepped song session `file` in, where it was (see
+   * src/swapsong.ts). Remembered, so it can be swapped back. Only while Live is stopped.
+   */
+  swapSong(songId: string, file: string): Promise<void> {
+    return this.run(async () => {
+      if (this.position.playing) throw new Error('Stop Live first: Session Builder opens the set again.');
+      const song = this.song(songId);
+      const session = await this.findSession(file);
+      if (!session) throw new Error('That isn\'t a prepped song session on the MultiTracks drive.');
+      const songs = [...this.songs].sort((a, b) => a.start - b.start);
+      const k = songs.findIndex((s) => s.id === songId);
+      const spans = songs.map((s) => ({ name: s.name, start: s.start, end: s.end, stopAtEnd: s.stopAtEnd }));
+      const open = await this.openSet();
+      this.notice('info', `Swapping "${song.name}" for "${session.song}"…`);
+      const done = await this.swapSet(open, spans, k, { session: session.file, title: session.song }, (text) => this.notice('info', text));
+      const rec: SwapRecord = {
+        id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+        oldName: song.name, newName: session.song, backup: done.backup, start: song.start,
+        next: songs[k + 1]?.start ?? null, stopAtEnd: song.stopAtEnd, swappedAt: new Date().toISOString(),
+      };
+      await this.save(setlist.setSwaps(this.file, [...(this.file.swaps ?? []), rec]));
+      this.notice('info', `Done: "${session.song}" is in the set where "${song.name}" was${done.copied ? ` (${done.copied} stems copied into the project)` : ''}. Ablecon remembers it: Swap back in Session Builder brings "${song.name}" back. Live is opening ${setName(done.file ?? '')} again; the set as it was is in its Backup folder.`);
+    });
+  }
+
+  /** Swaps a song back for the one it replaced, exactly as it was (from the set kept in the Backup folder). */
+  swapBack(songId: string): Promise<void> {
+    return this.run(async () => {
+      if (this.position.playing) throw new Error('Stop Live first: Session Builder opens the set again.');
+      const song = this.song(songId);
+      const rec = [...(this.file.swaps ?? [])].reverse().find((r) => r.newName === song.name);
+      if (!rec) throw new Error(`Ablecon doesn't remember what "${song.name}" was swapped in for`);
+      const songs = [...this.songs].sort((a, b) => a.start - b.start);
+      const k = songs.findIndex((s) => s.id === songId);
+      const spans = songs.map((s) => ({ name: s.name, start: s.start, end: s.end, stopAtEnd: s.stopAtEnd }));
+      const then = [{ name: rec.oldName, start: rec.start, end: rec.next ?? Infinity, stopAtEnd: rec.stopAtEnd }];
+      if (rec.next !== null) then.push({ name: '', start: rec.next, end: Infinity, stopAtEnd: true });
+      const open = await this.openSet();
+      const done = await this.swapSet(open, spans, k, { backup: rec.backup, songs: then, index: 0, title: rec.oldName }, (text) => this.notice('info', text));
+      await this.save(setlist.setSwaps(this.file, (this.file.swaps ?? []).filter((r) => r !== rec)));
+      this.notice('info', `Done: "${rec.oldName}" is back where "${song.name}" was, exactly as it was. Live is opening ${setName(done.file ?? '')} again; the set as it was is in its Backup folder.`);
+    });
+  }
+
+  /** Forgets a swap (the new song stays). */
+  forgetSwap(swapId: string): Promise<void> {
+    return this.run(() => this.save(setlist.setSwaps(this.file, (this.file.swaps ?? []).filter((r) => r.id !== swapId))));
   }
 
   /** Puts back a section taken out earlier, where it was, from the set as it was (in the Backup folder). */

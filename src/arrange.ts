@@ -11,10 +11,13 @@ import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { readArrangement, separateAls, type SavedArrangement, type SeparateReport } from './alsedit.ts';
+import { collectAll } from './prepsongs.ts';
 import { changeAls, type Change, type RelayoutReport, type SongSpan } from './relayout.ts';
 import { sectionAls, type SectionEdit, type SectionReport } from './sectionedit.ts';
+import { copyStems } from './sundays.ts';
+import { checkSwap, swapXml, type SwapPlan, type SwapSource } from './swapsong.ts';
 import type { Cue, TrackInfo } from './types.ts';
 
 /** What Live reports about the open set. */
@@ -209,4 +212,70 @@ export async function sectionOpenSet(
     }
   }
   return rewriteOpenSet(open, (als) => sectionAls(als, edit, songNames, before), opts);
+}
+
+export interface SwapResult {
+  file: string;
+  backup: string;
+  plan: SwapPlan;
+  copied: number;
+}
+
+/**
+ * Swaps song `k` of the saved set open in Live for `source` (src/swapsong.ts): finds the saved set,
+ * copies the new song's stems into its project's MultiTracks folder (never over another file), does a
+ * Collect All, checks the new set, keeps the set as it was in its Backup folder, writes the new one in one
+ * go and opens it in Live again. `backup` (Swap back) is the set as it was before the swap.
+ */
+export async function swapOpenSet(
+  open: OpenSet,
+  songs: SongSpan[],
+  k: number,
+  source: { session: string; title: string } | { backup: string; songs: SongSpan[]; index: number; title: string },
+  opts: RewriteOptions & { progress?: (text: string) => void } = {},
+): Promise<SwapResult> {
+  const found = await findSavedSet(open, opts);
+  if ('error' in found) throw new Error(found.error);
+  const project = path.dirname(found.file);
+  const original = await fs.readFile(found.file);
+  const xml = gunzipSync(original).toString('utf8');
+  const copiesFile = path.join(project, '.stem_copies.json');
+  let earlier: Array<[string, string]> = [];
+  try {
+    earlier = JSON.parse(await fs.readFile(copiesFile, 'utf8'));
+  } catch {
+    // none yet
+  }
+  let src: SwapSource;
+  if ('session' in source) src = { from: 'session', session: source.session, title: source.title };
+  else {
+    let old: Buffer;
+    try {
+      old = await fs.readFile(source.backup);
+    } catch {
+      throw new Error(`the set as it was (${path.basename(source.backup)}) isn't in the Backup folder any more, so the song can't be swapped back`);
+    }
+    src = { from: 'backup', xml: gunzipSync(old).toString('utf8'), songs: source.songs, index: source.index, title: source.title };
+  }
+  const plan = await swapXml(xml, songs, k, src, { project, taken: new Map(earlier) });
+  // The stems first, so Live finds them when it opens the set.
+  const willCopy = new Set(plan.copies.map(([, d]) => path.join(project, 'MultiTracks', d)));
+  checkSwap(xml, plan, songs, k, project, willCopy);
+  if (plan.copies.length) {
+    opts.progress?.(`Copying ${plan.copies.length} stems for "${plan.newSong}"…`);
+    await copyStems(project, plan.copies, () => {});
+    await fs.writeFile(copiesFile, JSON.stringify([...earlier, ...plan.copies]));
+  }
+  const collected = await collectAll(plan.xml, project);
+  if (collected.missing.length) throw new Error(`these sound files aren't on the drive: ${collected.missing.map((m) => path.basename(m)).join(', ')}: nothing was changed`);
+  plan.xml = collected.xml;
+  checkSwap(xml, plan, songs, k, project, new Set());
+  const backup = backupName(found.file, opts.now);
+  await fs.mkdir(path.dirname(backup), { recursive: true });
+  await fs.writeFile(backup, original, { flag: 'wx' });
+  const tmp = `${found.file}.ablecon-tmp`;
+  await fs.writeFile(tmp, gzipSync(Buffer.from(plan.xml, 'utf8')));
+  await fs.rename(tmp, found.file);
+  await (opts.open ?? openInLive)(found.file);
+  return { file: found.file, backup, plan, copied: plan.copies.length };
 }

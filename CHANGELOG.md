@@ -4,6 +4,26 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.17.0
+
+- **Swap** in **Session Builder** (This set tab): change a song in a Sunday set for another prepped song.
+  - Find the new song in the list of prepped songs and press **Swap in**. The old song comes out, its
+    group of stems too, and the new one goes in where it was, the way Build Sundays puts a song in: its
+    stems copied into the project, its Guide, click, Sections, tempo and locator.
+  - A STOP stays a STOP. If the old song ran straight into the next, the new one does too, from its
+    Ending.
+  - The songs after it move to make room, keeping their gaps and staying on the bar lines.
+  - **Ablecon remembers the old song.** The new song shows "Swapped in for …" with **Swap back**,
+    which brings the old one back exactly as it was, from the set kept in the Backup folder.
+  - As with the other Session Builder changes: save in Live first, only while Live is stopped, the set as
+    it was is kept in its Backup folder, and the new set is read back and checked before it's saved.
+- Checked on your six Sunday sets (in memory only): every song swapped for another and swapped back gives
+  the same set (the same audio on every track at every half beat, the same tempo and locators). On
+  made-up sets, a swapped song comes out exactly as Build Sundays would have built it in that place.
+- Fix: Join, Move, Remove and the section changes now also work on a Sunday that Build Sundays just
+  made and Live hasn't saved yet (it writes several things to a line, which those changes took apart
+  wrongly; the result didn't read back, so nothing was saved).
+
 ## 1.16.0
 
 - **Sections** in **Session Builder** (This set tab): each song has a **Sections** button showing its

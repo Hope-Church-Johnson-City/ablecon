@@ -1,0 +1,416 @@
+// Session Builder's Swap: change one song of a Sunday set (already built, open in Live) for another,
+// by editing the saved set (.als):
+//   1. the old song's block (its locator to the next song's) comes out and everything after it moves
+//      by the difference in length (src/relayout.ts, as Join/Move/Remove do), so every later song keeps
+//      its place relative to the end of the swapped one, and its tempo;
+//   2. the old song's group and stem tracks go (refused if they hold anything outside its block);
+//   3. the new song goes in where the old one was:
+//      - from a prepped song session: exactly as Build Sundays puts a song in (`placeSong`,
+//        src/sundaybuild.ts): its group (a copy of the old one's), stems, its Guide/click/Sections clips
+//        on the shared tracks, its tempo map, its locator, and a STOP if the old song had one; if the old
+//        song ran straight into the next, the new one does too, from its Ending marker; the gap after a
+//        STOP is kept as it was (from the bar line after the song's end);
+//      - back from the set as it was (Swap back): the old song's block exactly as it was there.
+// The stems are copied into the project's MultiTracks folder first (never over another file), and the
+// new set is read back and checked before anything is written.
+
+import { existsSync, promises as fs } from 'node:fs';
+import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
+import { relayoutXml, type Placement, type SongSpan } from './relayout.ts';
+import { placeSong, songInfo, type PlaceContext } from './sundaybuild.ts';
+import { attr, clone, el, find, findAll, iter, parseXml, pyG, serializeXml, setAttr, setValue, value, type XmlElement } from './xmltree.ts';
+
+const eps = 1e-6;
+const fnum = (x: number) => pyG(x, 17);
+const nameOf = (t: XmlElement) => value(t, 'Name/EffectiveName');
+const SEQ: Record<string, string> = {
+  AudioTrack: 'DeviceChain/MainSequencer/Sample/ArrangerAutomation/Events',
+  MidiTrack: 'DeviceChain/MainSequencer/ClipTimeable/ArrangerAutomation/Events',
+};
+const SHARED = ['Sections', 'Click Foundations', 'Guide'];
+const GLOBAL_ID = (e: XmlElement) => attr(e, 'Id') !== undefined && (['AutomationTarget', 'Pointee', 'ModulationTarget'].includes(e.tag) || e.tag.endsWith('ModulationTarget'));
+const clipsOf = (t: XmlElement) => {
+  const ev = SEQ[t.tag] ? find(t, SEQ[t.tag]) : undefined;
+  return ev ? ev.children : [];
+};
+const num = (e: XmlElement, p: string) => Number(value(e, p));
+const barCeil = (x: number) => Math.ceil(x / 4 - 1e-9) * 4;
+const groupIdOf = (t: XmlElement) => (find(t, 'TrackGroupId') ? value(t, 'TrackGroupId') : '-1');
+
+/** Where the new song comes from. */
+export type SwapSource =
+  | { from: 'session'; session: string; title: string } // a prepped song session
+  | { from: 'backup'; xml: string; songs: SongSpan[]; index: number; title: string }; // a song's block in the set as it was
+
+export interface SwapPlan {
+  xml: string;
+  copies: Array<[string, string]>; // stems to copy into <project>/MultiTracks: [from, name]
+  oldTitle: string; // the old song's group
+  newTitle: string; // the new song's group
+  newSong: string; // the start of the new song's locator (its name)
+  start: number;
+  length: number; // the new block, to the next song (Infinity for the last)
+  shift: number; // how far the song after it moved
+  starts: number[]; // where each song (in order) starts now
+  report: string[];
+}
+
+/** A group track and every track inside it. */
+function membersOf(tracks: XmlElement, g: XmlElement) {
+  const members = new Set([attr(g, 'Id')!]);
+  const out = [g];
+  for (const t of tracks.children) {
+    if (t !== g && members.has(groupIdOf(t))) {
+      out.push(t);
+      if (t.tag === 'GroupTrack') members.add(attr(t, 'Id')!);
+    }
+  }
+  return out;
+}
+
+/**
+ * The song's group and its tracks: the group whose stems start where the song starts (Build Sundays
+ * names it after the email's title, "Angels (Glory to God)", which the locator may not carry); else the
+ * group named after the song.
+ */
+function songGroup(tracks: XmlElement, start: number, title: string) {
+  const groups = tracks.children.filter((t) => t.tag === 'GroupTrack');
+  const first = (g: XmlElement) => {
+    const s = membersOf(tracks, g).flatMap((t) => clipsOf(t).map((c) => num(c, 'CurrentStart')));
+    return s.length ? Math.min(...s) : NaN;
+  };
+  let hits = groups.filter((g) => Math.abs(first(g) - start) < 0.01);
+  if (hits.length !== 1) hits = groups.filter((g) => nameOf(g) === title);
+  if (hits.length !== 1) hits = groups.filter((g) => nameOf(g).startsWith(`${title} (`));
+  if (hits.length !== 1) throw new Error(`Ablecon can't tell which group track holds "${title}"'s stems: this only works on sets Build Sundays made`);
+  return membersOf(tracks, hits[0]);
+}
+
+const tempoEnvelope = (root: XmlElement) => {
+  const mx = find(root, 'LiveSet/MainTrack/DeviceChain/Mixer')!;
+  const tid = attr(find(mx, 'Tempo/AutomationTarget')!, 'Id');
+  for (const env of iter(find(root, 'LiveSet/MainTrack')!, 'AutomationEnvelope')) {
+    if (value(env, 'EnvelopeTarget/PointeeId') === tid) return { mx, events: find(env, 'Automation/Events')! };
+  }
+  return { mx, events: null };
+};
+
+/** Gives copied tracks new pointee ids and track ids, keeping what refers to them inside the copies. */
+function renumberCopies(tracks: XmlElement[], nextPointee: () => number, nextTrack: () => number) {
+  const ids = new Map<string, string>();
+  for (const t of tracks) for (const e of iter(t)) if (GLOBAL_ID(e)) {
+    const id = String(nextPointee());
+    ids.set(attr(e, 'Id')!, id);
+    setAttr(e, 'Id', id);
+  }
+  for (const t of tracks) for (const e of iter(t, 'PointeeId')) {
+    const v = attr(e, 'Value');
+    if (v && ids.has(v)) setAttr(e, 'Value', ids.get(v)!);
+  }
+  const trackIds = new Map<string, string>();
+  for (const t of tracks) {
+    const id = String(nextTrack());
+    trackIds.set(attr(t, 'Id')!, id);
+    setAttr(t, 'Id', id);
+  }
+  for (const t of tracks) {
+    const g = groupIdOf(t);
+    if (trackIds.has(g)) setValue(t, 'TrackGroupId', trackIds.get(g)!);
+  }
+}
+
+function shiftClip(c: XmlElement, off: number) {
+  setAttr(c, 'Time', fnum(Number(attr(c, 'Time')) + off));
+  setValue(c, 'CurrentStart', fnum(num(c, 'CurrentStart') + off));
+  setValue(c, 'CurrentEnd', fnum(num(c, 'CurrentEnd') + off));
+}
+
+export interface SwapOptions {
+  project: string; // the set's project folder (stems are copied into its MultiTracks folder)
+  taken?: Map<string, string>; // stems already copied into MultiTracks: from -> name (.stem_copies.json)
+}
+
+/**
+ * Swaps song `k` (songs in arrangement order; `songs[k].name` is its title, its group's name) for `source`.
+ * Writes nothing: returns the new set and the stems to copy.
+ */
+export async function swapXml(xml: string, songs: SongSpan[], k: number, source: SwapSource, opts: SwapOptions): Promise<SwapPlan> {
+  const n = songs.length;
+  if (!(k >= 0 && k < n)) throw new Error('no such song');
+  const S = songs.map((s) => s.start);
+  const old = songs[k];
+  const last = k === n - 1;
+  const flow = !old.stopAtEnd && !last;
+  const report: string[] = [];
+
+  // ---- the new song's length, and where the next song goes
+  let newNext: number | null = null; // the next song's new start
+  let info: ReturnType<typeof songInfo> | null = null;
+  let srcRoot: XmlElement | null = null;
+  if (source.from === 'session') {
+    srcRoot = parseXml(gunzipSync(await fs.readFile(source.session)).toString('utf8'));
+    info = songInfo(srcRoot);
+    if (!last) {
+      if (flow) {
+        if (info.ending === null) throw new Error(`"${old.name}" runs straight into the next song, and ${path.basename(source.session)} has no Ending marker to do that from`);
+        newNext = S[k] + info.ending;
+      } else {
+        // The gap after the STOP stays as it was, from the bar line after the song's end.
+        newNext = barCeil(S[k] + info.end) + (S[k + 1] - barCeil(old.end));
+      }
+    }
+  } else if (!last) {
+    const b = source.songs[source.index];
+    const bNext = source.songs[source.index + 1];
+    if (!bNext) throw new Error('the song was the last one then; it can only go back as the last one');
+    newNext = S[k] + (bNext.start - b.start);
+  } else if (source.songs[source.index + 1]) {
+    throw new Error('the song wasn\'t the last one then; it can only go back where it was');
+  }
+  const shift = newNext === null ? 0 : newNext - S[k + 1];
+
+  // Where every later song starts now. A song running straight into the next takes it along by as much;
+  // after a STOP the next song starts as Build Sundays puts it: the same gap from the bar line after the
+  // STOP as before (so the later songs stay on the bar lines, and gaps changed by hand stay).
+  const starts = [...S];
+  let by = shift;
+  for (let j = k + 1; j < n; j++) {
+    starts[j] = S[j] + by;
+    if (j + 1 < n && songs[j].stopAtEnd) {
+      const next = barCeil(songs[j].end + by) + (S[j + 1] - barCeil(songs[j].end));
+      by = next - S[j + 1];
+    }
+  }
+
+  // ---- 1. the old block out, everything after it moved
+  const place: Placement[] = songs.map((s, j) => {
+    if (j === k) return null;
+    const nextStart = j + 1 < n ? (j + 1 === k ? S[k] : starts[j + 1]) : Infinity;
+    return { start: starts[j], length: nextStart - starts[j] };
+  });
+  // Which group is the old song's, found while its clips are still there.
+  const before = songGroup(find(parseXml(xml), 'LiveSet/Tracks')!, S[k], old.name);
+  const oldIds = new Set(before.map((t) => attr(t, 'Id')));
+  const oldGroupName = nameOf(before[0]);
+  if (source.from === 'session') {
+    const dup = find(parseXml(xml), 'LiveSet/Tracks')!.children.find((t) => t.tag === 'GroupTrack' && nameOf(t) === source.title && !oldIds.has(attr(t, 'Id')));
+    if (dup) throw new Error(`"${source.title}" is already in the set`);
+  }
+  const moved = relayoutXml(xml, songs, place).xml;
+  const root = parseXml(moved);
+  const ls = find(root, 'LiveSet')!;
+  const tracks = find(ls, 'Tracks')!;
+  const nscenes = findAll(ls, 'Scenes/Scene').length;
+
+  // ---- 2. the old song's tracks go
+  const oldTracks = tracks.children.filter((t) => oldIds.has(attr(t, 'Id')));
+  const left = oldTracks.flatMap((t) => clipsOf(t));
+  if (left.length) {
+    throw new Error(`"${old.name}"'s tracks have clips outside the song (on "${nameOf(oldTracks.find((t) => clipsOf(t).length)!)}"): Ablecon won't take them out`);
+  }
+  const at = tracks.children.indexOf(oldTracks[0]);
+  tracks.children = tracks.children.filter((t) => !oldTracks.includes(t));
+
+  const shared: Record<string, XmlElement> = {};
+  for (const s of SHARED) {
+    const t = tracks.children.find((x) => nameOf(x) === s && SEQ[x.tag]);
+    if (!t) throw new Error(`the set has no ${s} track: this only works on sets Build Sundays made`);
+    shared[s] = t;
+  }
+  let nextp = Number(value(ls, 'NextPointeeId'));
+  let trackId = Math.max(...tracks.children.map((t) => Number(attr(t, 'Id')))) + 1;
+  const clipIds: Record<string, number> = {};
+  for (const s of SHARED) clipIds[s] = Math.max(-1, ...clipsOf(shared[s]).map((c) => Number(attr(c, 'Id')))) + 1;
+  const added: XmlElement[] = [];
+  const locs: Array<[number, string]> = [];
+  let tempo: Array<[number, number]> = []; // points in the new block (builder style: [time, value] steps)
+  const copies: Array<[string, string]> = [];
+  let newTitle: string;
+
+  if (source.from === 'session') {
+    // ---- 3. the new song, as Build Sundays puts a song in
+    newTitle = source.title;
+    const mtDir = path.join(opts.project, 'MultiTracks');
+    const onDisk = new Set(existsSync(mtDir) ? await fs.readdir(mtDir) : []);
+    const taken = new Map(opts.taken ?? []);
+    const names = new Set([...onDisk, ...taken.values()]);
+    const retarget = (c: XmlElement, sdir: string) => {
+      const fr = find(c, 'SampleRef/FileRef')!;
+      const src = path.normalize(path.join(sdir, value(fr, 'RelativePath')));
+      let dst = taken.get(src);
+      if (!dst) {
+        const ext = path.extname(src);
+        const base = path.basename(src, ext);
+        dst = base + ext;
+        for (let i = 1; names.has(dst); i++) dst = `${base}-${i}${ext}`;
+        taken.set(src, dst);
+        names.add(dst);
+        copies.push([src, dst]);
+      }
+      setValue(fr, 'RelativePath', `MultiTracks/${dst}`);
+      setValue(fr, 'Path', path.join(mtDir, dst));
+    };
+    const holder = el('Tracks');
+    const ctx: PlaceContext = {
+      tracks: holder, shared, gref: oldTracks[0], nscenes,
+      renumber: (el) => { for (const e of iter(el)) if (GLOBAL_ID(e)) setAttr(e, 'Id', String(nextp++)); },
+      nextTrackId: () => trackId++,
+      clipId: (s) => clipIds[s]++,
+      retarget,
+    };
+    // A song that ran into the next still does; the last song stays the last.
+    const placed = await placeSong(ctx, { title: source.title, key: '', after: flow ? 'flow' : 'stop', session: source.session }, S[k], { last, transpose: false, report });
+    added.push(...holder.children);
+    tempo = placed.tempo;
+    locs.push(...placed.locs);
+  } else {
+    // ---- 3. the old song back, from the set as it was
+    const broot = parseXml(source.xml);
+    const btracks = find(broot, 'LiveSet/Tracks')!;
+    const b = source.songs[source.index];
+    const bNext = source.songs[source.index + 1]?.start ?? Infinity;
+    const off = S[k] - b.start;
+    const copied = songGroup(btracks, b.start, source.title).map(clone);
+    newTitle = nameOf(copied[0]);
+    renumberCopies(copied, () => nextp++, () => trackId++);
+    for (const t of copied) {
+      for (const c of clipsOf(t)) shiftClip(c, off);
+      for (const env of iter(t, 'AutomationEnvelope')) {
+        for (const x of find(env, 'Automation/Events')?.children ?? []) {
+          if (Number(attr(x, 'Time')) >= 0) setAttr(x, 'Time', fnum(Number(attr(x, 'Time')) + off));
+        }
+      }
+    }
+    added.push(...copied);
+    for (const s of SHARED) {
+      const bt = btracks.children.find((x) => nameOf(x) === s && SEQ[x.tag]);
+      if (!bt) continue;
+      for (const c0 of clipsOf(bt)) {
+        const t = num(c0, 'CurrentStart');
+        if (t < b.start - eps || t >= bNext - eps) continue;
+        const c = clone(c0);
+        shiftClip(c, off);
+        setAttr(c, 'Id', String(clipIds[s]++));
+        find(shared[s], SEQ[shared[s].tag])!.children.push(c);
+      }
+    }
+    for (const l of findAll(broot, 'LiveSet/Locators/Locators/Locator')) {
+      const t = num(l, 'Time');
+      if (t >= b.start - eps && t < bNext - eps) locs.push([t + off, value(l, 'Name')]);
+    }
+    const bt = tempoEnvelope(broot).events;
+    if (bt) {
+      const ev = bt.children.map((x) => [Number(attr(x, 'Time')), Number(attr(x, 'Value'))] as [number, number]);
+      const before = ev.filter(([t]) => t <= b.start + eps).at(-1);
+      tempo.push([S[k], before ? before[1] : ev[0][1]]);
+      for (const [t, v] of ev) if (t > b.start + eps && t < bNext - eps) tempo.push([t + off, v]);
+    }
+  }
+
+  // The new tracks where the old song's were.
+  tracks.children.splice(at, 0, ...added);
+  // Each shared track's clips in time order (Live drops clips stored out of order).
+  for (const s of SHARED) {
+    const ev = find(shared[s], SEQ[shared[s].tag])!;
+    ev.children.sort((a, b) => num(a, 'CurrentStart') - num(b, 'CurrentStart'));
+  }
+  setValue(ls, 'NextPointeeId', String(nextp));
+
+  // ---- tempo: the new song's from its start (the songs before and after keep theirs)
+  const { mx, events } = tempoEnvelope(root);
+  if (events && tempo.length) {
+    const end = newNext ?? Infinity;
+    const inside = (t: number) => t > S[k] + eps && t < end - eps;
+    const keep = events.children.filter((x) => !inside(Number(attr(x, 'Time'))));
+    let id = Math.max(0, ...events.children.map((x) => Number(attr(x, 'Id')))) + 1;
+    const kind = events.children[0]?.tag ?? 'FloatEvent';
+    const mk = (t: number, v: number): XmlElement => el(kind, { Id: String(id++), Time: fnum(t), Value: pyG(v, 9) });
+    const points: XmlElement[] = [];
+    let cur = tempo[0][1];
+    points.push(mk(S[k], cur));
+    for (const [t, v] of tempo.slice(1)) {
+      if (Math.abs(v - cur) < 1e-9) continue;
+      points.push(mk(t, cur), mk(t, v));
+      cur = v;
+    }
+    if (end !== Infinity) points.push(mk(end, cur));
+    if (k === 0) {
+      // The first song: the set's starting tempo is the new song's.
+      const first = keep.find((x) => Number(attr(x, 'Time')) < S[0] - eps);
+      if (first) setAttr(first, 'Value', pyG(tempo[0][1], 9));
+      setValue(mx, 'Tempo/Manual', pyG(tempo[0][1]));
+    }
+    // After the points at the song's start (the song before's end), and before those at the next start.
+    const all = [...keep.map((x, i) => ({ x, t: Number(attr(x, 'Time')), o: i < keep.length && Math.abs(Number(attr(x, 'Time')) - end) < eps ? 2 : 0 })),
+      ...points.map((x, i) => ({ x, t: Number(attr(x, 'Time')), o: 1 + i / 1e6 }))];
+    all.sort((a, b) => a.t - b.t || a.o - b.o);
+    events.children = all.map((a) => a.x);
+  }
+
+  // ---- locators
+  const lw = find(ls, 'Locators/Locators')!;
+  if (!lw.children.length) throw new Error('the set has no locators');
+  const proto = lw.children[0];
+  let lid = Math.max(...lw.children.map((l) => Number(attr(l, 'Id')))) + 1;
+  for (const [t, name] of locs) {
+    const l = clone(proto);
+    setAttr(l, 'Id', String(lid++));
+    setValue(l, 'Time', fnum(t));
+    setValue(l, 'Name', name);
+    lw.children.push(l);
+  }
+  lw.children.sort((a, b) => num(a, 'Time') - num(b, 'Time'));
+
+  return {
+    xml: serializeXml(root), copies, oldTitle: oldGroupName, newTitle, newSong: source.title, start: S[k],
+    length: newNext === null ? Infinity : newNext - S[k], shift, starts, report,
+  };
+}
+
+/**
+ * Reads the new set back before anything is written: it reads, every song before the swap is where it
+ * was and every one after moved by `shift`, the new song's locator is at the old one's start, there's one
+ * group for the new song, every clip's sound file is (or will be) in the project, and no track has two
+ * clips on top of each other.
+ */
+export function checkSwap(before: string, plan: SwapPlan, songs: SongSpan[], k: number, project: string, willCopy: Set<string>) {
+  const fail = (why: string): never => { throw new Error(`Ablecon's check of the swapped set failed (${why}): nothing was changed`); };
+  let root: XmlElement;
+  try {
+    root = parseXml(plan.xml);
+  } catch (e) {
+    return fail(`it didn't read back: ${(e as Error).message}`);
+  }
+  const locs = findAll(root, 'LiveSet/Locators/Locators/Locator').map((l) => ({ t: num(l, 'Time'), name: value(l, 'Name') }));
+  const beforeLocs = findAll(parseXml(before), 'LiveSet/Locators/Locators/Locator').map((l) => ({ t: num(l, 'Time'), name: value(l, 'Name') }));
+  songs.forEach((s, j) => {
+    if (j === k) return;
+    const was = beforeLocs.find((l) => Math.abs(l.t - s.start) < 1e-3 && l.name.includes(s.name));
+    if (!was) return;
+    const want = plan.starts[j];
+    if (!locs.some((l) => l.name === was.name && Math.abs(l.t - want) < 1e-3)) fail(`"${was.name}" isn't at beat ${fnum(want)}`);
+  });
+  if (!locs.some((l) => Math.abs(l.t - plan.start) < 1e-3 && l.name.startsWith(plan.newSong))) fail(`no locator for "${plan.newSong}" at its start`);
+  const tracks = find(root, 'LiveSet/Tracks')!;
+  if (tracks.children.filter((t) => t.tag === 'GroupTrack' && nameOf(t) === plan.newTitle).length !== 1) fail(`there isn't one group for "${plan.newTitle}"`);
+  if (plan.newTitle !== plan.oldTitle && tracks.children.some((t) => t.tag === 'GroupTrack' && nameOf(t) === plan.oldTitle)) fail(`"${plan.oldTitle}"'s group is still there`);
+  const ids = new Set(tracks.children.map((t) => attr(t, 'Id')));
+  for (const t of tracks.children) {
+    const g = groupIdOf(t);
+    if (g && g !== '-1' && !ids.has(g)) fail(`"${nameOf(t)}" is in a group that isn't there`);
+    const clips = clipsOf(t).map((c) => ({ a: num(c, 'CurrentStart'), e: num(c, 'CurrentEnd'), c }));
+    for (let i = 1; i < clips.length; i++) {
+      if (clips[i].a < clips[i - 1].a - 1e-9) fail(`"${nameOf(t)}"'s clips are out of order`);
+      if (clips[i].a < clips[i - 1].e - 1e-3) fail(`two clips on top of each other on "${nameOf(t)}"`);
+    }
+    for (const { c } of clips) {
+      const fr = find(c, 'SampleRef/FileRef');
+      if (!fr) continue;
+      const rel = value(fr, 'RelativePath');
+      const p = find(fr, 'Path') ? value(fr, 'Path') : '';
+      const file = p || path.join(project, rel);
+      if (!existsSync(file) && !willCopy.has(file)) fail(`"${nameOf(t)}" uses ${path.basename(file)}, which isn't there`);
+    }
+  }
+}

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as st from '../src/store.ts';
 import { activeSetlist, commit, emptyStore, parseStore, pickSet } from '../src/store.ts';
-import { reconcile } from '../src/setlist.ts';
+import { reconcile, setlistRows } from '../src/setlist.ts';
 import type { Song } from '../src/types.ts';
 
 const song = (name: string, start = 0): Song => ({ id: name.toLowerCase(), name, key: null, start, end: start + 8, stopAtEnd: true, sections: [] });
@@ -110,4 +110,18 @@ test('sections taken out are kept with their set\'s setlist, and read back', () 
   assert.equal(parseStore(JSON.stringify(broken)).sets[index].removed, undefined, 'anything not a removed section is dropped');
   const other = commit(store, -1, { ...activeSetlist(store, -1), entries: [{ songId: 'z', name: 'Z', tempo: null, semitones: null }] });
   assert.equal(activeSetlist(other.store, other.index).removed, undefined, 'another set has its own');
+});
+
+test('songs swapped are kept with their set\'s setlist, and read back; the swapped-in song\'s row says what it replaced', () => {
+  const rec = { id: 's1', oldName: 'Old', newName: 'New', backup: '/Sets/Backup/x [2026-12-01 120000].als', start: 40, next: 120, stopAtEnd: true, swappedAt: '2026-12-01T12:00:00.000Z' };
+  const file = { ...activeSetlist(emptyStore(), -1), entries: [{ songId: 'new', name: 'New', tempo: null, semitones: null }], swaps: [rec] };
+  const { store, index } = commit(emptyStore(), -1, file);
+  const back = parseStore(JSON.stringify(store));
+  assert.deepEqual(back.sets[index].swaps, [rec]);
+  assert.deepEqual(activeSetlist(back, index).swaps, [rec]);
+  const rows = setlistRows(activeSetlist(back, index), [{ id: 'new', name: 'New', key: null, start: 40, end: 100, stopAtEnd: true, sections: [] }], 120).rows;
+  assert.deepEqual(rows[0].swappedFrom, rec);
+  const broken = JSON.parse(JSON.stringify(store));
+  broken.sets[index].swaps = [{ ...rec, start: 'x' }, 'nope'];
+  assert.equal(parseStore(JSON.stringify(broken)).sets[index].swaps, undefined, 'anything not a swap is dropped');
 });

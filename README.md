@@ -548,6 +548,32 @@ with those sections, rather than a song per locator. It counts as a song session
 `--`, no key in brackets, at least three locators, nearly all named like sections, and a verse, chorus or
 bridge among them; anything else is read as before.
 
+### Session Builder: swap a song
+
+In the **This set** tab, **Swap** on a song changes it for another prepped song (a song changed after
+the Sunday was built).
+
+- **Swap** opens a list of the prepped song sessions on the MultiTracks drive (the same list as
+  **Levels**); type in it to find one, then **Swap in**. Ablecon asks first.
+- The old song's block comes out (from its locator to the next song's) with its group of stems, and the
+  new song goes in where it was **exactly as Build Sundays puts a song in**: a group like the old one's,
+  its stems (copied into the project's MultiTracks folder first, never over another file), its Guide,
+  click and Sections clips on the shared tracks, its tempo map and its locator "Song (Key)".
+- **A STOP stays a STOP** (the gap after it kept as it was, from the next bar line). **If the old song ran
+  straight into the next**, the new one does too, from its Ending marker. The songs after it move to make
+  room; after each STOP the next song keeps its gap from the bar line, so they stay on the bar lines.
+- **Swap back:** Ablecon remembers the old song, and the new one shows "Swapped in for …" with **Swap
+  back** (brings the old song back exactly as it was, from the set kept in the Backup folder when it was
+  swapped) and **Forget**.
+- Refused: a song already in the set, a set without a group track per song (not made by Build Sundays),
+  a song whose tracks hold clips outside it, a new song with no Ending when the old one ran into the next.
+- **Safety:** save the set in Live first (⌘S); only while Live is stopped; the stems are copied, then the
+  new set is read back and checked (every song where it should be, one group for the new song, every
+  clip's sound file there, no clips on top of each other); the set as it was is kept in its Backup folder.
+- **Checked:** on six of Jeremy's Sunday sets (read in memory, nothing written), each song swapped for
+  another and back again gives the same audio on every track at every half beat, the same tempo and the
+  same locators (26 songs). On made-up sets, a swapped song comes out exactly as Build Sundays builds it.
+
 ### Session Builder: sections
 
 In the **This set** tab, **Sections** on a song shows its sections (from the Sections track), each with

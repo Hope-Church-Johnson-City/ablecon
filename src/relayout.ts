@@ -90,8 +90,20 @@ export interface Parsed {
   transport: Num[];
 }
 
-const lineStart = (xml: string, at: number) => xml.lastIndexOf('\n', at - 1);
-const indentOf = (xml: string, at: number) => xml.slice(lineStart(xml, at) + 1, at);
+/**
+ * Where an element's text starts: with its line's newline and indent when it starts the line (as Live
+ * writes sets), else at its own "<" (a set written by Build Sundays, before Live saves it, has several
+ * elements on a line: taking the line would take its neighbours too).
+ */
+const lineStart = (xml: string, at: number) => {
+  const nl = xml.lastIndexOf('\n', at - 1);
+  return /^[ \t]*$/.test(xml.slice(nl + 1, at)) ? nl : at;
+};
+const indentOf = (xml: string, at: number) => {
+  const nl = xml.lastIndexOf('\n', at - 1);
+  const s = xml.slice(nl + 1, at);
+  return /^[ \t]*$/.test(s) ? s : '';
+};
 
 export function parse(xml: string): Parsed {
   const stack: Tag[] = [];
