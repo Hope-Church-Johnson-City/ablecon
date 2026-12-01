@@ -11,6 +11,7 @@ import { keyCheck, type HeardKey } from './keydetect.ts';
 import { transposeKey } from './keys.ts';
 import { fadeAt, fadeMs, panicTargets, resumePoint, type PanicPhase, type PanicTarget } from './panic.ts';
 import type { AudioTrackInfo } from './waveform.ts';
+import { bleedTracks, type BleedTrack } from './bleed.ts';
 import { decideKey, parseKey, type PlanMatch, type ShepherdStatus } from './shepherd.ts';
 import { keyName } from './keys.ts';
 import { changeOpenSet, separateOpenSet, swapOpenSet, type OpenSet, type SeparateResult, sectionOpenSet } from './arrange.ts';
@@ -80,6 +81,9 @@ export class Controller extends EventEmitter<ControllerEvents> {
   private flushing = false;
   private tempoSaving = new Set<string>();
   private oldScriptWarned = false;
+  /** The song Live was stopped in (until playback starts again), and the stems muted so they don't ring into another song (src/bleed.ts). */
+  private stoppedSong: Song | null = null;
+  bleed: { tracks: BleedTrack[]; songId: string | null; song: string } | null = null;
   private scanning = false; // reading tempos at the markers
   private scanWanted = false; // a tempo read is waiting for Live to stop
   /** How long Live needs after moving the playhead before its tempo shows the automation. */
@@ -677,6 +681,9 @@ export class Controller extends EventEmitter<ControllerEvents> {
     this.position = pos;
     this.emit('position', pos);
     if (pos.playing !== prev.playing) this.panicOnTransport(prev, pos);
+    if (prev.playing && !pos.playing) this.noteStopped(prev.beats);
+    if (!prev.playing && pos.playing) void this.muteBleed(pos.beats); // Play in Live itself (Ablecon's own Play did it already)
+    if (pos.playing && this.bleed && (songAt(this.songs, pos.beats)?.id ?? null) !== this.bleed.songId) void this.unmuteBleed();
     // Transpose changed in Live by hand is noticed when Live stops (Live doesn't report it).
     if (!pos.playing && prev.playing) void this.readTransposes();
     if (!pos.playing && prev.playing && this.shepherdWaiting) void this.applyShepherd(this.shepherdMatch).catch((err) => this.notice('error', err.message));
@@ -953,6 +960,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
    * audio can be heard, so the user is told to update the script).
    */
   private async startAt(beats: number): Promise<void> {
+    await this.muteBleed(beats);
     try {
       await this.live.call('play_from', { beats });
       this.position = { ...this.position, beats, playing: true }; // Live's report lags a tick
@@ -1017,7 +1025,63 @@ export class Controller extends EventEmitter<ControllerEvents> {
   /** Stop Live and treat it as stopped right away (the position update lags). */
   private async markStopped(): Promise<void> {
     await this.live.call('stop');
+    const was = this.position;
     this.position = { ...this.position, playing: false };
+    if (was.playing) this.noteStopped(was.beats);
+  }
+
+  /** Live stopped at `beats`: remember the song (its stems mustn't ring into another), unmute any we muted. */
+  private noteStopped(beats: number): void {
+    this.stoppedSong = songAt(this.songs, beats) ?? null;
+    if (this.bleed) void this.unmuteBleed();
+  }
+
+  /**
+   * Playback is starting at `beats`. If Live was stopped in another song whose stems run on to there
+   * (a song that runs straight into the next, stopped part-way), mute those stems until Live stops or
+   * playback moves into another song.
+   */
+  private async muteBleed(beats: number): Promise<void> {
+    const stopped = this.stoppedSong;
+    this.stoppedSong = null;
+    if (!stopped || this.bleed || beats < stopped.start) return;
+    const playing = songAt(this.songs, beats);
+    if (playing?.id === stopped.id) return;
+    try {
+      const end = playing ? playing.end : stopped.end + 64;
+      const { tracks } = await this.live.call<{ tracks: AudioTrackInfo[] }>('audio_clips', { start: stopped.start, end });
+      const mute = bleedTracks(stopped, beats, playing, tracks, this.file.settings.sectionsTrack);
+      if (!mute.length) return;
+      this.bleed = { tracks: mute, songId: playing?.id ?? null, song: stopped.name };
+      for (const t of mute) await this.live.call('mute', { track: t.index, trackName: t.name, muted: true });
+      this.mixerRead++; // a read already in flight would be stale now
+      const ids = new Set(mute.map((t) => t.index));
+      this.tracks = this.tracks.map((t) => (ids.has(t.index) ? { ...t, muted: true } : t));
+      this.notice('info', `Muted "${stopped.name}"'s stems (${mute.length}) so they don't ring into ${playing ? `"${playing.name}"` : 'what plays next'}. They come back on when Live stops or the next song starts.`);
+      this.emit('state');
+    } catch (err) {
+      this.notice('warn', `Couldn't mute "${stopped.name}"'s stems: ${(err as Error).message}`);
+    }
+  }
+
+  /** Unmutes the stems muteBleed muted. */
+  private async unmuteBleed(): Promise<void> {
+    const b = this.bleed;
+    this.bleed = null;
+    if (!b) return;
+    const back: number[] = [];
+    for (const t of b.tracks) {
+      try {
+        await this.live.call('mute', { track: t.index, trackName: t.name, muted: false });
+        back.push(t.index);
+      } catch (err) {
+        this.notice('warn', `Couldn't turn "${t.name}" (${b.song}) back on: ${(err as Error).message}. Unmute it in Live.`);
+      }
+    }
+    this.mixerRead++;
+    const ids = new Set(back);
+    this.tracks = this.tracks.map((t) => (ids.has(t.index) ? { ...t, muted: false } : t));
+    this.emit('state');
   }
 
   /** Select a song. Stopped: the playhead moves there. Playing: it's queued. */

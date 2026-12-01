@@ -289,6 +289,13 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   Backup folder, atomic write; only while stopped. Same answer as the script on 124/127 drive songs it could
   measure (numpy in a scratch venv); the 3 others are the +233 case. Tests: `test/levels.test.ts` (script comparison skipped without numpy),
   page check.
+- A stopped song's stems don't ring into the next (`src/bleed.ts`, controller `noteStopped`/`muteBleed`/
+  `unmuteBleed`; 1.20.0; Jeremy, Sunday 11/29): Live stopping (Ablecon's `markStopped` or Live's own report)
+  remembers the song; when playback starts in another song (`startAt` before play_from, or Live's own Play
+  in `onPosition`), the stopped song's tracks with a clip starting in it still sounding there are muted
+  (`bleedTracks`: not click/guide/Sections, not already muted, not a track with other clips while the
+  starting song plays); unmuted when Live stops or the playhead moves into another song. Tests:
+  `test/bleed.test.ts` (fake Live with a Pad ringing 8 beats into the next song).
 - Section loops, six looks (per device; **Ableton** is the default), outdated Remote Script warning,
   phone layout.
 - One-click updates (`src/update.ts`, `app/main.js`): newer GitHub release found at launch and every 6 h,

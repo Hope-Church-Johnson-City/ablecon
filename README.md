@@ -308,6 +308,15 @@ Ablecon only ever stops at a `STOP` (or `--`) marker. Every other boundary is pl
 Under the transport buttons, **Up next** shows what follows the current song and how: "plays straight
 on" or "after the STOP".
 
+**Stopped part-way through a song that runs into the next:** the stems of a song that runs straight
+into the next one ring on under the next song's start. If you stop in such a song (the band got lost)
+and then start the next one, Ablecon mutes the stopped song's stems that would still be sounding there,
+so only the next song is heard. A note says so. They come back on when Live stops, or when playback
+moves on into another song. Only that song's own stem tracks are muted (never Guide, click or Sections,
+never a track the song now playing also plays on, never one you muted yourself), and starting the same
+song again mutes nothing. With Play pressed in Live itself rather than in Ablecon, the mute comes a
+moment after the start, when Live reports it's playing.
+
 Ablecon sees the playhead about ten times a second, so Live may play a fraction of a beat past a STOP
 marker before it stops or jumps. Leave a little silence before each STOP.
 
