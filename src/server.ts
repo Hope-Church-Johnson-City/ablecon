@@ -93,6 +93,10 @@ async function dispatch(c: Controller, cmd: Command, shepherd: ShepherdSync): Pr
     case 'panic': return c.pressPanic();
     case 'separate': return c.separate(id);
     case 'session': return c.changeSession(id, String(cmd.what ?? '') as 'join');
+    case 'sectionRemove': return c.changeSection(id, 'remove', n(cmd.section));
+    case 'sectionRepeat': return c.changeSection(id, 'repeat', n(cmd.section), n(cmd.after));
+    case 'sectionPutBack': return c.putBackSection(id, String(cmd.removed ?? ''));
+    case 'sectionForget': return c.forgetSection(id, String(cmd.removed ?? ''));
     case 'setVolume': return c.setVolume(n(cmd.track), String(cmd.name ?? ''), Number(cmd.value));
     case 'setOutput': return c.setOutput(n(cmd.track), String(cmd.name ?? ''), String(cmd.type ?? ''), typeof cmd.channel === 'string' && cmd.channel ? cmd.channel : null);
     case 'saveOutputPreset': await c.saveOutputPreset(String(cmd.name ?? '')); return;

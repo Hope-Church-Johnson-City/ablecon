@@ -262,6 +262,8 @@ function songItem(row, i) {
 }
 
 /** Session Builder: the songs in set order, and a Separate button where two run together. */
+const openSections = new Set(); // songs whose sections are shown in Session Builder
+
 function renderBuilder() {
   const list = $('#builderList');
   if (!$('#builder').open || !state) return;
@@ -292,10 +294,80 @@ function renderBuilder() {
       el('span', { class: 'bbtns' },
         btn('↑', `Move one place earlier${why}`, () => sessionChange(row, 'up'), i === 0 || !alone(i) || !alone(i - 1)),
         btn('↓', `Move one place later${why}`, () => sessionChange(row, 'down'), i === last || !alone(i) || !alone(i + 1)),
-        btn('Remove', `Take this song out of the set${why}`, () => sessionChange(row, 'remove'), !alone(i) || songs.length < 2))));
+        btn('Remove', `Take this song out of the set${why}`, () => sessionChange(row, 'remove'), !alone(i) || songs.length < 2),
+        el('button', { type: 'button', class: `small ghost${openSections.has(row.songId) ? ' on' : ''}`, title: 'Take a section out, or add another copy of one',
+          'aria-expanded': String(openSections.has(row.songId)),
+          onclick: () => { if (openSections.has(row.songId)) openSections.delete(row.songId); else openSections.add(row.songId); renderBuilder(); } }, 'Sections'))));
+    // (type="button": Session Builder stays open while you work on a song's sections)
+    const sbtn = (label, title, onclick, disabled = false) =>
+      el('button', { type: 'button', class: 'small', title, disabled: disabled || position.playing, onclick }, label);
+    if (openSections.has(row.songId)) items.push(el('li', { class: 'bsections' }, ...sectionRows(row, sbtn)));
   });
   if (!songs.length) items.push(el('li', { class: 'hint' }, 'No songs in the Live set.'));
   list.replaceChildren(...items);
+}
+
+const bars = (beats) => {
+  const b = Math.round((beats / 4) * 100) / 100;
+  return `${b} bar${b === 1 ? '' : 's'}`;
+};
+
+/** A song's sections in Session Builder: take one out, add another copy, put back one taken out. */
+function sectionRows(row, btn) {
+  const label = (s, i) => `${i + 1}. ${s.name}`;
+  const out = row.sections.map((s, i) => {
+    const where = el('select', { 'aria-label': `Add another ${s.name} after…`, disabled: position.playing,
+      onchange: () => { const v = where.value; where.value = ''; if (v !== '') repeatSection(row, i, Number(v)); } },
+    el('option', { value: '' }, 'Add again after…'),
+    ...row.sections.map((t, j) => el('option', { value: String(j) }, label(t, j))));
+    return el('div', { class: 'bsec' },
+      el('span', { class: 'sname' }, label(s, i), el('small', {}, bars(s.end - s.start))),
+      el('span', { class: 'bbtns' }, btn('Remove', `Take ${s.name} out; everything after it moves up`, () => removeSection(row, i), row.sections.length < 2), where));
+  });
+  for (const r of row.removed || []) {
+    out.push(el('div', { class: 'bsec removed' },
+      el('span', { class: 'sname' }, el('s', {}, r.name), el('small', {}, `taken out · ${bars(r.to - r.from)}`)),
+      el('span', { class: 'bbtns' },
+        btn('Put back', `Put ${r.name} back where it was`, () => putBackSection(row, r)),
+        btn('Forget', `Keep ${r.name} out and stop remembering it`, () => forgetSection(row, r)))));
+  }
+  if (!row.sections.length) out.push(el('div', { class: 'hint' }, 'This song has no sections.'));
+  return out;
+}
+
+const SAVE_FIRST = 'Save the set in Live first (⌘S). Live opens it again afterwards; the set as it was is kept in its Backup folder.';
+
+function removeSection(row, i) {
+  const s = row.sections[i];
+  if (position.playing) return toast('Stop Live first.', 'error');
+  const ok = window.confirm(`Take “${s.name}” (${bars(s.end - s.start)}) out of “${row.name}”? Its part of the stems, Sections, click, guide and tempo goes, and everything after it moves up to close the gap. Ablecon remembers it, so you can put it back.
+
+${SAVE_FIRST}`);
+  if (ok) send('sectionRemove', { songId: row.songId, section: i });
+}
+
+function repeatSection(row, i, after) {
+  const s = row.sections[i];
+  const t = row.sections[after];
+  if (position.playing) return toast('Stop Live first.', 'error');
+  const ok = window.confirm(`Add another “${s.name}” (${bars(s.end - s.start)}) after “${t.name}” in “${row.name}”? It plays the same part of the stems, Sections, click, guide and tempo as “${s.name}”, and everything after it moves down to make room.
+
+${SAVE_FIRST}`);
+  if (ok) send('sectionRepeat', { songId: row.songId, section: i, after });
+}
+
+function putBackSection(row, r) {
+  if (position.playing) return toast('Stop Live first.', 'error');
+  const ok = window.confirm(`Put “${r.name}” back in “${row.name}”, where it was? It comes back exactly as it was, from the set kept in the Backup folder, and everything after it moves down.
+
+${SAVE_FIRST}`);
+  if (ok) send('sectionPutBack', { songId: row.songId, removed: r.id });
+}
+
+function forgetSection(row, r) {
+  if (window.confirm(`Keep “${r.name}” out of “${row.name}” and stop remembering it? (The set from before is still in its Backup folder.)`)) {
+    send('sectionForget', { songId: row.songId, removed: r.id });
+  }
 }
 
 /** Join, move, remove or a gap change, after saying what will happen. */

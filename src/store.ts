@@ -8,8 +8,8 @@
 // with mostly different songs, like next Sunday's, gets a new one.
 
 import { promises as fs } from 'node:fs';
-import { DEFAULT_SETTINGS, parseSetlistFile, setSettings, validateSemitones, validateTempo } from './setlist.ts';
-import type { OutputPreset, SetlistEntry, SetlistFile, SetlistSettings, ShepherdMark, Song } from './types.ts';
+import { DEFAULT_SETTINGS, parseRemoved, parseSetlistFile, setSettings, validateSemitones, validateTempo } from './setlist.ts';
+import type { OutputPreset, RemovedSection, SetlistEntry, SetlistFile, SetlistSettings, ShepherdMark, Song } from './types.ts';
 
 export interface SongSettings {
   name: string;
@@ -23,6 +23,7 @@ export interface StoredSet {
   songIds: string[]; // setlist order
   lastUsed: string; // ISO time
   legacy?: boolean; // the single shared setlist from before sets were kept apart
+  removed?: Record<string, RemovedSection[]>; // sections taken out of this set's songs (Session Builder)
 }
 
 export interface StoreFile {
@@ -74,7 +75,10 @@ export function pickSet(store: StoreFile, songs: Song[]): number {
 /** The setlist for stored set `index` (-1: empty), with each song's saved settings. */
 export function activeSetlist(store: StoreFile, index: number): SetlistFile {
   const ids = index >= 0 ? store.sets[index].songIds : [];
-  return withSongSettings({ version: 1, entries: ids.map((id) => ({ songId: id, name: store.songs[id]?.name ?? id, tempo: null, semitones: null })), settings: store.settings }, store);
+  const file: SetlistFile = { version: 1, entries: ids.map((id) => ({ songId: id, name: store.songs[id]?.name ?? id, tempo: null, semitones: null })), settings: store.settings };
+  const removed = index >= 0 ? store.sets[index].removed : undefined;
+  if (removed && Object.keys(removed).length) file.removed = removed;
+  return withSongSettings(file, store);
 }
 
 /** Give each entry the tempo and key saved for its song (e.g. from another set). */
@@ -115,6 +119,7 @@ export function commit(store: StoreFile, index: number, file: SetlistFile, now =
   }
   let sets = store.sets.slice();
   const entry: StoredSet = { songIds: file.entries.map((e) => e.songId), lastUsed: now };
+  if (file.removed && Object.keys(file.removed).length) entry.removed = file.removed;
   if (index >= 0 && index < sets.length) {
     sets[index] = entry;
   } else if (entry.songIds.length > 0) {
@@ -179,6 +184,14 @@ export function parseStore(text: string): StoreFile {
     const ids = [...new Set(raw.songIds.filter((x): x is string => typeof x === 'string'))];
     const set: StoredSet = { songIds: ids, lastUsed: typeof raw.lastUsed === 'string' ? raw.lastUsed : new Date(0).toISOString() };
     if (raw.legacy) set.legacy = true;
+    if (raw.removed && typeof raw.removed === 'object') {
+      const removed: Record<string, RemovedSection[]> = {};
+      for (const [id, list] of Object.entries(raw.removed)) {
+        const ok = Array.isArray(list) ? list.map(parseRemoved).filter((r): r is RemovedSection => !!r) : [];
+        if (ok.length) removed[id] = ok;
+      }
+      if (Object.keys(removed).length) set.removed = removed;
+    }
     store.sets.push(set);
   }
   const presets = parseOutputPresets(data.outputPresets);

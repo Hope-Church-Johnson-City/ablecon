@@ -548,6 +548,33 @@ with those sections, rather than a song per locator. It counts as a song session
 `--`, no key in brackets, at least three locators, nearly all named like sections, and a verse, chorus or
 bridge among them; anything else is read as before.
 
+### Session Builder: sections
+
+In the **This set** tab, **Sections** on a song shows its sections (from the Sections track), each with
+its length in bars.
+
+- **Remove** takes that section out of the saved set: its part of every stem, the Sections, click and
+  guide clips, its locator and its tempo go, and everything after it (the rest of the song, its STOP and
+  every song after it) moves up to close the gap. A song's own locator and its STOP always stay.
+- **Add again after…** picks where another copy of that section goes (after any of the song's sections).
+  The copy plays the same part of the stems, Sections, click and guide, with the same tempo, and
+  everything after it moves down to make room.
+- **Remembered:** a section taken out stays in the list, crossed out. **Put back** brings it back where it
+  was, exactly as it was, from the set kept in the Backup folder when it was taken out (it can't if the
+  tracks have changed since, or that backup is gone). **Forget** keeps it out and stops remembering it.
+  Ablecon keeps track of where it goes back when other sections of the song are taken out before it.
+- **How the clips are cut:** a clip across a section's edge is cut there the way Live cuts a clip in the
+  arrangement (checked against a session cut by hand in Live): the piece after the cut starts later in
+  its audio. Only warped audio clips can be cut (stems are).
+- **Safety:** save the set in Live first (⌘S); it only works on the saved set that matches what Live has
+  open, and only while Live is stopped. The set as it was is kept in its Backup folder, the new one is
+  written beside it and swapped in, and before that Ablecon reads it back and checks it: it reads,
+  every track keeps its sound files, and every song's locator is where it should be. If not, nothing is
+  changed.
+- **Checked** on six of Jeremy's Sunday sets (read in memory, nothing written): all 532 sections taken
+  out and put back, and added again and taken out again, give the same audio on every track at every half
+  beat, the same tempo and the same locators.
+
 ### Session Builder: Prep songs
 
 The **Prep songs** tab in **Session Builder** makes new MultiTracks downloads into song sessions the

@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as st from '../src/store.ts';
+import { activeSetlist, commit, emptyStore, parseStore, pickSet } from '../src/store.ts';
 import { reconcile } from '../src/setlist.ts';
 import type { Song } from '../src/types.ts';
 
@@ -93,4 +94,20 @@ test('a stored file round-trips and rejects junk', () => {
   assert.deepEqual(messy.songs.x, { name: 'x', tempo: null, semitones: 3 });
   assert.deepEqual(messy.sets[0].songIds, ['x']);
   assert.equal(messy.settings.jumpBars, 2);
+});
+
+test('sections taken out are kept with their set\'s setlist, and read back', () => {
+  const songs = [{ id: 'a', name: 'A', key: null, start: 0, end: 10, stopAtEnd: true, sections: [] }];
+  const rec = { id: 'r1', name: 'Bridge', at: 48, from: 48, to: 64, backup: '/Sets/Backup/x [2026-12-01 120000].als', removedAt: '2026-12-01T12:00:00.000Z' };
+  const file = { ...activeSetlist(emptyStore(), -1), entries: [{ songId: 'a', name: 'A', tempo: null, semitones: null }], removed: { a: [rec] } };
+  const { store, index } = commit(emptyStore(), -1, file);
+  const back = parseStore(JSON.stringify(store));
+  assert.deepEqual(back.sets[index].removed, { a: [rec] });
+  assert.deepEqual(activeSetlist(back, index).removed, { a: [rec] });
+  assert.equal(pickSet(back, songs), index);
+  const broken = JSON.parse(JSON.stringify(store));
+  broken.sets[index].removed = { a: [{ ...rec, at: 'x' }], b: 'nope' };
+  assert.equal(parseStore(JSON.stringify(broken)).sets[index].removed, undefined, 'anything not a removed section is dropped');
+  const other = commit(store, -1, { ...activeSetlist(store, -1), entries: [{ songId: 'z', name: 'Z', tempo: null, semitones: null }] });
+  assert.equal(activeSetlist(other.store, other.index).removed, undefined, 'another set has its own');
 });

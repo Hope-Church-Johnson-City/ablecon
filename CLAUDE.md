@@ -223,6 +223,20 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   clips on a track; **each track's clips are written back in time order** (Live silently drops clips
   stored out of order: a Move lost 29 Sections/click/guide clips before this was fixed). Checked on Jeremy's Dec 6 set: Separate then Join gives back the original exactly
   (clips, locators, tempo at every half beat). Tests: `test/relayout.test.ts`, page checks.
+- Sections (Session Builder This set tab, per song; `src/sectionedit.ts`, `sectionOpenSet` in
+  `src/arrange.ts`, controller `changeSection`/`putBackSection`/`forgetSection`, commands `sectionRemove`/
+  `sectionRepeat`/`sectionPutBack`/`sectionForget`; 1.16.0): a change is a list of pieces of the timeline
+  laid end to end (remove [a,b) = up to a + from b; repeat = up to p + [a,b) + from p; put back = the
+  same with [a,b) from the backup .als). Clips cut like Live ("Worthy … One Time Use"): Time=CurrentStart,
+  unlooped LoopStart += trim and LoopEnd = LoopStart + length, looped StartRelative += trim; extra pieces
+  get new Ids; untouched clips and locators keep their text exactly. Song locators/STOPs never copied or
+  lost; a section added at its own song's start goes after the song's locator (`stayAt`). Automation gets
+  a point at each piece's start/end. `checkResult` reads the new set back before writing. Removed
+  sections are remembered per stored set (`StoredSet.removed`, `SetlistFile.removed`, rows' `removed`)
+  with the backup path; `at` (song-relative) follows later removals. Round trips on 6 real Sundays: 532
+  sections identical (one STOP 7e-6 beats off its section end comes back at the end). Tests:
+  `test/sectionedit.test.ts`, `test/arrange.test.ts`, `test/store.test.ts`, page check. Section buttons are
+  type="button" so the dialog stays open.
 - Prep songs (Session Builder tab; `src/songprep.ts`, `src/prepsongs.ts`, `src/xmltree.ts`, server
   `/api/prep*`; 1.13.0): a line-for-line port of Jeremy's `prep_session.py` (Claude Tools on his
   MultiTracks drive; copy in `test/fixtures/prep_session.py`), writing numbers the way Python did

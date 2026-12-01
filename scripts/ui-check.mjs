@@ -142,6 +142,11 @@ async function main() {
     separated.push({ at, cues: open.cues.length });
     return { file: '/x.als', backup: '/Backup/x.als', report: { at, shift: 12, stopAt: at, clips: 1, locators: 1, automationPoints: 0, heldPoints: 0, tails: [] } };
   };
+  const sectioned = [];
+  server.controller.sectionSet = async (open, edit, names, old) => {
+    sectioned.push({ edit, names, old });
+    return { file: '/x.als', backup: `/Backup/x [${sectioned.length}].als`, report: { edit, length: 0, clipsCut: 0, clipsAdded: 0, clipsRemoved: 0, locatorsAdded: [], locatorsRemoved: [], pointsAdded: 0 } };
+  };
   const changed = [];
   server.controller.changeSet = async (open, songs, change) => {
     changed.push(change);
@@ -747,9 +752,10 @@ async function main() {
     tap(btn);
     await until(() => $('#builder').open && $$('#builderList li').length >= 5);
     const lines = $$('#builderList li').map((li) => li.textContent.replace(/\\s+/g, ' ').trim());
-    // (Since 1.12.0 each line also has its buttons: ↑ ↓ Remove on songs, −1 bar +1 bar Join at a STOP.)
-    const expected = ['1Morning Light↑↓Remove', 'STOP · 5 beats before the next song−1 bar+1 barJoin', '2River Wide↑↓Remove',
-      'Runs straight into “Still Waters”Separate', '3Still Waters↑↓Remove'];
+    // (Since 1.12.0 each line also has its buttons: ↑ ↓ Remove on songs, −1 bar +1 bar Join at a STOP;
+    // since 1.16.0 songs also have Sections.)
+    const expected = ['1Morning Light↑↓RemoveSections', 'STOP · 5 beats before the next song−1 bar+1 barJoin', '2River Wide↑↓RemoveSections',
+      'Runs straight into “Still Waters”Separate', '3Still Waters↑↓RemoveSections'];
     let asked = '';
     window.confirm = (text) => { asked = text; return true; };
     tap($('#builderList .between.joined button'));
@@ -765,7 +771,7 @@ async function main() {
     const enabled = (i) => [...li[i].querySelectorAll('button')].map((b) => b.textContent + (b.disabled ? '-' : '+')).join(' ');
     // Morning Light can go down only past a song that stands alone: River Wide runs into Still Waters.
     const states = [enabled(0), enabled(1), enabled(2), enabled(4)];
-    const want = ['↑- ↓- Remove+', '−1 bar+ +1 bar+ Join+', '↑- ↓- Remove-', '↑- ↓- Remove-'];
+    const want = ['↑- ↓- Remove+ Sections+', '−1 bar+ +1 bar+ Join+', '↑- ↓- Remove- Sections+', '↑- ↓- Remove- Sections+'];
     const asked = [];
     window.confirm = (text) => { asked.push(text); return true; };
     const press = async (i, label) => {
@@ -781,6 +787,40 @@ async function main() {
     const ok = JSON.stringify(states) === JSON.stringify(want) && asked.length === 4 && /Take “Morning Light” out of the set\?/.test(asked[3])
       && asked.every((a) => /Save the set in Live first/.test(a));
     return ok || [JSON.stringify(states), asked.length, (asked[3] || '').slice(0, 50)].join(' / ');`);
+  await check('Session Builder\'s Sections: take one out, put it back, add one again; each asks first', `
+    tap($('#builderBtn'));
+    await until(() => $('#builder').open && $$('#builderList li.bsong').length >= 3);
+    const song = $$('#builderList li.bsong')[0];
+    const name = song.querySelector('.bname').textContent;
+    tap([...song.querySelectorAll('button')].find((b) => b.textContent === 'Sections'));
+    await until(() => $$('#builderList .bsections .bsec').length > 1);
+    const names = $$('#builderList .bsections .bsec .sname').map((x) => x.textContent);
+    const asked = [];
+    window.confirm = (text) => { asked.push(text); return true; };
+    const toastDone = async (act) => {
+      const before = $$('#toasts > *').length;
+      act();
+      await until(() => $$('#toasts > *').length > before && /Done: /.test($('#toasts').textContent));
+    };
+    await toastDone(() => tap([...$$('#builderList .bsections .bsec')[0].querySelectorAll('button')].find((b) => b.textContent === 'Remove')));
+    const staysOpen = $('#builder').open; // working on a song's sections doesn't close Session Builder
+    await until(() => $$('#builderList .bsections .bsec.removed').length === 1);
+    const removedRow = $('#builderList .bsections .bsec.removed').textContent;
+    await toastDone(() => tap([...$('#builderList .bsections .bsec.removed').querySelectorAll('button')].find((b) => b.textContent === 'Put back')));
+    await until(() => $$('#builderList .bsections .bsec.removed').length === 0);
+    const sel = $$('#builderList .bsections .bsec')[1].querySelector('select');
+    const options = [...sel.options].map((o) => o.textContent);
+    await toastDone(() => { sel.value = '0'; sel.dispatchEvent(new Event('change')); });
+    const stillOpen = staysOpen && $('#builder').open && $$('#builderList .bsections').length === 1;
+    $('#builder').close();
+    const ok = names.length > 1 && /^1\. /.test(names[0]) && /bars?$/.test(names[0]) && /taken out/.test(removedRow) && options[0] === 'Add again after…' && options.length === names.length + 1
+      && asked.length === 3 && /Take “.*” \(.*\) out of “/.test(asked[0]) && /Ablecon remembers it/.test(asked[0]) && /Put “.*” back in “/.test(asked[1])
+      && /Add another “.*” \(.*\) after “/.test(asked[2]) && asked.every((a) => /Save the set in Live first/.test(a)) && stillOpen;
+    return ok || [name, JSON.stringify(names), removedRow, JSON.stringify(options), asked.length, stillOpen].join(' | ');`);
+  record('Session Builder asked for those section changes', sectioned.length === 3 && sectioned[0].edit.do === 'remove' && sectioned[0].old === null
+    && sectioned[1].edit.do === 'putBack' && sectioned[1].old === '/Backup/x [1].als' && sectioned[1].edit.at === sectioned[0].edit.from && sectioned[1].edit.from === sectioned[0].edit.from
+    && sectioned[2].edit.do === 'repeat' && sectioned.every((x) => x.names.length >= 3), JSON.stringify(sectioned));
+
   await check('Session Builder\'s Prep songs tab lists new MultiTracks downloads and says what\'s wrong with one', `
     tap($('#builderBtn'));
     await until(() => $('#builder').open);
