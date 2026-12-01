@@ -131,6 +131,112 @@ export interface SwapOptions {
   taken?: Map<string, string>; // stems already copied into MultiTracks: from -> name (.stem_copies.json)
 }
 
+/** What it takes to give copied tracks and clips ids of their own in the set they go into. */
+interface Ids {
+  nextPointee: () => number;
+  nextTrack: () => number;
+  clipId: (track: string) => number;
+}
+
+/**
+ * A song's block from the set as it was (`source.xml`, the song `source.index` of `source.songs`), moved
+ * to start at `at`: its group and stem tracks (ids renumbered), its clips on the shared tracks (added to
+ * `shared`), its locators and its tempo points.
+ */
+function copyBlock(source: { xml: string; songs: SongSpan[]; index: number; title: string }, at: number, ids: Ids, shared: Record<string, XmlElement>) {
+  const broot = parseXml(source.xml);
+  const btracks = find(broot, 'LiveSet/Tracks')!;
+  const b = source.songs[source.index];
+  const bNext = source.songs[source.index + 1]?.start ?? Infinity;
+  const off = at - b.start;
+  const copied = songGroup(btracks, b.start, source.title).map(clone);
+  renumberCopies(copied, ids.nextPointee, ids.nextTrack);
+  for (const t of copied) {
+    for (const c of clipsOf(t)) shiftClip(c, off);
+    for (const env of iter(t, 'AutomationEnvelope')) {
+      for (const x of find(env, 'Automation/Events')?.children ?? []) {
+        if (Number(attr(x, 'Time')) >= 0) setAttr(x, 'Time', fnum(Number(attr(x, 'Time')) + off));
+      }
+    }
+  }
+  for (const s of SHARED) {
+    const bt = btracks.children.find((x) => nameOf(x) === s && SEQ[x.tag]);
+    if (!bt) continue;
+    for (const c0 of clipsOf(bt)) {
+      const t = num(c0, 'CurrentStart');
+      if (t < b.start - eps || t >= bNext - eps) continue;
+      const c = clone(c0);
+      shiftClip(c, off);
+      setAttr(c, 'Id', String(ids.clipId(s)));
+      find(shared[s], SEQ[shared[s].tag])!.children.push(c);
+    }
+  }
+  const locs: Array<[number, string]> = [];
+  for (const l of findAll(broot, 'LiveSet/Locators/Locators/Locator')) {
+    const t = num(l, 'Time');
+    if (t >= b.start - eps && t < bNext - eps) locs.push([t + off, value(l, 'Name')]);
+  }
+  const tempo: Array<[number, number]> = [];
+  const bt = tempoEnvelope(broot).events;
+  if (bt) {
+    const ev = bt.children.map((x) => [Number(attr(x, 'Time')), Number(attr(x, 'Value'))] as [number, number]);
+    const before = ev.filter(([t]) => t <= b.start + eps).at(-1);
+    tempo.push([at, before ? before[1] : ev[0][1]]);
+    for (const [t, v] of ev) if (t > b.start + eps && t < bNext - eps) tempo.push([t + off, v]);
+  }
+  return { tracks: copied, group: nameOf(copied[0]), locs, tempo };
+}
+
+/**
+ * The song's tempo from `start` to `end` (builder style: a step at each change), between the songs
+ * before and after, which keep theirs. `first`: it's the first song, so the set starts at its tempo.
+ */
+function writeTempo(root: XmlElement, start: number, end: number, tempo: Array<[number, number]>, first: boolean) {
+  const { mx, events } = tempoEnvelope(root);
+  if (!events || !tempo.length) return;
+  const inside = (t: number) => t > start + eps && t < end - eps;
+  const keep = events.children.filter((x) => !inside(Number(attr(x, 'Time'))));
+  let id = Math.max(0, ...events.children.map((x) => Number(attr(x, 'Id')))) + 1;
+  const kind = events.children[0]?.tag ?? 'FloatEvent';
+  const mk = (t: number, v: number): XmlElement => el(kind, { Id: String(id++), Time: fnum(t), Value: pyG(v, 9) });
+  const points: XmlElement[] = [];
+  let cur = tempo[0][1];
+  points.push(mk(start, cur));
+  for (const [t, v] of tempo.slice(1)) {
+    if (Math.abs(v - cur) < 1e-9) continue;
+    points.push(mk(t, cur), mk(t, v));
+    cur = v;
+  }
+  if (end !== Infinity) points.push(mk(end, cur));
+  if (first) {
+    // The first song: the set's starting tempo is this song's.
+    const before = keep.find((x) => Number(attr(x, 'Time')) < start - eps);
+    if (before) setAttr(before, 'Value', pyG(tempo[0][1], 9));
+    setValue(mx, 'Tempo/Manual', pyG(tempo[0][1]));
+  }
+  // After the points at the song's start (the song before's end), and before those at the next start.
+  const all = [...keep.map((x) => ({ x, t: Number(attr(x, 'Time')), o: Math.abs(Number(attr(x, 'Time')) - end) < eps ? 2 : 0 })),
+    ...points.map((x, i) => ({ x, t: Number(attr(x, 'Time')), o: 1 + i / 1e6 }))];
+  all.sort((a, b) => a.t - b.t || a.o - b.o);
+  events.children = all.map((a) => a.x);
+}
+
+/** Adds locators (copies of the set's first one), all in time order. */
+function writeLocators(ls: XmlElement, locs: Array<[number, string]>) {
+  const lw = find(ls, 'Locators/Locators')!;
+  if (!lw.children.length) throw new Error('the set has no locators');
+  const proto = lw.children[0];
+  let lid = Math.max(...lw.children.map((l) => Number(attr(l, 'Id')))) + 1;
+  for (const [t, name] of locs) {
+    const l = clone(proto);
+    setAttr(l, 'Id', String(lid++));
+    setValue(l, 'Time', fnum(t));
+    setValue(l, 'Name', name);
+    lw.children.push(l);
+  }
+  lw.children.sort((a, b) => num(a, 'Time') - num(b, 'Time'));
+}
+
 /**
  * Swaps song `k` (songs in arrangement order; `songs[k].name` is its title, its group's name) for `source`.
  * Writes nothing: returns the new set and the stems to copy.
@@ -266,46 +372,11 @@ export async function swapXml(xml: string, songs: SongSpan[], k: number, source:
     locs.push(...placed.locs);
   } else {
     // ---- 3. the old song back, from the set as it was
-    const broot = parseXml(source.xml);
-    const btracks = find(broot, 'LiveSet/Tracks')!;
-    const b = source.songs[source.index];
-    const bNext = source.songs[source.index + 1]?.start ?? Infinity;
-    const off = S[k] - b.start;
-    const copied = songGroup(btracks, b.start, source.title).map(clone);
-    newTitle = nameOf(copied[0]);
-    renumberCopies(copied, () => nextp++, () => trackId++);
-    for (const t of copied) {
-      for (const c of clipsOf(t)) shiftClip(c, off);
-      for (const env of iter(t, 'AutomationEnvelope')) {
-        for (const x of find(env, 'Automation/Events')?.children ?? []) {
-          if (Number(attr(x, 'Time')) >= 0) setAttr(x, 'Time', fnum(Number(attr(x, 'Time')) + off));
-        }
-      }
-    }
-    added.push(...copied);
-    for (const s of SHARED) {
-      const bt = btracks.children.find((x) => nameOf(x) === s && SEQ[x.tag]);
-      if (!bt) continue;
-      for (const c0 of clipsOf(bt)) {
-        const t = num(c0, 'CurrentStart');
-        if (t < b.start - eps || t >= bNext - eps) continue;
-        const c = clone(c0);
-        shiftClip(c, off);
-        setAttr(c, 'Id', String(clipIds[s]++));
-        find(shared[s], SEQ[shared[s].tag])!.children.push(c);
-      }
-    }
-    for (const l of findAll(broot, 'LiveSet/Locators/Locators/Locator')) {
-      const t = num(l, 'Time');
-      if (t >= b.start - eps && t < bNext - eps) locs.push([t + off, value(l, 'Name')]);
-    }
-    const bt = tempoEnvelope(broot).events;
-    if (bt) {
-      const ev = bt.children.map((x) => [Number(attr(x, 'Time')), Number(attr(x, 'Value'))] as [number, number]);
-      const before = ev.filter(([t]) => t <= b.start + eps).at(-1);
-      tempo.push([S[k], before ? before[1] : ev[0][1]]);
-      for (const [t, v] of ev) if (t > b.start + eps && t < bNext - eps) tempo.push([t + off, v]);
-    }
+    const block = copyBlock(source, S[k], { nextPointee: () => nextp++, nextTrack: () => trackId++, clipId: (n) => clipIds[n]++ }, shared);
+    newTitle = block.group;
+    added.push(...block.tracks);
+    locs.push(...block.locs);
+    tempo = block.tempo;
   }
 
   // The new tracks where the old song's were.
@@ -317,50 +388,9 @@ export async function swapXml(xml: string, songs: SongSpan[], k: number, source:
   }
   setValue(ls, 'NextPointeeId', String(nextp));
 
-  // ---- tempo: the new song's from its start (the songs before and after keep theirs)
-  const { mx, events } = tempoEnvelope(root);
-  if (events && tempo.length) {
-    const end = newNext ?? Infinity;
-    const inside = (t: number) => t > S[k] + eps && t < end - eps;
-    const keep = events.children.filter((x) => !inside(Number(attr(x, 'Time'))));
-    let id = Math.max(0, ...events.children.map((x) => Number(attr(x, 'Id')))) + 1;
-    const kind = events.children[0]?.tag ?? 'FloatEvent';
-    const mk = (t: number, v: number): XmlElement => el(kind, { Id: String(id++), Time: fnum(t), Value: pyG(v, 9) });
-    const points: XmlElement[] = [];
-    let cur = tempo[0][1];
-    points.push(mk(S[k], cur));
-    for (const [t, v] of tempo.slice(1)) {
-      if (Math.abs(v - cur) < 1e-9) continue;
-      points.push(mk(t, cur), mk(t, v));
-      cur = v;
-    }
-    if (end !== Infinity) points.push(mk(end, cur));
-    if (k === 0) {
-      // The first song: the set's starting tempo is the new song's.
-      const first = keep.find((x) => Number(attr(x, 'Time')) < S[0] - eps);
-      if (first) setAttr(first, 'Value', pyG(tempo[0][1], 9));
-      setValue(mx, 'Tempo/Manual', pyG(tempo[0][1]));
-    }
-    // After the points at the song's start (the song before's end), and before those at the next start.
-    const all = [...keep.map((x, i) => ({ x, t: Number(attr(x, 'Time')), o: i < keep.length && Math.abs(Number(attr(x, 'Time')) - end) < eps ? 2 : 0 })),
-      ...points.map((x, i) => ({ x, t: Number(attr(x, 'Time')), o: 1 + i / 1e6 }))];
-    all.sort((a, b) => a.t - b.t || a.o - b.o);
-    events.children = all.map((a) => a.x);
-  }
-
-  // ---- locators
-  const lw = find(ls, 'Locators/Locators')!;
-  if (!lw.children.length) throw new Error('the set has no locators');
-  const proto = lw.children[0];
-  let lid = Math.max(...lw.children.map((l) => Number(attr(l, 'Id')))) + 1;
-  for (const [t, name] of locs) {
-    const l = clone(proto);
-    setAttr(l, 'Id', String(lid++));
-    setValue(l, 'Time', fnum(t));
-    setValue(l, 'Name', name);
-    lw.children.push(l);
-  }
-  lw.children.sort((a, b) => num(a, 'Time') - num(b, 'Time'));
+  // ---- tempo (the songs before and after keep theirs) and locators
+  writeTempo(root, S[k], newNext ?? Infinity, tempo, k === 0);
+  writeLocators(ls, locs);
 
   return {
     xml: serializeXml(root), copies, oldTitle: oldGroupName, newTitle, newSong: source.title, start: S[k],
@@ -413,4 +443,79 @@ export function checkSwap(before: string, plan: SwapPlan, songs: SongSpan[], k: 
       if (!existsSync(file) && !willCopy.has(file)) fail(`"${nameOf(t)}" uses ${path.basename(file)}, which isn't there`);
     }
   }
+}
+
+/**
+ * Puts back a song that was taken out of the set (Session Builder's Remove): its block exactly as it
+ * was in the set kept in the Backup folder (`source`), back where it was. Before the song that followed
+ * it (by name), with that song and everything after it moved later by the block's length; or, if it was
+ * the last song, after the song that was before it, the same distance after its STOP as before.
+ * Writes nothing; checked like a swap (`checkSwap` with no song taken out).
+ */
+export function insertXml(xml: string, songs: SongSpan[], source: { xml: string; songs: SongSpan[]; index: number; title: string }): SwapPlan {
+  const n = songs.length;
+  const S = songs.map((s) => s.start);
+  const b = source.songs[source.index];
+  const bNext = source.songs[source.index + 1];
+  const bPrev = source.songs[source.index - 1];
+  let at: number;
+  let length: number;
+  let ni: number; // the first song that moves (n: none)
+  if (bNext) {
+    ni = songs.findIndex((s) => s.name === bNext.name);
+    if (ni < 0) throw new Error(`"${bNext.name}", the song that came after "${b.name}", isn't in the set any more, so Ablecon can't tell where it goes`);
+    at = S[ni];
+    length = bNext.start - b.start;
+  } else {
+    const pi = bPrev ? songs.findIndex((s) => s.name === bPrev.name) : -1;
+    if (pi < 0) throw new Error(`"${bPrev?.name ?? '?'}", the song before "${b.name}", isn't in the set any more, so Ablecon can't tell where it goes`);
+    if (pi !== n - 1) throw new Error(`"${b.name}" was the last song, and "${bPrev.name}" isn't the last song any more`);
+    at = songs[pi].end + (b.start - bPrev.end);
+    length = Infinity;
+    ni = n;
+  }
+  const starts = S.map((s, j) => (j >= ni ? s + length : s));
+  const place: Placement[] = songs.map((s, j) => ({ start: starts[j], length: (j + 1 < n ? starts[j + 1] : Infinity) - starts[j] }));
+  const moved = relayoutXml(xml, songs, place).xml;
+  const root = parseXml(moved);
+  const ls = find(root, 'LiveSet')!;
+  const tracks = find(ls, 'Tracks')!;
+  const shared: Record<string, XmlElement> = {};
+  for (const s of SHARED) {
+    const t = tracks.children.find((x) => nameOf(x) === s && SEQ[x.tag]);
+    if (!t) throw new Error(`the set has no ${s} track: this only works on sets Build Sundays made`);
+    shared[s] = t;
+  }
+  let nextp = Number(value(ls, 'NextPointeeId'));
+  let trackId = Math.max(...tracks.children.map((t) => Number(attr(t, 'Id')))) + 1;
+  const clipIds: Record<string, number> = {};
+  for (const s of SHARED) clipIds[s] = Math.max(-1, ...clipsOf(shared[s]).map((c) => Number(attr(c, 'Id')))) + 1;
+  // Where its tracks go: before the next song's group, else after the song before's.
+  const orig = find(parseXml(xml), 'LiveSet/Tracks')!;
+  let pos = tracks.children.length;
+  if (bNext) {
+    const g = songGroup(orig, S[ni], songs[ni].name)[0];
+    pos = tracks.children.findIndex((t) => attr(t, 'Id') === attr(g, 'Id'));
+  } else {
+    const members = songGroup(orig, songs[n - 1].start, songs[n - 1].name).map((t) => attr(t, 'Id'));
+    pos = Math.max(...tracks.children.map((t, i) => (members.includes(attr(t, 'Id')) ? i : -1))) + 1;
+  }
+  const block = copyBlock(source, at, { nextPointee: () => nextp++, nextTrack: () => trackId++, clipId: (s) => clipIds[s]++ }, shared);
+  // Remove leaves the song's tracks in the set, empty: they make way for the song's own, where they are.
+  const same = tracks.children.filter((t) => t.tag === 'GroupTrack' && nameOf(t) === block.group);
+  for (const g of same) {
+    const members = membersOf(tracks, g);
+    if (members.some((t) => clipsOf(t).length)) throw new Error(`"${block.group}" is already in the set`);
+    pos = tracks.children.indexOf(g);
+    tracks.children = tracks.children.filter((t) => !members.includes(t));
+  }
+  tracks.children.splice(pos, 0, ...block.tracks);
+  for (const s of SHARED) {
+    const ev = find(shared[s], SEQ[shared[s].tag])!;
+    ev.children.sort((x, y) => num(x, 'CurrentStart') - num(y, 'CurrentStart'));
+  }
+  setValue(ls, 'NextPointeeId', String(nextp));
+  writeTempo(root, at, at + length, block.tempo, ni === 0);
+  writeLocators(ls, block.locs);
+  return { xml: serializeXml(root), copies: [], oldTitle: '', newTitle: block.group, newSong: source.title, start: at, length, shift: length === Infinity ? 0 : length, starts, report: [] };
 }

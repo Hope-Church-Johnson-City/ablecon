@@ -350,3 +350,45 @@ test('saved sets in the MultiTracks folder are found even when Spotlight doesn\'
     setSavedSetFolders(async () => []);
   }
 });
+
+test('a song taken out with Remove is remembered, and Put back asks for it from the set as it was', async () => {
+  const live = demoSet(); // First (0–40, STOP at 32), Second (40–72)
+  const fake = new FakeLive(live);
+  const port = await fake.start();
+  const client = new LiveClient({ port, timeoutMs: 500, heartbeatMs: 60_000 });
+  const controller = new Controller(client, path.join(await mkdtemp(path.join(os.tmpdir(), 'ablecon-putback-')), 's.json'));
+  controller.scanSettleMs = 5;
+  await controller.init();
+  await client.start();
+  try {
+    const end = Date.now() + 3000;
+    while (controller.songs.length < 2) {
+      if (Date.now() > end) throw new Error('timed out');
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    const id = (name: string) => controller.songs.find((s) => s.name === name)!.id;
+    controller.changeSet = async (_open, _songs, change) => ({ file: '/Sets/x.als', backup: '/Sets/Backup/x [1].als', report: { change, clipsMoved: 0, clipsRemoved: 0, locatorsRemoved: [], pointsAdded: 0, pointsRemoved: 0, starts: [] } });
+    const asked: unknown[] = [];
+    controller.putBackSet = async (_open, songs, source) => { asked.push({ songs: songs.map((s) => s.name), source }); return { file: '/Sets/x.als', backup: '/Sets/Backup/x [2].als' }; };
+    const notices: string[] = [];
+    controller.on('notice', (n) => notices.push(n.text));
+    await controller.changeSession(id('Second'), 'remove');
+    assert.deepEqual(controller.snapshot().removedSongs.map((r) => r.name), ['Second']);
+    assert.ok(notices.some((t) => /"Second" taken out of the set \(Ablecon remembers it: Put back/.test(t)), notices.join(' | '));
+    const rec = controller.snapshot().removedSongs[0];
+    await controller.putBackSong(rec.id);
+    assert.deepEqual(asked[0], {
+      songs: ['First', 'Second'], // (the fake Live doesn't take it out)
+      source: { backup: '/Sets/Backup/x [1].als', songs: [{ name: 'First', start: 0, end: 32, stopAtEnd: true }, { name: 'Second', start: 40, end: 72, stopAtEnd: false }], index: 1, title: 'Second' },
+    }, 'from the set as it was: the song before it and the song itself (it was the last)');
+    assert.deepEqual(controller.snapshot().removedSongs, [], 'no longer remembered once it\'s back');
+    assert.ok(notices.some((t) => /"Second" is back in the set where it was, exactly as it was/.test(t)));
+    await controller.changeSession(id('Second'), 'remove');
+    await controller.forgetRemovedSong(controller.snapshot().removedSongs[0].id);
+    assert.deepEqual(controller.snapshot().removedSongs, []);
+    await assert.rejects(controller.putBackSong('nope'), /doesn't remember that song/);
+  } finally {
+    client.stop();
+    fake.close();
+  }
+});

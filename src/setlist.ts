@@ -3,7 +3,7 @@
 
 import { promises as fs } from 'node:fs';
 import { keyName, transposeKey } from './keys.ts';
-import type { EndOfSong, SetlistEntry, SetlistFile, SetlistSettings, ShepherdMark, Song, RemovedSection, SwapRecord } from './types.ts';
+import type { EndOfSong, SetlistEntry, SetlistFile, SetlistSettings, ShepherdMark, Song, RemovedSection, SwapRecord, RemovedSong, SongPlace } from './types.ts';
 
 export const DEFAULT_SETTINGS: SetlistSettings = { endOfSong: 'stop', noKeyTag: '[nokey], click, guide', sectionsTrack: 'Sections', jumpBars: 2 };
 const JUMP_BARS = [1, 2, 4];
@@ -118,6 +118,30 @@ export function setRemoved(file: SetlistFile, songId: string, list: RemovedSecti
   const out: SetlistFile = { ...file, removed };
   if (!Object.keys(removed).length) delete out.removed;
   return out;
+}
+
+/** The songs taken out of this set (an empty list forgets them). */
+export function setRemovedSongs(file: SetlistFile, list: RemovedSong[]): SetlistFile {
+  const out: SetlistFile = { ...file, removedSongs: list };
+  if (!list.length) delete out.removedSongs;
+  return out;
+}
+
+const place = (raw: unknown): SongPlace | null => {
+  const p = raw as Partial<SongPlace> | null;
+  if (!p || typeof p !== 'object' || typeof p.name !== 'string' || typeof p.start !== 'number' || !Number.isFinite(p.start)) return null;
+  const end = typeof p.end === 'number' ? p.end : p.end === null ? Infinity : NaN; // JSON writes Infinity as null
+  if (Number.isNaN(end)) return null;
+  return { name: p.name, start: p.start, end, stopAtEnd: p.stopAtEnd !== false };
+};
+
+/** A saved removed song, or null when it isn't one. */
+export function parseRemovedSong(raw: unknown): RemovedSong | null {
+  const r = raw as Partial<RemovedSong> | null;
+  if (!r || typeof r !== 'object' || typeof r.id !== 'string' || typeof r.name !== 'string' || typeof r.backup !== 'string') return null;
+  const song = place(r.song);
+  if (!song) return null;
+  return { id: r.id, name: r.name, backup: r.backup, before: place(r.before), song, after: place(r.after), removedAt: typeof r.removedAt === 'string' ? r.removedAt : '' };
 }
 
 /** The songs swapped in this set (an empty list forgets them). */

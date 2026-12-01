@@ -8,8 +8,8 @@
 // with mostly different songs, like next Sunday's, gets a new one.
 
 import { promises as fs } from 'node:fs';
-import { DEFAULT_SETTINGS, parseRemoved, parseSwap, parseSetlistFile, setSettings, validateSemitones, validateTempo } from './setlist.ts';
-import type { OutputPreset, RemovedSection, SwapRecord, SetlistEntry, SetlistFile, SetlistSettings, ShepherdMark, Song } from './types.ts';
+import { DEFAULT_SETTINGS, parseRemoved, parseRemovedSong, parseSwap, parseSetlistFile, setSettings, validateSemitones, validateTempo } from './setlist.ts';
+import type { OutputPreset, RemovedSection, RemovedSong, SwapRecord, SetlistEntry, SetlistFile, SetlistSettings, ShepherdMark, Song } from './types.ts';
 
 export interface SongSettings {
   name: string;
@@ -25,6 +25,7 @@ export interface StoredSet {
   legacy?: boolean; // the single shared setlist from before sets were kept apart
   removed?: Record<string, RemovedSection[]>; // sections taken out of this set's songs (Session Builder)
   swaps?: SwapRecord[]; // songs swapped for others in this set (Session Builder)
+  removedSongs?: RemovedSong[]; // songs taken out of this set (Session Builder)
 }
 
 export interface StoreFile {
@@ -81,6 +82,8 @@ export function activeSetlist(store: StoreFile, index: number): SetlistFile {
   if (removed && Object.keys(removed).length) file.removed = removed;
   const swaps = index >= 0 ? store.sets[index].swaps : undefined;
   if (swaps?.length) file.swaps = swaps;
+  const removedSongs = index >= 0 ? store.sets[index].removedSongs : undefined;
+  if (removedSongs?.length) file.removedSongs = removedSongs;
   return withSongSettings(file, store);
 }
 
@@ -124,6 +127,7 @@ export function commit(store: StoreFile, index: number, file: SetlistFile, now =
   const entry: StoredSet = { songIds: file.entries.map((e) => e.songId), lastUsed: now };
   if (file.removed && Object.keys(file.removed).length) entry.removed = file.removed;
   if (file.swaps?.length) entry.swaps = file.swaps;
+  if (file.removedSongs?.length) entry.removedSongs = file.removedSongs;
   if (index >= 0 && index < sets.length) {
     sets[index] = entry;
   } else if (entry.songIds.length > 0) {
@@ -195,6 +199,10 @@ export function parseStore(text: string): StoreFile {
         if (ok.length) removed[id] = ok;
       }
       if (Object.keys(removed).length) set.removed = removed;
+    }
+    if (Array.isArray(raw.removedSongs)) {
+      const songs = raw.removedSongs.map(parseRemovedSong).filter((r): r is RemovedSong => !!r);
+      if (songs.length) set.removedSongs = songs;
     }
     if (Array.isArray(raw.swaps)) {
       const swaps = raw.swaps.map(parseSwap).filter((r): r is SwapRecord => !!r);

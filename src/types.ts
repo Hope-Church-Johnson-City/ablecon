@@ -48,6 +48,25 @@ export interface RemovedSection {
   removedAt: string; // ISO time
 }
 
+/** A song's place in a set: its locator to its STOP (or the next song). */
+export interface SongPlace {
+  name: string;
+  start: number;
+  end: number;
+  stopAtEnd: boolean;
+}
+
+/** A song taken out of the set by Session Builder's Remove, remembered so it can be put back. */
+export interface RemovedSong {
+  id: string;
+  name: string;
+  backup: string; // the set as it was before, kept in its Backup folder
+  before: SongPlace | null; // in that set: the song before it,
+  song: SongPlace; // the song itself,
+  after: SongPlace | null; // and the song after it
+  removedAt: string; // ISO time
+}
+
 /** A song swapped for another by Session Builder, remembered so it can be swapped back. */
 export interface SwapRecord {
   id: string;
@@ -75,6 +94,7 @@ export interface SetlistFile {
   settings: SetlistSettings;
   removed?: Record<string, RemovedSection[]>; // by song id: sections taken out of this set's songs
   swaps?: SwapRecord[]; // songs swapped for others in this set (newest last)
+  removedSongs?: RemovedSong[]; // songs taken out of this set (newest last)
 }
 
 export interface Position {

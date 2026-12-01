@@ -372,6 +372,14 @@ function renderBuilder() {
     if (openSections.has(row.songId)) items.push(el('li', { class: 'bsections' }, ...sectionRows(row, sbtn)));
   });
   if (!songs.length) items.push(el('li', { class: 'hint' }, 'No songs in the Live set.'));
+  // Songs taken out with Remove: put back where they were (type="button": the dialog stays open).
+  for (const r of state.removedSongs || []) {
+    items.push(el('li', { class: 'bremoved' },
+      el('span', { class: 'bname' }, el('s', {}, r.name), el('small', {}, ' taken out')),
+      el('span', { class: 'bbtns' },
+        el('button', { type: 'button', class: 'small', disabled: position.playing, title: `Put “${r.name}” back where it was`, onclick: () => putBackSong(r) }, 'Put back'),
+        el('button', { type: 'button', class: 'small', title: `Keep “${r.name}” out and stop remembering it`, onclick: () => forgetSong(r) }, 'Forget'))));
+  }
   list.replaceChildren(...items);
 }
 
@@ -438,6 +446,17 @@ function forgetSection(row, r) {
   }
 }
 
+function putBackSong(r) {
+  if (position.playing) return toast('Stop Live first.', 'error');
+  if (window.confirm(`Put “${r.name}” back in the set, where it was? It comes back exactly as it was (its stems, Sections, click, guide, locators and tempo), from the set kept in the Backup folder, and the songs after it move down.\n\n${SAVE_FIRST}`)) {
+    send('songPutBack', { removed: r.id });
+  }
+}
+
+function forgetSong(r) {
+  if (window.confirm(`Keep “${r.name}” out of the set and stop remembering it? (The set from before is still in its Backup folder.)`)) send('songForget', { removed: r.id });
+}
+
 /** Join, move, remove or a gap change, after saying what will happen. */
 function sessionChange(row, what) {
   if (position.playing) {
@@ -448,7 +467,7 @@ function sessionChange(row, what) {
     join: `Let “${row.name}” follow straight on from the song before it? The STOP between them goes, and “${row.name}” starts where that song's music ends (its stems ring on into it).`,
     up: `Move “${row.name}” one place earlier in the set?`,
     down: `Move “${row.name}” one place later in the set?`,
-    remove: `Take “${row.name}” out of the set? Its clips, locators and tempo go, and the songs after it move up. Its tracks stay, empty, for you to delete in Live if you like.`,
+    remove: `Take “${row.name}” out of the set? Its clips, locators and tempo go, and the songs after it move up. Its tracks stay, empty. Ablecon remembers it, so you can put it back.`,
     gapMore: `Make the silence before “${row.name}” a bar longer?`,
     gapLess: `Make the silence before “${row.name}” a bar shorter?`,
   }[what];

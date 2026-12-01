@@ -17,7 +17,7 @@ import { collectAll } from './prepsongs.ts';
 import { changeAls, type Change, type RelayoutReport, type SongSpan } from './relayout.ts';
 import { sectionAls, type SectionEdit, type SectionReport } from './sectionedit.ts';
 import { copyStems } from './sundays.ts';
-import { checkSwap, swapXml, type SwapPlan, type SwapSource } from './swapsong.ts';
+import { checkSwap, insertXml, swapXml, type SwapPlan, type SwapSource } from './swapsong.ts';
 import type { Cue, TrackInfo } from './types.ts';
 
 /** What Live reports about the open set. */
@@ -291,4 +291,30 @@ export async function swapOpenSet(
   await fs.rename(tmp, found.file);
   await (opts.open ?? openInLive)(found.file);
   return { file: found.file, backup, plan, copied: plan.copies.length };
+}
+
+/**
+ * Puts back a song taken out with Remove (src/swapsong.ts insertXml): from the set as it was (`backup`),
+ * back where it was, in the saved set open in Live; checked, backed up, written, opened again.
+ */
+export async function putBackOpenSet(
+  open: OpenSet,
+  songs: SongSpan[],
+  source: { backup: string; songs: SongSpan[]; index: number; title: string },
+  opts: RewriteOptions = {},
+): Promise<{ file: string; backup: string; report: SwapPlan }> {
+  let old: Buffer;
+  try {
+    old = await fs.readFile(source.backup);
+  } catch {
+    throw new Error(`the set as it was (${path.basename(source.backup)}) isn't in the Backup folder any more, so the song can't be put back`);
+  }
+  const before = gunzipSync(old).toString('utf8');
+  const project = path.dirname(path.dirname(source.backup));
+  return rewriteOpenSet(open, (als) => {
+    const xml = gunzipSync(als).toString('utf8');
+    const plan = insertXml(xml, songs, { xml: before, songs: source.songs, index: source.index, title: source.title });
+    checkSwap(xml, plan, songs, -1, project, new Set());
+    return { als: gzipSync(Buffer.from(plan.xml, 'utf8')), report: plan };
+  }, opts);
 }

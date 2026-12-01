@@ -162,7 +162,12 @@ async function main() {
   const changed = [];
   server.controller.changeSet = async (open, songs, change) => {
     changed.push(change);
-    return { report: { change, clipsMoved: 0, clipsRemoved: 0, locatorsRemoved: [], pointsAdded: 0, pointsRemoved: 0, starts: [] } };
+    return { backup: '/Backup/x [remove].als', report: { change, clipsMoved: 0, clipsRemoved: 0, locatorsRemoved: [], pointsAdded: 0, pointsRemoved: 0, starts: [] } };
+  };
+  const putBack = [];
+  server.controller.putBackSet = async (open, songs, source) => {
+    putBack.push(source);
+    return { file: '/x.als', backup: '/Backup/x [put back].als' };
   };
 
   const win = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { backgroundThrottling: false } });
@@ -818,6 +823,23 @@ async function main() {
     const ok = JSON.stringify(states) === JSON.stringify(want) && asked.length === 4 && /Take “Morning Light” out of the set\?/.test(asked[3])
       && asked.every((a) => /Save the set in Live first/.test(a));
     return ok || [JSON.stringify(states), asked.length, (asked[3] || '').slice(0, 50)].join(' / ');`);
+  await check('a song taken out with Remove is listed with Put back and Forget; Put back asks, then brings it back', `
+    tap($('#builderBtn'));
+    await until(() => $('#builder').open && !!$('#builderList .bremoved'));
+    const row = $('#builderList .bremoved').textContent;
+    const asked = [];
+    window.confirm = (text) => { asked.push(text); return true; };
+    const before = $$('#toasts > *').length;
+    tap([...$('#builderList .bremoved').querySelectorAll('button')].find((b) => b.textContent === 'Put back'));
+    await until(() => $$('#toasts > *').length > before && /"Morning Light" is back in the set where it was/.test($('#toasts').textContent));
+    await until(() => !$('#builderList .bremoved'));
+    const open = $('#builder').open;
+    $('#builder').close();
+    const ok = row === 'Morning Light taken outPut backForget' && open && asked.length === 1 && /Put “Morning Light” back in the set, where it was\?/.test(asked[0]) && /Save the set in Live first/.test(asked[0]);
+    return ok || [row, open, asked.length, (asked[0] || '').slice(0, 80)].join(' | ');`);
+  record('Put back asked for Morning Light from the set as it was before Remove', putBack.length === 1 && putBack[0].backup === '/Backup/x [remove].als'
+    && putBack[0].title === 'Morning Light' && putBack[0].index === 0, JSON.stringify(putBack));
+
   await check('Session Builder\'s Sections: take one out, put it back, add one again; each asks first', `
     tap($('#builderBtn'));
     await until(() => $('#builder').open && $$('#builderList li.bsong').length >= 3);

@@ -150,3 +150,35 @@ test('the check stops a swap that went wrong before anything is written', async 
   assert.throws(() => checkSwap(built.xml, { ...plan, xml: serializeXml(moved) }, s, 0, project, copied), /"Fast \(A\)" isn't at beat/);
   assert.throws(() => checkSwap(built.xml, { ...plan, xml: plan.xml.replace('</Ableton>', '') }, s, 0, project, copied), /didn't read back/);
 });
+
+test('a song taken out (Remove) and put back gives the set as it was: first, middle and last', async () => {
+  const { changeXml } = await import('../src/relayout.ts');
+  const { insertXml } = await import('../src/swapsong.ts');
+  const d = await prepped();
+  const project = path.join(d.root, 'Sessions & Temps', 'Sunday 12 06 26 Project');
+  const built = await build(d, [song(d, 'Slow', 'stop'), song(d, 'Fast', 'stop'), song(d, 'Changes', 'stop')], project);
+  const before = spans(built.xml);
+  const files = filesOf(built.copies);
+  const end = 4 + Math.max(...built.songs.map((s) => s.end));
+  for (const k of [0, 1, 2]) {
+    const removed = changeXml(built.xml, before, { do: 'remove', song: k }).xml;
+    const now = spans(removed);
+    assert.equal(now.length, 2);
+    const plan = insertXml(removed, now, { xml: built.xml, songs: before, index: k, title: before[k].name });
+    checkSwap(removed, plan, now, -1, project, inProject(project, built.copies));
+    sameAs(heard(built.xml, files), heard(plan.xml, files), end, `${before[k].name} taken out and put back`);
+  }
+});
+
+test('a song can\'t be put back when Ablecon can\'t tell where it goes, or it\'s already there', async () => {
+  const { changeXml } = await import('../src/relayout.ts');
+  const { insertXml } = await import('../src/swapsong.ts');
+  const d = await prepped();
+  const project = path.join(d.root, 'Sessions & Temps', 'Sunday 12 06 26 Project');
+  const built = await build(d, [song(d, 'Slow', 'stop'), song(d, 'Fast', 'stop'), song(d, 'Changes', 'stop')], project);
+  const before = spans(built.xml);
+  const noFast = changeXml(built.xml, before, { do: 'remove', song: 1 }).xml;
+  const noFastNoChanges = changeXml(noFast, spans(noFast), { do: 'remove', song: 1 }).xml;
+  assert.throws(() => insertXml(noFastNoChanges, spans(noFastNoChanges), { xml: built.xml, songs: before, index: 1, title: 'Fast' }), /"Changes", the song that came after "Fast", isn't in the set any more/);
+  assert.throws(() => insertXml(built.xml, before, { xml: built.xml, songs: before, index: 1, title: 'Fast' }), /"Fast" is already in the set/);
+});

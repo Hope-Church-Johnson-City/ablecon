@@ -253,6 +253,14 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   == building with that song; swap back == original), `test/arrange.test.ts`, `test/store.test.ts`, page
   check. Real sets: 26 swaps and back identical. Also fixed in 1.17.0: relayout's `lineStart` takes only the
   element when it doesn't start its line (sets Build Sundays wrote, before Live saves them).
+- Put back a removed song (1.21.0; `insertXml` in `src/swapsong.ts`, `putBackOpenSet`, controller
+  `putBackSong`/`forgetRemovedSong`, commands `songPutBack`/`songForget`, `removedSongs` per stored set and in
+  the snapshot): Remove records the song and its neighbours' places in the backup; Put back moves the next
+  song and everything after it later by the block length (relayout) and copies the block from the backup
+  (`copyBlock`, shared with Swap back, as are `writeTempo`/`writeLocators`), filling the empty group Remove
+  left; last song: after the song before, same distance from its STOP. `checkSwap` with k = -1. Tests:
+  `test/swapsong.test.ts` (remove + put back == original, first/middle/last), `test/arrange.test.ts`,
+  `test/store.test.ts`, page check. Real Sundays: 11/11 removable songs round-trip identically.
 - Prep songs (Session Builder tab; `src/songprep.ts`, `src/prepsongs.ts`, `src/xmltree.ts`, server
   `/api/prep*`; 1.13.0): a line-for-line port of Jeremy's `prep_session.py` (Claude Tools on his
   MultiTracks drive; copy in `test/fixtures/prep_session.py`), writing numbers the way Python did
