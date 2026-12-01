@@ -137,3 +137,29 @@ test('the written key is not part of the song id', () => {
   const b = parseLocators([cue('Oceans (Eb)', 0), cue('STOP', 8)], 0).songs[0];
   assert.equal(a.id, b.id);
 });
+
+// ---- a song session (one song on its own, as Prep songs makes it) ----------------------------------
+
+test('a song session is one song with its sections, not a song per locator', () => {
+  // Fear Has No Power's locators, as MultiTracks names them (and an empty one at the very end).
+  const names: Array<[number, string]> = [[0, 'Count Off'], [8, 'Intro'], [24, 'Verse 1'], [56, 'Tag 1'], [64, 'Chorus'], [94, 'Interlude'],
+    [110, 'Verse 2'], [142, 'Tag 1'], [150, 'Chorus'], [180, 'Interlude'], [196, 'Bridge'], [228, 'Bridge'], [260, 'Chorus'], [292, 'Tag 2'],
+    [298, 'Instrumental'], [314, 'Outro'], [322, 'Outro'], [330, 'Ending'], [338, '']];
+  const r = parseLocators(names.map(([t, n]) => cue(n, t)), 334);
+  assert.equal(r.style, 'song');
+  assert.deepEqual(r.songs.map((s) => [s.name, s.start, s.end, s.stopAtEnd]), [['Song session', 0, 334, false]]);
+  assert.deepEqual(r.songs[0].sections.map((s) => s.name), names.slice(0, -1).map(([, n]) => n));
+  assert.deepEqual(r.warnings, []);
+});
+
+test('only a set that is clearly one song counts as a song session; Sunday sets are unchanged', () => {
+  const session = (names: string[]) => parseLocators(names.map((n, i) => cue(n, i * 8)), 100).style;
+  assert.equal(session(['Intro', 'Verse 1', 'Chorus', 'Bridge', 'Outro']), 'song');
+  assert.equal(session(['A', 'B', 'C']), 'plain', 'plain song names: songs, as before');
+  assert.equal(session(['Intro', 'Verse 1', 'Chorus', 'STOP']), 'plain', 'a STOP: a set of songs');
+  assert.equal(session(['Intro (G)', 'Verse', 'Chorus']), 'plain', 'a key: a song name');
+  assert.equal(session(['Intro', 'Outro', 'Ending']), 'plain', 'no verse, chorus or bridge');
+  assert.equal(session(['Verse', 'Chorus']), 'plain', 'too few to tell');
+  assert.equal(session(['Intro', 'Verse', 'Chorus', 'Glorious Day', 'Way Maker', 'Holy Forever']), 'plain', 'mostly song titles');
+  assert.equal(parseLocators(REAL_CUES, 2224, REAL_SECTION_CLIPS).style, 'plain', 'the real Sunday set');
+});

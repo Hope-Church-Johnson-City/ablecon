@@ -12,6 +12,8 @@ import { APP_VERSION } from './version.ts';
 import { EnvelopeCache, Waveforms } from './waveform.ts';
 import { KeyDetector } from './keydetect.ts';
 import { keyFile, ShepherdSync } from './shepherd.ts';
+import { configFile, loadConfig, prepSong, previewPrep, referencePath, saveConfig, waitingSongs } from './prepsongs.ts';
+import { existsSync } from 'node:fs';
 
 export interface ServerOptions {
   port?: number; // web UI port (default 8420)
@@ -176,6 +178,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       res.end(JSON.stringify(lanUrls(running.port)));
       return;
     }
+    if (url.pathname.startsWith('/api/prep')) {
+      await prepApi(req, res, url.pathname);
+      return;
+    }
     const rel = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname).replace(/^\/+/, '');
     const file = path.resolve(publicDir, rel);
     if (!file.startsWith(publicDir + path.sep)) {
@@ -190,6 +196,52 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
     }
   });
+
+  // ---- Session Builder's Prep Songs (src/prepsongs.ts) ----
+  const prepConfigFile = configFile(opts.setlistPath);
+  const json = (res: http.ServerResponse, status: number, body: unknown) =>
+    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
+  const readBody = (req: http.IncomingMessage) => new Promise<Record<string, unknown>>((resolve) => {
+    let data = '';
+    req.on('data', (d) => { if (data.length < 100_000) data += d; });
+    req.on('end', () => { try { resolve(JSON.parse(data || '{}')); } catch { resolve({}); } });
+  });
+  async function prepApi(req: http.IncomingMessage, res: http.ServerResponse, route: string) {
+    try {
+      const c = await loadConfig(prepConfigFile);
+      if (route === '/api/prep' && req.method === 'GET') {
+        const found = existsSync(c.root);
+        return json(res, 200, {
+          root: c.root, reference: c.reference, rootFound: found, referenceFound: existsSync(referencePath(c)),
+          waiting: found ? await waitingSongs(c.root) : [],
+        });
+      }
+      if (req.method !== 'POST') return json(res, 405, { error: 'not allowed' });
+      const body = await readBody(req);
+      if (route === '/api/prep/config') {
+        const root = String(body.root ?? '').trim();
+        if (!root) return json(res, 400, { error: 'Give the MultiTracks folder' });
+        await saveConfig(prepConfigFile, { root, reference: c.reference });
+        return json(res, 200, { ok: true });
+      }
+      // Only songs Ablecon listed as waiting, in the MultiTracks folder.
+      const dir = String(body.dir ?? '');
+      const waiting = await waitingSongs(c.root);
+      if (!waiting.some((w) => w.dir === dir)) return json(res, 400, { error: 'That song isn\'t waiting to be prepped (already prepped, or not in the MultiTracks folder)' });
+      if (route === '/api/prep/preview') {
+        const p = await previewPrep(c, dir);
+        return json(res, 200, { name: p.name, report: p.report });
+      }
+      if (route === '/api/prep/run') {
+        const r = await prepSong(c, dir, String(body.name ?? ''));
+        log(`Prepped ${r.name}`);
+        return json(res, 200, r);
+      }
+      return json(res, 404, { error: 'not found' });
+    } catch (err) {
+      return json(res, 400, { error: (err as Error).message });
+    }
+  }
 
   const wss = new WebSocketServer({ server, path: '/ws' });
   const broadcast = (msg: unknown) => {

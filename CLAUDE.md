@@ -91,7 +91,10 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
 ## What already works (each item has tests; keep it working)
 
 - Songs from locators: plain names (`Song (G)`) with `STOP`/`--` markers, or `*Song` style; keys read
-  from names; sections from the **Sections** track's clips or from locators.
+  from names; sections from the **Sections** track's clips or from locators. 1.13.0: a song session (no
+  STOP/`--`, no key in brackets, ≥3 locators, ≥75% section-like names incl. a verse/chorus/bridge;
+  `isSongSession`) is one song "Song session" with the locators as sections (Jeremy saw playback jump to a
+  cued "Chorus" when each section was read as a song).
 - One setlist per Live set, recognised by its songs; tempo/key belong to the song; songs missing from
   the set are only kept if they have a tempo or key; the old shared file converts on first use.
 - Play starts exactly at the cued song (the setlist's per-song ▶ was removed in 1.10.0 at Jeremy's
@@ -220,6 +223,19 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   clips on a track; **each track's clips are written back in time order** (Live silently drops clips
   stored out of order: a Move lost 29 Sections/click/guide clips before this was fixed). Checked on Jeremy's Dec 6 set: Separate then Join gives back the original exactly
   (clips, locators, tempo at every half beat). Tests: `test/relayout.test.ts`, page checks.
+- Prep songs (Session Builder tab; `src/songprep.ts`, `src/prepsongs.ts`, `src/xmltree.ts`, server
+  `/api/prep*`; 1.13.0): a line-for-line port of Jeremy's `prep_session.py` (Claude Tools on his
+  MultiTracks drive; copy in `test/fixtures/prep_session.py`), writing numbers the way Python did
+  (`pyRepr`, `pyG`, `pyRound`). **Must build exactly what the script builds**: on Jeremy's drive 121/139
+  identical (the other 18 the script can't do either: other meters, .m4a stems); `test/songprep.test.ts`
+  compares both on made-up songs. Waiting = download folder with MultiTrack.als and no other .als;
+  config in `songprep.json` next to the setlist (MultiTracks root, reference song); copies the reference
+  song's Samples (no overwrite); then `collectAll` (Jeremy: "it needs to do a collect all and save"): every
+  outside audio file → `Samples/Imported` (+ .asd), RelativePathType 3; a song folder without `Ableton
+  Project Info` gets the reference's (Live resolves the stems relative to the project; without it Jeremy saw
+  "media files missing" on a test copy); saves with `wx` (never over a session); flags unknown ON track names and
+  short stems. Next: building the month's Sundays from Cameron's email (build_sunday.py), **without its key
+  changes** (Jeremy: Ablecon sets keys from Shepherd), then levels (set_levels.py).
 - Section loops, six looks (per device; **Ableton** is the default), outdated Remote Script warning,
   phone layout.
 - One-click updates (`src/update.ts`, `app/main.js`): newer GitHub release found at launch and every 6 h,

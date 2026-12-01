@@ -10,7 +10,7 @@ import { app, BrowserWindow } from 'electron';
 import { spawn } from 'node:child_process';
 import dgram from 'node:dgram';
 import http from 'node:http';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -106,6 +106,14 @@ async function main() {
 
   const { startServer } = await import(pathToFileURL(path.join(root, 'dist/server.js')).href);
   const dir = await mkdtemp(path.join(os.tmpdir(), 'ablecon-ui-'));
+  // Prep songs: a made-up MultiTracks folder with one new download waiting (its MultiTrack.als isn't a
+  // real set, so the preview says so; building songs is tested in test/songprep.test.ts).
+  const prepRoot = await mkdtemp(path.join(os.tmpdir(), 'ablecon-ui-prep-'));
+  const newSong = path.join(prepRoot, 'Songs', 'New Song', 'Artist', 'New Song-Album-G-72.00bpm');
+  await mkdir(newSong, { recursive: true });
+  await writeFile(path.join(newSong, 'MultiTrack.als'), 'not a set');
+  await writeFile(path.join(prepRoot, 'reference.als'), 'x');
+  await writeFile(path.join(dir, 'songprep.json'), JSON.stringify({ root: prepRoot, reference: 'reference.als' }));
   shepherd = await startFakeShepherd();
   server = await startServer({
     port: 0, host: '127.0.0.1', livePort, setlistPath: path.join(dir, 'setlist.json'), publicDir: path.join(root, 'public'), log: () => {},
@@ -759,6 +767,23 @@ async function main() {
     const ok = JSON.stringify(states) === JSON.stringify(want) && asked.length === 4 && /Take “Morning Light” out of the set\?/.test(asked[3])
       && asked.every((a) => /Save the set in Live first/.test(a));
     return ok || [JSON.stringify(states), asked.length, (asked[3] || '').slice(0, 50)].join(' / ');`);
+  await check('Session Builder\'s Prep songs tab lists new MultiTracks downloads and says what\'s wrong with one', `
+    tap($('#builderBtn'));
+    await until(() => $('#builder').open);
+    tap($('[data-btab=prep]'));
+    await until(() => /1 song waiting to be prepped/.test($('#prepStatus').textContent) && $$('#prepList .psong').length === 1);
+    const setHidden = $('#builderSet').classList.contains('hidden');
+    const item = $('#prepList .psong').textContent;
+    const root = $('#prepRoot').value;
+    tap($('#prepList .psong button'));
+    await until(() => !$('#prepResult').classList.contains('hidden') && !/Building/.test($('#prepResult').textContent));
+    const result = $('#prepResult').textContent;
+    tap($('[data-btab=set]'));
+    const back = !$('#builderSet').classList.contains('hidden') && $('#builderPrep').classList.contains('hidden');
+    $('#builder').close();
+    const ok = setHidden && back && /^New SongNew Song-Album-G-72\.00bpmPrep…$/.test(item) && /ablecon-ui-prep-/.test(root) && /^New SongSTOP: MultiTrack\\.als in New Song-Album-G-72\\.00bpm isn't a Live set Ablecon can read - needs a manual look$/.test(result);
+    return ok || [setHidden, back, item, root, result].join(' | ');`);
+
   record('Session Builder asked for those changes, for the right songs', JSON.stringify(changed) === JSON.stringify([
     { do: 'gap', song: 1, beats: 4 }, { do: 'gap', song: 1, beats: -4 }, { do: 'join', song: 1 }, { do: 'remove', song: 0 },
   ]), JSON.stringify(changed));
