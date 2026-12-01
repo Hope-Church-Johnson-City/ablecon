@@ -95,7 +95,7 @@ export function referenceSet(refDir: string, clickDir = '/nowhere/Click and Guid
 							${v('LastModDate', 1)}${v('DefaultDuration', 1)}${v('DefaultSampleRate', 44100)}
 						</SampleRef>
 						<WarpMarkers><WarpMarker Id="0" SecTime="0" BeatTime="0" /></WarpMarkers>
-						${v('IsWarped', 'true')}${v('PitchCoarse', 0)}
+						${v('IsWarped', 'true')}${v('PitchCoarse', 0)}${v('SampleVolume', 1)}
 					</AudioClip>
 					</Events></ArrangerAutomation></Sample></MainSequencer>
 				</DeviceChain>

@@ -7,6 +7,7 @@ import { promises as fs, existsSync } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { prepSession, PrepStop, wavInfo, type PrepResult } from './songprep.ts';
+import { applyLevels, planLevels, type LevelPlan } from './levels.ts';
 import { attr, find, iter, parseXml, serializeXml, setAttr, subElement } from './xmltree.ts';
 
 export const DEFAULT_ROOT = '/Volumes/SanDisk Extreme/Hope Church MutiTracks';
@@ -98,6 +99,7 @@ export interface PrepReport {
   on: string[];
   off: string[];
   check: string[]; // things for Jeremy to look at in Ableton
+  levels: LevelPlan | null; // the levels set (Main peak at -6 dB), or null when they couldn't be (see check)
   samplesCopied: number;
   collected: number; // files from outside the song's folder copied into Samples/Imported (Collect All)
   missing: string[]; // files the set uses that aren't on the drive
@@ -206,6 +208,13 @@ export async function previewPrep(c: PrepConfig, dir: string) {
   for (const t of r.tracks) if (t.on && !KNOWN_ON.test(t.name)) check.push(`${t.name} is ON: Ablecon doesn't know this track name (turn it off if the band plays it)`);
   if (!key) check.push(`the key isn't in the folder name "${folder}": check the name`);
   if (r.tempoChanges > 0) check.push(`the tempo changes ${r.tempoChanges} time${r.tempoChanges === 1 ? '' : 's'}: "Take Tempo" added to the name (take it off if you don't want it)`);
+  // Levels, as set_levels.py did after the prep (Jeremy: part of the prep, not a step of its own).
+  let levels: LevelPlan | null = null;
+  try {
+    levels = await planLevels(r.xml, dir);
+  } catch (e) {
+    check.push(`levels not set: ${(e as Error).message}. Set them by hand in Ableton`);
+  }
   const click = r.click === 'quarters' ? 'quarter notes, accent on beat 1'
     : r.meter[0] === 6 ? 'eighth notes, accent every dotted quarter' : 'eighth notes, accent every 2 beats';
   return {
@@ -220,6 +229,7 @@ export async function previewPrep(c: PrepConfig, dir: string) {
       on: r.tracks.filter((t) => t.on).map((t) => t.name),
       off: r.tracks.filter((t) => !t.on).map((t) => t.name),
       check,
+      levels,
     },
   };
 }
@@ -240,8 +250,9 @@ export async function prepSong(c: PrepConfig, dir: string, name: string): Promis
   const projectInfo = path.join(dir, 'Ableton Project Info');
   const madeProject = !existsSync(projectInfo);
   if (madeProject) await copyMissing(path.join(path.dirname(referencePath(c)), 'Ableton Project Info'), projectInfo);
-  // Collect All, then save.
-  const { xml, collected, missing } = await collectAll(result.xml, dir);
+  // Levels, then Collect All, then save.
+  const leveled = report.levels ? applyLevels(result.xml, report.levels.gains) : result.xml;
+  const { xml, collected, missing } = await collectAll(leveled, dir);
   await fs.writeFile(out, gzipSync(Buffer.from(xml, 'utf8')), { flag: 'wx' });
   const check = missing.length ? [...report.check, `${missing.length} file${missing.length === 1 ? '' : 's'} the set uses ${missing.length === 1 ? "isn't" : "aren't"} on the drive: ${missing.map((m) => path.basename(m)).join(', ')}`] : [...report.check];
   if (madeProject) check.push('the song folder had no "Ableton Project Info" (MultiTracks downloads come with one): Ablecon added it so Live finds the stems');

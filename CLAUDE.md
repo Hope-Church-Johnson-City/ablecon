@@ -276,8 +276,11 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   copied (resumable) in the background; never over an existing `<name>.als`. Email year: first date from
   two months ago on. Tests: `test/sunday.test.ts` (made-up drive in `test/multitracks-fixtures.ts`), page
   check.
-- Levels (Session Builder tab; `src/levels.ts` is a port of `set_levels.py` (copy in
-  `test/fixtures/set_levels.py`), server `/api/levels*`; 1.15.0): Main peak -6 dB from ON instrument tracks
+- Levels (part of Prep songs since 1.19.0, Jeremy: "I shouldn't have to do these 2 steps separately";
+  `previewPrep` measures with `planLevels`, `prepSong` saves with `applyLevels` before Collect All; failures
+  go into the prep notes and the song is still prepped; the Levels tab is gone, `/api/sessions` lists the
+  prepped songs for Swap; silence (Main below `SILENT`) is never turned up. `src/levels.ts` is a port of
+  `set_levels.py` (copy in `test/fixtures/set_levels.py`); 1.15.0): Main peak -6 dB from ON instrument tracks
   (not Guide/Click Track), even change on all instrument clips, or loud parts (>=3 dB, then >=2 dB, up to
   3): others to -6.5, loud parts bisected down. Stems streamed in chunks (WAV 16/24-bit incl. extensible
   read directly, others via `afconvert` to 44.1 kHz float). **One change from the script:** a loud part
