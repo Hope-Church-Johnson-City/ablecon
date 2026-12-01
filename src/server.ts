@@ -101,6 +101,8 @@ async function dispatch(c: Controller, cmd: Command, shepherd: ShepherdSync): Pr
     case 'songSwap': return c.swapSong(id, String(cmd.session ?? ''));
     case 'songSwapBack': return c.swapBack(id);
     case 'songSwapForget': return c.forgetSwap(String(cmd.swap ?? ''));
+    case 'songPutBack': return c.putBackSong(String(cmd.removed ?? ''));
+    case 'songForget': return c.forgetRemovedSong(String(cmd.removed ?? ''));
     case 'setVolume': return c.setVolume(n(cmd.track), String(cmd.name ?? ''), Number(cmd.value));
     case 'setOutput': return c.setOutput(n(cmd.track), String(cmd.name ?? ''), String(cmd.type ?? ''), typeof cmd.channel === 'string' && cmd.channel ? cmd.channel : null);
     case 'saveOutputPreset': await c.saveOutputPreset(String(cmd.name ?? '')); return;

@@ -4,6 +4,20 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.21.0
+
+- **Put back a song you removed.** A song taken out with **Remove** in Session Builder is now remembered:
+  it stays listed at the bottom of **This set**, crossed out, with **Put back** and **Forget**. Put back
+  brings it back where it was, exactly as it was (its stems, Sections, click, guide, locators and tempo),
+  from the set kept in the Backup folder, and the songs after it move down to make room. Its tracks, left
+  empty by Remove, are filled again where they are.
+- It goes back before the song that followed it (or, if it was the last song, after the one before it,
+  the same distance after its STOP). If that song isn't in the set any more, Ablecon says so and changes
+  nothing.
+- Checked on five of your Sundays (in memory only): every song Remove can take out (11 songs) taken out
+  and put back gives the same set: the same audio on every track at every half beat, the same tempo and
+  locators.
+
 ## 1.20.1
 
 - Fix: Session Builder's changes to the open set (Separate, Join, Move, Remove, Sections, Swap) now find

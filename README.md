@@ -497,6 +497,23 @@ How it works, and the one thing to do first:
 Checked on a copy of Jeremy's Dec 6 set (He Who Is To Come / All Hail King Jesus): STOP at 1336, the
 rest 20 beats later, the tempo lane moved with it, and Live reopened the set by itself.
 
+### Session Builder: putting a removed song back
+
+A song taken out with **Remove** is remembered with the set: it stays listed at the bottom of **This
+set**, crossed out, with **Put back** and **Forget**.
+
+- **Put back** brings it back where it was, exactly as it was (its stems, Sections, click, guide,
+  locators and tempo), from the set kept in the Backup folder when it was removed. The songs after it move
+  down to make room; the empty tracks Remove left behind are filled again where they are.
+- It goes back before the song that followed it; if it was the last song, after the song before it, the
+  same distance after that song's STOP. If that song isn't in the set any more, Ablecon says so and
+  changes nothing. **Forget** keeps it out and stops remembering it.
+- Like the other remembered changes, it's kept on the Mac where you made it (the backup travels with the
+  project folder).
+- **Checked** on five of Jeremy's Sundays (in memory, nothing written): all 11 songs Remove can take out,
+  taken out and put back, give the same audio on every track at every half beat, the same tempo and the
+  same locators.
+
 ### Session Builder: Build Sundays
 
 The **Build Sundays** tab builds the month's services from Cameron's set email, as `build_sunday.py` and

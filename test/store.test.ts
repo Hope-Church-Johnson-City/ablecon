@@ -125,3 +125,15 @@ test('songs swapped are kept with their set\'s setlist, and read back; the swapp
   broken.sets[index].swaps = [{ ...rec, start: 'x' }, 'nope'];
   assert.equal(parseStore(JSON.stringify(broken)).sets[index].swaps, undefined, 'anything not a swap is dropped');
 });
+
+test('songs taken out are kept with their set\'s setlist, and read back (a last song\'s end too)', () => {
+  const rec = { id: 'r1', name: 'Second', backup: '/Sets/Backup/x.als', before: { name: 'First', start: 0, end: 32, stopAtEnd: true }, song: { name: 'Second', start: 40, end: Infinity, stopAtEnd: false }, after: null, removedAt: '2026-12-01T12:00:00.000Z' };
+  const file = { ...activeSetlist(emptyStore(), -1), entries: [{ songId: 'first', name: 'First', tempo: null, semitones: null }], removedSongs: [rec] };
+  const { store, index } = commit(emptyStore(), -1, file);
+  const back = parseStore(JSON.stringify(store));
+  assert.deepEqual(back.sets[index].removedSongs, [rec]);
+  assert.deepEqual(activeSetlist(back, index).removedSongs, [rec]);
+  const broken = JSON.parse(JSON.stringify(store));
+  broken.sets[index].removedSongs = [{ ...rec, song: null }, 'nope'];
+  assert.equal(parseStore(JSON.stringify(broken)).sets[index].removedSongs, undefined, 'anything not a removed song is dropped');
+});
