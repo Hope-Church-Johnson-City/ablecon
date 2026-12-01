@@ -158,3 +158,29 @@ test('a song folder without "Ableton Project Info" gets one, or Live can\'t find
   assert.equal(await readFile(path.join(other, 'Ableton Project Info', 'Project8_1.cfg'), 'utf8'), 'its own');
   assert.ok(!r2.check.some((c) => /Ableton Project Info/.test(c)));
 });
+
+test('prepping sets the levels too (Main at -6 dB), as set_levels.py did after it; silent stems are left alone', async () => {
+  const d = await drive(songs);
+  const dir = d.dirs['Slow-Album-G-72.00bpm'];
+  // An ON stem that peaks at 0.25 (-12.04 dB): every instrument clip comes up 6.0 dB, Guide and click stay.
+  const loud = wav(20);
+  loud.writeInt16LE(8192, 44 + 2 * 1000);
+  await writeFile(path.join(dir, 'MultiTracks', 'Keys 1.wav'), loud);
+  const preview = await previewPrep(d.config, dir);
+  assert.deepEqual(preview.report.levels && { peak: preview.report.levels.peak.toFixed(2), loud: preview.report.levels.loud, keys: preview.report.levels.gains['Keys 1'], drums: preview.report.levels.gains.Drums },
+    { peak: '-12.04', loud: [], keys: 6, drums: 6 }, 'measured on the ON tracks, an even change on all of them, OFF ones too');
+  assert.equal(preview.report.levels!.gains.Guide, undefined, 'never the Guide');
+  const r = await prepSong(d.config, dir, preview.name);
+  assert.equal(r.levels!.final.toFixed(2), '-6.04');
+  const volumes = (xml: string) => Object.fromEntries([...xml.matchAll(/<EffectiveName Value="([^"]+)" \/>[\s\S]*?<SampleVolume Value="([^"]+)" \/>/g)].map((m) => [m[1], Number(m[2])]));
+  const before = volumes(preview.result.xml);
+  const after = volumes(gunzipSync(await readFile(path.join(dir, preview.name))).toString('utf8'));
+  assert.ok(Math.abs(after['Keys 1'] - before['Keys 1'] * 10 ** 0.3) < 1e-9, 'Keys 1 up 6.0 dB in the saved session');
+  assert.ok(Math.abs(after.Drums - before.Drums * 10 ** 0.3) < 1e-9, 'Drums (OFF) too');
+  assert.equal(after.Guide, before.Guide, 'Guide untouched');
+  // A song whose stems are silent: prepped all the same, levels left alone, and said so.
+  const quiet = d.dirs['Fast-Album-A-128.00bpm'];
+  const q = await prepSong(d.config, quiet, (await previewPrep(d.config, quiet)).name);
+  assert.equal(q.levels, null);
+  assert.ok(q.check.some((c) => /^levels not set: nothing is heard on the tracks that are ON/.test(c)), q.check.join(' | '));
+});

@@ -210,6 +210,8 @@ export async function planLevels(xml: string, songDir: string, target = -6): Pro
     }
   });
   const P = pk(fullPeak);
+  // Silence would be "turned up" by some 230 dB (the script did it): nothing to measure, nothing changed.
+  if (P < SILENT) throw new Error('nothing is heard on the tracks that are ON');
 
   // Loud parts: one at a time, each measured with the ones before it taken out.
   const loud: number[] = [];

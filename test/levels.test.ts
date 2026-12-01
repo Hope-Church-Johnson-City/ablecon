@@ -225,3 +225,9 @@ test('a clip far shorter than the stems on an ON track: Ablecon says so instead 
   ], { 'Keys.wav': pcm(44100 * 10, { 300000: 0.5 }), 'Take.wav': pcm(44100 * 2, {}) });
   await assert.rejects(planLevels(s.xml, s.dir), /^Error: Tempo's clip Take\.wav is much shorter than the stems \(2 s of 10 s\)/);
 });
+
+test('silence isn\'t turned up: with nothing heard on the ON tracks, no levels are set', async () => {
+  const s = await song([{ name: 'Keys', on: true, clips: [{ file: 'Keys.wav' }] }, { name: 'Drums', on: false, clips: [{ file: 'Drums.wav' }] }],
+    { 'Keys.wav': pcm(1000, {}), 'Drums.wav': pcm(1000, { 10: 0.9 }) });
+  await assert.rejects(planLevels(s.xml, s.dir), /nothing is heard on the tracks that are ON/);
+});

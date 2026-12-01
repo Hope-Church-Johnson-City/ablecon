@@ -289,7 +289,7 @@ function swapPanel(row) {
   if (swapChoices) show();
   else {
     status.textContent = 'Finding the prepped songs…';
-    levelsCall('').then((r) => { swapChoices = r.sessions; show(); }).catch((e) => { status.textContent = e.message; });
+    sessionsList().then((r) => { swapChoices = r.sessions; show(); }).catch((e) => { status.textContent = e.message; });
   }
   return li;
 }
@@ -1213,9 +1213,7 @@ document.querySelectorAll('[data-btab]').forEach((b) => {
     $('#builderSet').classList.toggle('hidden', b.dataset.btab !== 'set');
     $('#builderPrep').classList.toggle('hidden', b.dataset.btab !== 'prep');
     $('#builderSundays').classList.toggle('hidden', b.dataset.btab !== 'sundays');
-    $('#builderLevels').classList.toggle('hidden', b.dataset.btab !== 'levels');
     if (b.dataset.btab === 'prep') loadPrep();
-    if (b.dataset.btab === 'levels') loadLevels();
   };
 });
 
@@ -1247,6 +1245,11 @@ async function loadPrep() {
   }
 }
 
+/** The levels part of a prep report: what's measured and changed, or nothing when they weren't set. */
+function levelsReport(p, title) {
+  return p ? [el('b', {}, title), el('div', { class: 'levels' }, ...levelLines(p))] : [];
+}
+
 function reportList(title, items, cls = '') {
   return items.length ? [el('b', {}, title), el('ul', { class: cls }, items.map((x) => el('li', {}, x)))] : [];
 }
@@ -1265,6 +1268,7 @@ async function previewSong(w) {
       el('span', {}, `Sections: ${r.sections.join(', ') || 'none'}`),
       el('span', {}, `ON: ${r.on.join(', ')}`),
       el('span', {}, `OFF (the band plays these): ${r.off.join(', ') || 'none'}`),
+      ...levelsReport(r.levels, 'Levels (set when you save, Main at −6 dB):'),
       ...reportList('Check:', r.check, 'check'),
       el('label', {}, 'Save as', name),
       el('div', { class: 'row-btns' },
@@ -1284,6 +1288,7 @@ async function saveSong(w, name) {
       el('h3', {}, `Saved: ${r.name}`),
       el('span', {}, `Next to MultiTrack.als in ${w.folder}. Collect All done: ${r.collected + r.samplesCopied ? `${r.collected + r.samplesCopied} sound file${r.collected + r.samplesCopied === 1 ? '' : 's'} copied into its Samples folder` : 'its Samples folder already had every sound'}, and the session uses only files inside the song's folder.`),
       el('span', {}, 'Open it in Ableton and have a look: the tracks that are ON and OFF, the Sections, and the click at the start and the Ending.'),
+      ...levelsReport(r.levels, 'Levels set (Main at −6 dB):'),
       ...reportList('Check:', r.check, 'check'),
     );
     toast(`Prepped ${r.name}`);
@@ -1293,37 +1298,14 @@ async function saveSong(w, name) {
   }
 }
 
-// ---- Session Builder: Levels (src/levels.ts) ----
+// ---- Prepped song sessions on the drive (Swap's list), and levels in Prep songs ----
 
-async function levelsCall(route, body) {
-  const r = await fetch(`/api/levels${route}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+async function sessionsList() {
+  const r = await fetch('/api/sessions');
   const data = await r.json();
   if (!r.ok) throw new Error(data.error || 'something went wrong');
   return data;
 }
-
-let levelSessions = [];
-
-async function loadLevels() {
-  $('#levelsStatus').textContent = 'Finding the song sessions…';
-  $('#levelsList').replaceChildren();
-  try {
-    levelSessions = (await levelsCall('')).sessions;
-    showLevels();
-  } catch (e) {
-    $('#levelsStatus').textContent = e.message;
-  }
-}
-
-function showLevels() {
-  const q = $('#levelsFilter').value.trim().toLowerCase();
-  const shown = levelSessions.filter((s) => !q || `${s.song} ${s.name}`.toLowerCase().includes(q));
-  $('#levelsStatus').textContent = `${shown.length} of ${levelSessions.length} song session${levelSessions.length === 1 ? '' : 's'}`;
-  $('#levelsList').replaceChildren(...shown.slice(0, 60).map((s) => el('li', { class: 'psong' },
-    el('span', { class: 'pname' }, s.name, el('small', {}, s.folder)),
-    el('button', { type: 'button', class: 'small', onclick: () => checkLevels(s) }, 'Check…'))));
-}
-$('#levelsFilter').oninput = showLevels;
 
 const dB = (x) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(1)} dB`;
 
@@ -1337,43 +1319,6 @@ function levelLines(p) {
       : el('span', {}, `Loud part${p.loud.length === 1 ? '' : 's'}: ${p.loud.join(', ')} → ${dB(p.gains[p.loud[0]])}; every other instrument ${dB(gains.find(([n]) => !p.loud.includes(n))?.[1] ?? 0)}`),
     el('span', {}, `Loudest point after: ${dB(p.final)}`),
   ];
-}
-
-async function checkLevels(s) {
-  const box = $('#levelsResult');
-  box.classList.remove('hidden');
-  box.replaceChildren(el('span', {}, `Measuring ${s.name}… (a few seconds)`));
-  try {
-    const p = await levelsCall('/check', { file: s.file });
-    const nothing = Object.values(p.gains).every((g) => g === 0);
-    box.replaceChildren(
-      el('h3', {}, s.name),
-      ...levelLines(p),
-      ...(nothing ? [el('span', {}, 'Already at the right level: nothing to change.')] : []),
-      el('div', { class: 'row-btns' },
-        el('button', { type: 'button', class: 'ghost', onclick: () => box.classList.add('hidden') }, 'Cancel'),
-        nothing ? null : el('button', { type: 'button', onclick: () => applyLevels(s) }, 'Set levels')),
-    );
-  } catch (e) {
-    box.replaceChildren(el('b', {}, s.name), el('span', {}, e.message));
-  }
-}
-
-async function applyLevels(s) {
-  if (!window.confirm(`Set the levels of ${s.name}? Close it in Ableton first (without saving), or Ableton's next save puts the old levels back.`)) return;
-  const box = $('#levelsResult');
-  box.replaceChildren(el('span', {}, `Setting the levels of ${s.name}…`));
-  try {
-    const r = await levelsCall('/set', { file: s.file });
-    box.replaceChildren(
-      el('h3', {}, `Levels set: ${s.name}`),
-      ...levelLines(r),
-      el('span', {}, 'The session as it was is in its Backup folder. Open it in Ableton and have a listen.'),
-    );
-    toast(`Levels set: ${s.name}`);
-  } catch (e) {
-    box.replaceChildren(el('b', {}, s.name), el('span', {}, e.message));
-  }
 }
 
 // ---- Session Builder: Build Sundays (src/sundays.ts) ----

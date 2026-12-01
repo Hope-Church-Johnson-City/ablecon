@@ -932,36 +932,21 @@ async function main() {
       && JSON.stringify(selects) === JSON.stringify(['flow+', 'stop-']) && build.disabled && build.textContent === 'Build';
     return ok || [shown, text, JSON.stringify(selects), build && build.disabled].join(' | ');`);
 
-  await check('Session Builder\'s Levels tab lists the prepped songs, measures one, and sets its levels with a backup', `
+  // (Until 1.19.0 Levels was a tab of its own; Jeremy: it's part of Prep songs. Setting levels on a real
+  // prep is tested in test/songprep.test.ts.)
+  await check('Levels are part of Prep songs: no Levels tab, and a prep report shows what the levels are set to', `
     tap($('#builderBtn'));
     await until(() => $('#builder').open);
-    tap($('[data-btab=levels]'));
-    await until(() => $$('#levelsList .psong').length === 1);
-    const shown = !$('#builderLevels').classList.contains('hidden') && $('#builderSet').classList.contains('hidden');
-    const item = $('#levelsList .psong').textContent;
-    $('#levelsFilter').value = 'nothing like it';
-    $('#levelsFilter').dispatchEvent(new Event('input'));
-    const filtered = $$('#levelsList .psong').length === 0 && $('#levelsStatus').textContent === '0 of 1 song session';
-    $('#levelsFilter').value = 'old';
-    $('#levelsFilter').dispatchEvent(new Event('input'));
-    tap($('#levelsList .psong button'));
-    await until(() => /Set levels/.test($('#levelsResult').textContent));
-    const checked = $('#levelsResult').textContent;
-    const asked = [];
-    const realConfirm = window.confirm;
-    window.confirm = (m) => { asked.push(m); return true; };
-    tap([...$$('#levelsResult button')].find((b) => b.textContent === 'Set levels'));
-    await until(() => /Levels set/.test($('#levelsResult').textContent));
-    window.confirm = realConfirm;
-    const done = $('#levelsResult').textContent;
+    const tabs = $$('[data-btab]').map((b) => b.textContent);
+    const plan = { measured: ['Keys', 'Pad'], peak: -12.04, loud: [], gains: { Keys: 6, Pad: 6, Drums: 6 }, final: -6.04 };
+    const shown = el('div', {}, ...levelsReport(plan, 'Levels set (Main at −6 dB):')).textContent;
+    const loud = el('div', {}, ...levelsReport({ measured: ['Loop', 'Keys'], peak: -0.9, loud: ['Loop'], gains: { Loop: -5.1, Keys: 13.5 }, final: -6.01 }, 'L')).textContent;
+    const none = levelsReport(null, 'x').length;
     $('#builder').close();
-    const ok = shown && filtered && item === 'Old Song-C-4:4-70Old Song-Album-C-70.00bpmCheck…'
-      && checked.includes("Main's loudest point now: −12.0 dB (measured on 1 track that is ON)") && checked.includes('Change: +6.0 dB on the one instrument track')
-      && checked.includes('Loudest point after: −6.0 dB') && !checked.includes('null') && asked.length === 1 && /Close it in Ableton first/.test(asked[0])
-      && done.startsWith('Levels set: Old Song-C-4:4-70') && done.includes('Backup folder');
-    return ok || [shown, filtered, item, checked, asked.length, done].join(' | ');`);
-  const levelBackups = await readdir(path.join(oldSong, 'Backup')).catch(() => []);
-  record('Set levels kept the song as it was in its Backup folder', levelBackups.length === 1 && /^Old Song-C-4:4-70 \[/.test(levelBackups[0]), JSON.stringify(levelBackups));
+    const ok = JSON.stringify(tabs) === JSON.stringify(['This set', 'Prep songs', 'Build Sundays']) && !$('#builderLevels')
+      && shown === "Levels set (Main at −6 dB):Main's loudest point now: −12.0 dB (measured on 2 tracks that are ON)Change: +6.0 dB on all 3 instrument tracksLoudest point after: −6.0 dB"
+      && loud.includes('Loud part: Loop → −5.1 dB; every other instrument +13.5 dB') && none === 0;
+    return ok || [JSON.stringify(tabs), shown, loud, none].join(' | ');`);
 
   record('Session Builder asked for those changes, for the right songs', JSON.stringify(changed) === JSON.stringify([
     { do: 'gap', song: 1, beats: 4 }, { do: 'gap', song: 1, beats: -4 }, { do: 'join', song: 1 }, { do: 'remove', song: 0 },

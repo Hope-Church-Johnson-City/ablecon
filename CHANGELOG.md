@@ -4,6 +4,16 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.19.0
+
+- **Levels are part of Prep songs.** Prep… shows the levels with everything else (the Main's loudest
+  point now, the change, and where it ends up), and Prep and save saves the song with its levels
+  already set: no second step. The **Levels** tab is gone.
+- Same rules as before (Main at −6 dB from the instrument tracks that are ON, never Guide or click, loud
+  parts brought down). If the levels can't be set (a stem missing, or nothing heard on the tracks that
+  are ON), the song is still prepped, and the notes say so.
+- New: silent stems are never "turned up". The script would have raised a silent song by some 230 dB.
+
 ## 1.18.0
 
 - **No more Off button for keys.** A song whose key you haven't changed shows where it is (0, or the
