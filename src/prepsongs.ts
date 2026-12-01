@@ -126,6 +126,17 @@ export async function collectAll(xml: string, songDir: string): Promise<{ xml: s
     const from = p && attr(p, 'Value');
     if (!from || !AUDIO.test(from) || inside(from)) continue;
     if (!existsSync(from)) {
+      // Not here (e.g. another Mac's User Library), but the set's own copy inside the project is: Live
+      // finds that one (the path relative to the project), so use it and don't flag it.
+      const rel = find(fr, 'RelativePath');
+      const relValue = rel ? attr(rel, 'Value') : '';
+      const own = relValue && !relValue.startsWith('..') && !path.isAbsolute(relValue) ? path.join(songDir, relValue) : '';
+      if (own && existsSync(own)) {
+        setAttr(p!, 'Value', own);
+        const type = find(fr, 'RelativePathType');
+        if (type) setAttr(type, 'Value', 3);
+        continue;
+      }
       missing.add(from);
       continue;
     }

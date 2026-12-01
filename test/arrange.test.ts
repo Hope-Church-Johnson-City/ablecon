@@ -332,3 +332,21 @@ test('Session Builder\'s Swap: a prepped song in for a song (remembered), and sw
     done();
   }
 });
+
+test('saved sets in the MultiTracks folder are found even when Spotlight doesn\'t index that drive (another Mac)', async () => {
+  const { savedSets, setSavedSetFolders } = await import('../src/arrange.ts');
+  const root = await mkdtemp(path.join(os.tmpdir(), 'ablecon-sets-'));
+  const project = path.join(root, 'Sessions & Temps', 'Sunday 12 06 26 Project');
+  await mkdir(path.join(project, 'Backup'), { recursive: true });
+  await mkdir(path.join(project, 'MultiTracks'), { recursive: true });
+  await writeFile(path.join(project, 'Sunday 12 06 26.als'), 'x');
+  await writeFile(path.join(project, 'Backup', 'Sunday 12 06 26 [2026-12-01 120000].als'), 'x');
+  await writeFile(path.join(project, 'MultiTracks', 'not a set.als'), 'x');
+  setSavedSetFolders(async () => [path.join(root, 'Sessions & Temps')]);
+  try {
+    const found = (await savedSets()).filter((f) => f.startsWith(root));
+    assert.deepEqual(found, [path.join(project, 'Sunday 12 06 26.als')], 'the set, not its backups or anything in MultiTracks');
+  } finally {
+    setSavedSetFolders(async () => []);
+  }
+});

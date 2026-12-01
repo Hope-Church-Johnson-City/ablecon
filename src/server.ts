@@ -13,6 +13,7 @@ import { EnvelopeCache, Waveforms } from './waveform.ts';
 import { KeyDetector } from './keydetect.ts';
 import { keyFile, ShepherdSync } from './shepherd.ts';
 import { levelSessions } from './levels.ts';
+import { setSavedSetFolders } from './arrange.ts';
 import { configFile, loadConfig, prepSong, previewPrep, referencePath, saveConfig, waitingSongs } from './prepsongs.ts';
 import { buildService, planEmail, type BuildProgress } from './sundays.ts';
 import { existsSync } from 'node:fs';
@@ -217,6 +218,11 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   // ---- Session Builder's Prep Songs (src/prepsongs.ts) ----
   const prepConfigFile = configFile(opts.setlistPath);
   // Swap only takes a prepped song session Ablecon lists on the MultiTracks drive.
+  // Session Builder finds the saved set in the MultiTracks folder too (Spotlight may not index the drive).
+  setSavedSetFolders(async () => {
+    const c = await loadConfig(prepConfigFile);
+    return [path.join(c.root, 'Sessions & Temps'), path.join(c.root, 'Songs')].filter((d) => existsSync(d));
+  });
   controller.findSession = async (file) => {
     const c = await loadConfig(prepConfigFile);
     if (!existsSync(c.root)) return null;

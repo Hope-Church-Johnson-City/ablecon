@@ -184,3 +184,17 @@ test('prepping sets the levels too (Main at -6 dB), as set_levels.py did after i
   assert.equal(q.levels, null);
   assert.ok(q.check.some((c) => /^levels not set: nothing is heard on the tracks that are ON/.test(c)), q.check.join(' | '));
 });
+
+test('Collect All on another Mac: a sound named at a path that isn\'t there, but already copied into the project, is used from there and not flagged', async () => {
+  const { collectAll } = await import('../src/prepsongs.ts');
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'ablecon-collect-'));
+  await mkdir(path.join(dir, 'Samples', 'Imported'), { recursive: true });
+  await writeFile(path.join(dir, 'Samples', 'Imported', 'New Click -  Blip-accents.wav'), wav(0.1));
+  const ref = (p: string, rel: string) => `<FileRef><RelativePathType Value="1" /><RelativePath Value="${rel}" /><Path Value="${p}" /></FileRef>`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<Ableton><LiveSet>${ref('/Users/someone/Music/Ableton/User Library/Samples/Imported/New Click -  Blip-accents.wav', 'Samples/Imported/New Click -  Blip-accents.wav')}${ref('/Users/someone/Gone.wav', 'Samples/Imported/Gone.wav')}</LiveSet></Ableton>`;
+  const r = await collectAll(xml, dir);
+  assert.deepEqual(r.missing, ['/Users/someone/Gone.wav'], 'only the one that really isn\'t anywhere');
+  assert.equal(r.collected, 0);
+  assert.match(r.xml, new RegExp(`<Path Value="${dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/Samples/Imported/New Click -  Blip-accents.wav" />`), 'pointed at the copy in the project');
+  assert.match(r.xml, /<RelativePathType Value="3" \/><RelativePath Value="Samples\/Imported\/New Click -  Blip-accents.wav" \/>/);
+});

@@ -62,7 +62,27 @@ export function differences(saved: SavedArrangement, open: OpenSet): string | nu
   return null;
 }
 
-/** Where Ablecon looks for saved sets: Spotlight's list of .als files, else the usual folders. */
+/**
+ * Folders Ablecon always looks through for saved sets, whatever Spotlight knows: the MultiTracks folder
+ * (Session Builder's Prep songs setting). Another Mac may not index the MultiTracks drive.
+ */
+let setFolders: () => Promise<string[]> = async () => [];
+export function setSavedSetFolders(folders: () => Promise<string[]>): void {
+  setFolders = folders;
+}
+
+async function walkSets(dir: string, depth: number, into: string[]): Promise<void> {
+  for (const e of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory() && depth > 0 && !e.name.startsWith('.') && !['Backup', 'MultiTracks', 'Samples', 'Ableton Project Info'].includes(e.name)) await walkSets(full, depth - 1, into);
+    else if (e.isFile() && e.name.endsWith('.als') && !e.name.startsWith('.')) into.push(full);
+  }
+}
+
+/**
+ * Where Ablecon looks for saved sets: Spotlight's list of .als files (else the usual folders), and
+ * always the MultiTracks folder (Sessions & Temps and Songs), in case Spotlight doesn't index that drive.
+ */
 export async function savedSets(): Promise<string[]> {
   const found = await new Promise<string[]>((resolve) => {
     const p = spawn('mdfind', ['kMDItemFSName == "*.als"'], { stdio: ['ignore', 'pipe', 'ignore'] });
@@ -71,17 +91,10 @@ export async function savedSets(): Promise<string[]> {
     p.on('error', () => resolve([]));
     p.on('close', () => resolve(out.split('\n').filter(Boolean)));
   });
-  if (found.length) return found;
-  const files: string[] = [];
-  const walk = async (dir: string, depth: number) => {
-    for (const e of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
-      const full = path.join(dir, e.name);
-      if (e.isDirectory() && depth > 0 && !e.name.startsWith('.') && e.name !== 'Backup') await walk(full, depth - 1);
-      else if (e.isFile() && e.name.endsWith('.als')) files.push(full);
-    }
-  };
-  for (const d of ['Desktop', 'Music', 'Documents']) await walk(path.join(os.homedir(), d), 3);
-  return files;
+  const files = [...found];
+  if (!found.length) for (const d of ['Desktop', 'Music', 'Documents']) await walkSets(path.join(os.homedir(), d), 3, files);
+  for (const root of await setFolders().catch(() => [])) await walkSets(root, 6, files);
+  return [...new Set(files)];
 }
 
 export interface FindOptions {
