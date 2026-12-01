@@ -1069,7 +1069,9 @@ document.querySelectorAll('[data-btab]').forEach((b) => {
     $('#builderSet').classList.toggle('hidden', b.dataset.btab !== 'set');
     $('#builderPrep').classList.toggle('hidden', b.dataset.btab !== 'prep');
     $('#builderSundays').classList.toggle('hidden', b.dataset.btab !== 'sundays');
+    $('#builderLevels').classList.toggle('hidden', b.dataset.btab !== 'levels');
     if (b.dataset.btab === 'prep') loadPrep();
+    if (b.dataset.btab === 'levels') loadLevels();
   };
 });
 
@@ -1144,6 +1146,89 @@ async function saveSong(w, name) {
     loadPrep();
   } catch (e) {
     toast(e.message, 'error');
+  }
+}
+
+// ---- Session Builder: Levels (src/levels.ts) ----
+
+async function levelsCall(route, body) {
+  const r = await fetch(`/api/levels${route}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || 'something went wrong');
+  return data;
+}
+
+let levelSessions = [];
+
+async function loadLevels() {
+  $('#levelsStatus').textContent = 'Finding the song sessions…';
+  $('#levelsList').replaceChildren();
+  try {
+    levelSessions = (await levelsCall('')).sessions;
+    showLevels();
+  } catch (e) {
+    $('#levelsStatus').textContent = e.message;
+  }
+}
+
+function showLevels() {
+  const q = $('#levelsFilter').value.trim().toLowerCase();
+  const shown = levelSessions.filter((s) => !q || `${s.song} ${s.name}`.toLowerCase().includes(q));
+  $('#levelsStatus').textContent = `${shown.length} of ${levelSessions.length} song session${levelSessions.length === 1 ? '' : 's'}`;
+  $('#levelsList').replaceChildren(...shown.slice(0, 60).map((s) => el('li', { class: 'psong' },
+    el('span', { class: 'pname' }, s.name, el('small', {}, s.folder)),
+    el('button', { type: 'button', class: 'small', onclick: () => checkLevels(s) }, 'Check…'))));
+}
+$('#levelsFilter').oninput = showLevels;
+
+const dB = (x) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(1)} dB`;
+
+function levelLines(p) {
+  const gains = Object.entries(p.gains);
+  const even = !p.loud.length;
+  return [
+    el('span', {}, `Main's loudest point now: ${dB(p.peak)} (measured on ${p.measured.length} track${p.measured.length === 1 ? '' : 's'} that ${p.measured.length === 1 ? 'is' : 'are'} ON)`),
+    even
+      ? el('span', {}, `Change: ${dB(gains[0]?.[1] ?? 0)} on ${gains.length === 1 ? 'the one instrument track' : `all ${gains.length} instrument tracks`}`)
+      : el('span', {}, `Loud part${p.loud.length === 1 ? '' : 's'}: ${p.loud.join(', ')} → ${dB(p.gains[p.loud[0]])}; every other instrument ${dB(gains.find(([n]) => !p.loud.includes(n))?.[1] ?? 0)}`),
+    el('span', {}, `Loudest point after: ${dB(p.final)}`),
+  ];
+}
+
+async function checkLevels(s) {
+  const box = $('#levelsResult');
+  box.classList.remove('hidden');
+  box.replaceChildren(el('span', {}, `Measuring ${s.name}… (a few seconds)`));
+  try {
+    const p = await levelsCall('/check', { file: s.file });
+    const nothing = Object.values(p.gains).every((g) => g === 0);
+    box.replaceChildren(
+      el('h3', {}, s.name),
+      ...levelLines(p),
+      nothing ? el('span', {}, 'Already at the right level: nothing to change.') : null,
+      el('div', { class: 'row-btns' },
+        el('button', { type: 'button', class: 'ghost', onclick: () => box.classList.add('hidden') }, 'Cancel'),
+        nothing ? null : el('button', { type: 'button', onclick: () => applyLevels(s) }, 'Set levels')),
+    );
+  } catch (e) {
+    box.replaceChildren(el('b', {}, s.name), el('span', {}, e.message));
+  }
+}
+
+async function applyLevels(s) {
+  if (!window.confirm(`Set the levels of ${s.name}? Close it in Ableton first (without saving), or Ableton's next save puts the old levels back.`)) return;
+  const box = $('#levelsResult');
+  box.replaceChildren(el('span', {}, `Setting the levels of ${s.name}…`));
+  try {
+    const r = await levelsCall('/set', { file: s.file });
+    box.replaceChildren(
+      el('h3', {}, `Levels set: ${s.name}`),
+      ...levelLines(r),
+      el('span', {}, 'The session as it was is in its Backup folder. Open it in Ableton and have a listen.'),
+    );
+    toast(`Levels set: ${s.name}`);
+  } catch (e) {
+    box.replaceChildren(el('b', {}, s.name), el('span', {}, e.message));
   }
 }
 

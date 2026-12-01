@@ -10,7 +10,8 @@ import { app, BrowserWindow } from 'electron';
 import { spawn } from 'node:child_process';
 import dgram from 'node:dgram';
 import http from 'node:http';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises';
+import { gzipSync } from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -113,6 +114,19 @@ async function main() {
   await mkdir(newSong, { recursive: true });
   await writeFile(path.join(newSong, 'MultiTrack.als'), 'not a set');
   await writeFile(path.join(prepRoot, 'reference.als'), 'x');
+  // Levels: a prepped song with one ON track whose stem peaks at 0.25 (-12.04 dB): +6.0 dB to reach -6.
+  const oldSong = path.join(prepRoot, 'Songs', 'Old Song', 'Artist', 'Old Song-Album-C-70.00bpm');
+  await mkdir(path.join(oldSong, 'MultiTracks'), { recursive: true });
+  await writeFile(path.join(oldSong, 'MultiTrack.als'), 'not a set');
+  const stem = Buffer.alloc(44 + 200);
+  stem.write('RIFF', 0, 'latin1'); stem.writeUInt32LE(36 + 200, 4); stem.write('WAVEfmt ', 8, 'latin1');
+  stem.writeUInt32LE(16, 16); stem.writeUInt16LE(1, 20); stem.writeUInt16LE(1, 22); stem.writeUInt32LE(44100, 24);
+  stem.writeUInt32LE(88200, 28); stem.writeUInt16LE(2, 32); stem.writeUInt16LE(16, 34); stem.write('data', 36, 'latin1');
+  stem.writeUInt32LE(200, 40); stem.writeInt16LE(8192, 44 + 20);
+  await writeFile(path.join(oldSong, 'MultiTracks', 'Keys.wav'), stem);
+  await writeFile(path.join(oldSong, 'Old Song-C-4:4-70.als'), gzipSync(`<?xml version="1.0" encoding="UTF-8"?>
+<Ableton><LiveSet><Tracks><AudioTrack Id="1"><Name><EffectiveName Value="Keys" /></Name><DeviceChain><Mixer><Speaker><Manual Value="true" /></Speaker><Volume><Manual Value="1" /></Volume></Mixer>
+<MainSequencer><Sample><ArrangerAutomation><Events><AudioClip Id="0" Time="0"><Disabled Value="false" /><SampleRef><FileRef><RelativePath Value="MultiTracks/Keys.wav" /></FileRef></SampleRef><SampleVolume Value="1" /></AudioClip></Events></ArrangerAutomation></Sample></MainSequencer></DeviceChain></AudioTrack></Tracks></LiveSet></Ableton>`));
   await writeFile(path.join(dir, 'songprep.json'), JSON.stringify({ root: prepRoot, reference: 'reference.als' }));
   shepherd = await startFakeShepherd();
   server = await startServer({
@@ -808,6 +822,37 @@ async function main() {
       && text.includes('no MultiTracks download on the drive matches "Missing Song"') && text.includes('Do by hand: Fade out early.')
       && JSON.stringify(selects) === JSON.stringify(['flow+', 'stop-']) && build.disabled && build.textContent === 'Build';
     return ok || [shown, text, JSON.stringify(selects), build && build.disabled].join(' | ');`);
+
+  await check('Session Builder\'s Levels tab lists the prepped songs, measures one, and sets its levels with a backup', `
+    tap($('#builderBtn'));
+    await until(() => $('#builder').open);
+    tap($('[data-btab=levels]'));
+    await until(() => $$('#levelsList .psong').length === 1);
+    const shown = !$('#builderLevels').classList.contains('hidden') && $('#builderSet').classList.contains('hidden');
+    const item = $('#levelsList .psong').textContent;
+    $('#levelsFilter').value = 'nothing like it';
+    $('#levelsFilter').dispatchEvent(new Event('input'));
+    const filtered = $$('#levelsList .psong').length === 0 && $('#levelsStatus').textContent === '0 of 1 song session';
+    $('#levelsFilter').value = 'old';
+    $('#levelsFilter').dispatchEvent(new Event('input'));
+    tap($('#levelsList .psong button'));
+    await until(() => /Set levels/.test($('#levelsResult').textContent));
+    const checked = $('#levelsResult').textContent;
+    const asked = [];
+    const realConfirm = window.confirm;
+    window.confirm = (m) => { asked.push(m); return true; };
+    tap([...$$('#levelsResult button')].find((b) => b.textContent === 'Set levels'));
+    await until(() => /Levels set/.test($('#levelsResult').textContent));
+    window.confirm = realConfirm;
+    const done = $('#levelsResult').textContent;
+    $('#builder').close();
+    const ok = shown && filtered && item === 'Old Song-C-4:4-70Old Song-Album-C-70.00bpmCheck…'
+      && checked.includes("Main's loudest point now: −12.0 dB (measured on 1 track that is ON)") && checked.includes('Change: +6.0 dB on the one instrument track')
+      && checked.includes('Loudest point after: −6.0 dB') && asked.length === 1 && /Close it in Ableton first/.test(asked[0])
+      && done.startsWith('Levels set: Old Song-C-4:4-70') && done.includes('Backup folder');
+    return ok || [shown, filtered, item, checked, asked.length, done].join(' | ');`);
+  const levelBackups = await readdir(path.join(oldSong, 'Backup')).catch(() => []);
+  record('Set levels kept the song as it was in its Backup folder', levelBackups.length === 1 && /^Old Song-C-4:4-70 \[/.test(levelBackups[0]), JSON.stringify(levelBackups));
 
   record('Session Builder asked for those changes, for the right songs', JSON.stringify(changed) === JSON.stringify([
     { do: 'gap', song: 1, beats: 4 }, { do: 'gap', song: 1, beats: -4 }, { do: 'join', song: 1 }, { do: 'remove', song: 0 },

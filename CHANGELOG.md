@@ -4,6 +4,23 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.15.0
+
+- **Levels** (a new tab in **Session Builder**): pick a prepped song and Ablecon sets its levels the Hope
+  Church way, as the set_levels.py script did: the Main's loudest point at −6 dB, measured on the
+  instrument tracks that are ON (never Guide or click). Normally one even clip-gain change on every
+  instrument clip, ON and OFF; if one track alone causes 3 dB or more of the peak, the others go to
+  −6.5 dB together and only the loud parts come down. **Check** only measures; **Set levels** keeps the
+  session as it was in its Backup folder. It gives the same answer as the script on 124 of the drive's prepped
+  songs; the other 3 are songs where the script went wrong (next point), and 12 more the script couldn't
+  measure without ffmpeg.
+- One change from the script: a song with only one track ON (or the others silent) gets an even change.
+  The script called that track a "loud part" and turned every other instrument clip up by about 230 dB
+  (Another In The Fire, Shout To The Lord and Thank You Jesus For The Blood would have been).
+- Another: if a track that's ON has a clip far shorter than the stems (Fear Is Not My Future has a
+  4-second recording on a Tempo track), Ablecon says which one and changes nothing. The script measured
+  only the first few seconds of every song like that.
+
 ## 1.14.0
 
 - **Build Sundays** (a new tab in **Session Builder**): paste Cameron's set email and Ablecon builds each

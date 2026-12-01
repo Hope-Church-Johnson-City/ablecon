@@ -12,6 +12,7 @@ import { APP_VERSION } from './version.ts';
 import { EnvelopeCache, Waveforms } from './waveform.ts';
 import { KeyDetector } from './keydetect.ts';
 import { keyFile, ShepherdSync } from './shepherd.ts';
+import { levelSessions, planSessionLevels, setLevels } from './levels.ts';
 import { configFile, loadConfig, prepSong, previewPrep, referencePath, saveConfig, waitingSongs } from './prepsongs.ts';
 import { buildService, planEmail, type BuildProgress } from './sundays.ts';
 import { existsSync } from 'node:fs';
@@ -183,6 +184,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       await prepApi(req, res, url.pathname);
       return;
     }
+    if (url.pathname.startsWith('/api/levels')) {
+      await levelsApi(req, res, url.pathname);
+      return;
+    }
     if (url.pathname.startsWith('/api/sundays')) {
       await sundaysApi(req, res, url.pathname);
       return;
@@ -277,6 +282,38 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           .catch((err) => update({ state: 'failed', error: (err as Error).message }))
           .finally(() => { building = null; });
         return json(res, 200, { ok: true });
+      }
+      return json(res, 404, { error: 'not found' });
+    } catch (err) {
+      return json(res, 400, { error: (err as Error).message });
+    }
+  }
+
+  // ---- Session Builder's Levels (src/levels.ts): one song at a time, never while Live plays ----
+  let leveling = false;
+  async function levelsApi(req: http.IncomingMessage, res: http.ServerResponse, route: string) {
+    try {
+      const c = await loadConfig(prepConfigFile);
+      if (!existsSync(c.root)) return json(res, 400, { error: `The MultiTracks folder isn't there (${c.root}). Is the drive plugged in?` });
+      const sessions = await levelSessions(c.root);
+      if (route === '/api/levels' && req.method === 'GET') return json(res, 200, { sessions });
+      if (req.method !== 'POST') return json(res, 405, { error: 'not allowed' });
+      const body = await readBody(req);
+      // Only a song session Ablecon listed, on the MultiTracks drive.
+      const s = sessions.find((x) => x.file === body.file);
+      if (!s) return json(res, 400, { error: 'That song session isn\'t on the MultiTracks drive' });
+      if (controller.position.playing) return json(res, 409, { error: 'Live is playing: levels are set only while it\'s stopped' });
+      if (leveling) return json(res, 409, { error: 'Still measuring another song' });
+      leveling = true;
+      try {
+        if (route === '/api/levels/check') return json(res, 200, await planSessionLevels(s.file));
+        if (route === '/api/levels/set') {
+          const r = await setLevels(s.file);
+          log(`Set levels of ${path.basename(s.file)}`);
+          return json(res, 200, r);
+        }
+      } finally {
+        leveling = false;
       }
       return json(res, 404, { error: 'not found' });
     } catch (err) {
