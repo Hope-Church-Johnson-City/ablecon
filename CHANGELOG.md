@@ -4,6 +4,16 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.20.1
+
+- Fix: Session Builder's changes to the open set (Separate, Join, Move, Remove, Sections, Swap) now find
+  the saved set in your MultiTracks folder (Sessions & Temps and Songs) as well, not only through
+  Spotlight. Spotlight knew only 132 of the 347 sets on the MultiTracks drive on Jeremy's Mac, and another
+  Mac may not index the drive at all; then Ablecon said it couldn't find the set saved.
+- Fix: Collect All (Prep songs, Build Sundays, Swap) no longer lists a sound as "not on the drive" when
+  the file it names is somewhere this Mac doesn't have (another Mac's User Library) but the set's own copy
+  is already inside the project. It uses that copy, as Live does.
+
 ## 1.20.0
 
 - **A stopped song's stems no longer ring into the next song.** If you stop part-way through a song that

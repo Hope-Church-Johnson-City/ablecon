@@ -649,6 +649,23 @@ drive (its rules are in `HOPE MULTITRACKS WORKFLOW.md` there).
   (121 of 139; the script couldn't do the other 18 either). The tests compare it with a copy of the
   script (`test/fixtures/prep_session.py`).
 
+### Session Builder from another Mac, and the church computer
+
+- **Prep songs, Build Sundays and Swap** need only the MultiTracks drive: the reference song, the template
+  and the newest finished Sunday are all on it, and nothing else (no Python, no scripts) is needed. If the
+  drive has another name there, set **Prep songs → MultiTracks folder** once.
+- **Each Sunday's project folder is self-contained:** every sound the set uses (stems, Guide, click sounds)
+  is inside it (checked on the five Sundays from 11/29 to Christmas Eve), so copying the folder to the
+  church computer's internal drive takes everything with it. Build Sundays, Swap and Collect All keep it
+  that way.
+- **Finding the saved set** for the changes in **This set**: Ablecon looks through the MultiTracks folder
+  (Sessions & Temps and Songs) as well as Spotlight, so it works on a Mac that doesn't index the drive. On
+  the church computer, where the Sundays are copied to the internal drive, Spotlight finds them (or Ablecon
+  looks in Desktop, Music and Documents).
+- **Kept on each Mac:** the Shepherd key, tempos and keys, and the sections taken out and songs swapped
+  (Put back and Swap back show on the Mac where you made the change; their backups are in the project's
+  Backup folder and travel with it).
+
 ### One setlist per Live set
 
 Each Live set gets its own setlist. Live doesn't tell a script which file is open, so Ablecon recognises
