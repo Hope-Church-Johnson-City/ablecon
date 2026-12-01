@@ -1205,7 +1205,7 @@ async function checkLevels(s) {
     box.replaceChildren(
       el('h3', {}, s.name),
       ...levelLines(p),
-      nothing ? el('span', {}, 'Already at the right level: nothing to change.') : null,
+      ...(nothing ? [el('span', {}, 'Already at the right level: nothing to change.')] : []),
       el('div', { class: 'row-btns' },
         el('button', { type: 'button', class: 'ghost', onclick: () => box.classList.add('hidden') }, 'Cancel'),
         nothing ? null : el('button', { type: 'button', onclick: () => applyLevels(s) }, 'Set levels')),

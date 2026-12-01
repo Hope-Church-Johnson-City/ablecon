@@ -848,7 +848,7 @@ async function main() {
     $('#builder').close();
     const ok = shown && filtered && item === 'Old Song-C-4:4-70Old Song-Album-C-70.00bpmCheck…'
       && checked.includes("Main's loudest point now: −12.0 dB (measured on 1 track that is ON)") && checked.includes('Change: +6.0 dB on the one instrument track')
-      && checked.includes('Loudest point after: −6.0 dB') && asked.length === 1 && /Close it in Ableton first/.test(asked[0])
+      && checked.includes('Loudest point after: −6.0 dB') && !checked.includes('null') && asked.length === 1 && /Close it in Ableton first/.test(asked[0])
       && done.startsWith('Levels set: Old Song-C-4:4-70') && done.includes('Backup folder');
     return ok || [shown, filtered, item, checked, asked.length, done].join(' | ');`);
   const levelBackups = await readdir(path.join(oldSong, 'Backup')).catch(() => []);
