@@ -1061,6 +1061,98 @@ $('#shepherdSave').onclick = () => {
 $('#builderBtn').onclick = () => {
   $('#builder').showModal();
   renderBuilder();
+  if (!$('#builderPrep').classList.contains('hidden')) loadPrep();
+};
+document.querySelectorAll('[data-btab]').forEach((b) => {
+  b.onclick = () => {
+    document.querySelectorAll('[data-btab]').forEach((o) => o.classList.toggle('on', o === b));
+    $('#builderSet').classList.toggle('hidden', b.dataset.btab !== 'set');
+    $('#builderPrep').classList.toggle('hidden', b.dataset.btab !== 'prep');
+    if (b.dataset.btab === 'prep') loadPrep();
+  };
+});
+
+// ---- Session Builder: Prep songs (src/prepsongs.ts) ----
+
+async function prepCall(route, body) {
+  const r = await fetch(`/api/prep${route}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || 'something went wrong');
+  return data;
+}
+
+async function loadPrep() {
+  $('#prepStatus').textContent = 'Looking for new songs…';
+  $('#prepList').replaceChildren();
+  try {
+    const p = await prepCall('');
+    if (document.activeElement !== $('#prepRoot')) $('#prepRoot').value = p.root;
+    if (!p.rootFound) { $('#prepStatus').textContent = 'That folder isn\'t there. Is the MultiTracks drive plugged in?'; return; }
+    if (!p.referenceFound) { $('#prepStatus').textContent = `The reference song session isn't there (${p.reference}).`; return; }
+    $('#prepStatus').textContent = p.waiting.length
+      ? `${p.waiting.length} song${p.waiting.length === 1 ? '' : 's'} waiting to be prepped (a MultiTracks download with no session of yours yet).`
+      : 'All songs are prepped. Put a new MultiTracks download in Songs and it shows up here.';
+    $('#prepList').replaceChildren(...p.waiting.map((w) => el('li', { class: 'psong' },
+      el('span', { class: 'pname' }, w.song, el('small', {}, w.folder)),
+      el('button', { type: 'button', class: 'small', onclick: () => previewSong(w) }, 'Prep…'))));
+  } catch (e) {
+    $('#prepStatus').textContent = e.message;
+  }
+}
+
+function reportList(title, items, cls = '') {
+  return items.length ? [el('b', {}, title), el('ul', { class: cls }, items.map((x) => el('li', {}, x)))] : [];
+}
+
+async function previewSong(w) {
+  const box = $('#prepResult');
+  box.classList.remove('hidden');
+  box.replaceChildren(el('span', {}, `Building ${w.song}…`));
+  try {
+    const p = await prepCall('/preview', { dir: w.dir });
+    const r = p.report;
+    const name = el('input', { type: 'text', value: p.name, spellcheck: 'false', 'aria-label': 'Session name' });
+    box.replaceChildren(
+      el('h3', {}, w.song),
+      el('span', {}, `${r.meter} · ${r.tempo} BPM${r.tempoChanges ? ` with ${r.tempoChanges} tempo change${r.tempoChanges === 1 ? '' : 's'}` : ''} · click: ${r.click}`),
+      el('span', {}, `Sections: ${r.sections.join(', ') || 'none'}`),
+      el('span', {}, `ON: ${r.on.join(', ')}`),
+      el('span', {}, `OFF (the band plays these): ${r.off.join(', ') || 'none'}`),
+      ...reportList('Check:', r.check, 'check'),
+      el('label', {}, 'Save as', name),
+      el('div', { class: 'row-btns' },
+        el('button', { type: 'button', class: 'ghost', onclick: () => box.classList.add('hidden') }, 'Cancel'),
+        el('button', { type: 'button', onclick: () => saveSong(w, name.value) }, 'Prep and save')),
+    );
+  } catch (e) {
+    box.replaceChildren(el('b', {}, w.song), el('span', {}, e.message));
+  }
+}
+
+async function saveSong(w, name) {
+  const box = $('#prepResult');
+  try {
+    const r = await prepCall('/run', { dir: w.dir, name });
+    box.replaceChildren(
+      el('h3', {}, `Saved: ${r.name}`),
+      el('span', {}, `Next to MultiTrack.als in ${w.folder}. Collect All done: ${r.collected + r.samplesCopied ? `${r.collected + r.samplesCopied} sound file${r.collected + r.samplesCopied === 1 ? '' : 's'} copied into its Samples folder` : 'its Samples folder already had every sound'}, and the session uses only files inside the song's folder.`),
+      el('span', {}, 'Open it in Ableton and have a look: the tracks that are ON and OFF, the Sections, and the click at the start and the Ending.'),
+      ...reportList('Check:', r.check, 'check'),
+    );
+    toast(`Prepped ${r.name}`);
+    loadPrep();
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+$('#prepRootSave').onclick = async () => {
+  try {
+    await prepCall('/config', { root: $('#prepRoot').value });
+    loadPrep();
+  } catch (e) {
+    toast(e.message, 'error');
+  }
 };
 $('#shepherdForget').onclick = () => send('shepherdKey', { apiKey: null });
 $('#shepherdCheck').onclick = () => {

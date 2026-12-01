@@ -482,6 +482,52 @@ How it works, and the one thing to do first:
 Checked on a copy of Jeremy's Dec 6 set (He Who Is To Come / All Hail King Jesus): STOP at 1336, the
 rest 20 beats later, the tempo lane moved with it, and Live reopened the set by itself.
 
+### A song session on its own
+
+A song session (one song, as **Prep songs** makes it) has locators for its sections (Count Off, Intro,
+Verse 1, Chorus, … Ending), no STOP and no key in brackets. Ablecon shows it as one song, **Song session**,
+with those sections, rather than a song per locator. It counts as a song session when there's no STOP or
+`--`, no key in brackets, at least three locators, nearly all named like sections, and a verse, chorus or
+bridge among them; anything else is read as before.
+
+### Session Builder: Prep songs
+
+The **Prep songs** tab in **Session Builder** makes new MultiTracks downloads into song sessions the
+Hope Church way: Ablecon's version of the `prep_session.py` script in **Claude Tools** on the MultiTracks
+drive (its rules are in `HOPE MULTITRACKS WORKFLOW.md` there).
+
+- **Where:** the MultiTracks folder (default `/Volumes/SanDisk Extreme/Hope Church MutiTracks`, changeable
+  in the tab). A song is waiting when its download folder under `Songs` (the one holding `MultiTrack.als`)
+  has no other session yet.
+- **The reference:** every song is built from `All Hail King Jesus-E-4:4-74.als` (its tracks, devices,
+  click sounds).
+- **What it makes:**
+  - the stems (not MultiTracks' Click Track), named, coloured, warped, ON or OFF by name: the band
+    plays drums, bass, synth bass, AG, piano, electric piano, the keys group and the vocals, so those are
+    OFF;
+  - the **Sections** track: one clip per locator;
+  - **Click Foundations** until the Ending marker: eighth notes with an accent every 2 beats at 82 BPM
+    or slower, quarter notes at 85 or faster, eighths by dotted quarters in 6/8;
+  - the tempo map (with warp markers at every change), the meter and the locators;
+  - the click sounds, copied into the song's own Samples folder;
+  - then a **Collect All**, as Live's File → Collect All and Save does: every sound file the session uses
+    from outside the song's folder (the click sounds in Click and Guide Samples, the click rack's blank
+    freezes) is copied into the song's `Samples/Imported` (with its `.asd`) and the session uses the copy.
+    Presets (`.adg`) aren't samples and stay as they are;
+  - the song folder must be an Ableton project (it has an `Ableton Project Info` folder, as every
+    MultiTracks download does): the session finds its stems relative to it. If it's missing, Ablecon
+    adds the reference song's and says so (without it Live reports the media files missing).
+- **Before saving** it shows all that, plus what to check: a track name it doesn't know that it turned
+  ON, a stem shorter than the others, tempo changes. It suggests the name `<Song>-<Key>-<meter>-<bpm>.als`
+  (`… Take Tempo.als` when the tempo changes), which you can change, and saves next to `MultiTrack.als`,
+  never over an existing session.
+- **What it won't do** (as the script didn't): meters other than 4/4 and 6/8, 6/8 with 3/8 bars, already
+  warped stems with tempo changes, and `.m4a` stems (those were consolidated to WAV by hand). It says so,
+  "needs a manual look".
+- **Checked:** on every MultiTracks download on the drive, Ablecon built exactly what the script built
+  (121 of 139; the script couldn't do the other 18 either). The tests compare it with a copy of the
+  script (`test/fixtures/prep_session.py`).
+
 ### One setlist per Live set
 
 Each Live set gets its own setlist. Live doesn't tell a script which file is open, so Ablecon recognises

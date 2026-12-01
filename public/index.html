@@ -178,8 +178,23 @@
   <dialog id="builder">
     <form method="dialog" class="settings">
       <h2>Session Builder</h2>
+      <div class="seg builder-tabs" role="tablist" aria-label="Session Builder">
+        <button type="button" data-btab="set" class="on" role="tab">This set</button>
+        <button type="button" data-btab="prep" role="tab">Prep songs</button>
+      </div>
+      <div id="builderSet" class="btab">
       <p class="hint">The songs in the Live set, in order. <b>Separate</b> puts a STOP between two songs that run into each other, <b>Join</b> lets them run together, <b>−1 bar / +1 bar</b> change the silence between songs, <b>↑ ↓</b> move a song and <b>Remove</b> takes it out. Everything that belongs to a song (stems, Sections, click, guide, locators and tempo) goes with it. Save the set in Live first (⌘S); Live opens it again afterwards, and the set as it was is kept in its Backup folder. Only while Live is stopped.</p>
       <ol id="builderList" class="builder-list"></ol>
+      </div>
+      <div id="builderPrep" class="btab hidden">
+        <p class="hint">New songs from MultiTracks, made into song sessions the Hope Church way (as in your HOPE MULTITRACKS WORKFLOW): stems with the band's tracks off, Sections, Click Foundations, the tempo map and the click sounds. Ablecon saves the new session next to MultiTrack.als and never saves over a session.</p>
+        <label>MultiTracks folder
+          <span class="prep-root"><input id="prepRoot" type="text" autocomplete="off" spellcheck="false"><button type="button" id="prepRootSave" class="small ghost">Save</button></span>
+        </label>
+        <p class="hint" id="prepStatus"></p>
+        <ol id="prepList" class="builder-list"></ol>
+        <div id="prepResult" class="prep-result hidden"></div>
+      </div>
       <div class="row-btns">
         <span></span>
         <button value="close">Done</button>

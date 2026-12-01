@@ -4,6 +4,21 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.13.0
+
+- **Prep songs** (a new tab in **Session Builder**): new MultiTracks downloads on the MultiTracks drive
+  are made into song sessions the Hope Church way, as the prep_session.py script did: the stems with the
+  band's tracks off, coloured and warped, the Sections track, Click Foundations (eighths at 82 BPM or
+  slower, quarters at 85 or faster, 6/8 by dotted quarters) until the Ending, the tempo map and the click
+  sounds, then a **Collect All** (every sound file the session uses is copied into the song's own
+  Samples/Imported, so nothing points outside the song's folder). Ablecon shows what it will make and what to check, suggests the name
+  (`Song-Key-4:4-74.als`, "Take Tempo" when the tempo changes), and saves it next to MultiTrack.als, never
+  over a session. Songs the script couldn't do (other meters, .m4a stems) are flagged for a manual look.
+  It builds exactly what the script built: checked on every MultiTracks song on the drive.
+- **A song session opened in Live** (one song on its own, with section locators like Count Off, Verse 1,
+  Chorus … Ending and no STOP) is now one song with those sections in Ablecon. Before, Ablecon read every
+  section as a song running into the next, so playback jumped to a cued "Chorus" at a section's end.
+
 ## 1.12.0
 
 - **Session Builder does more.** Besides **Separate**:

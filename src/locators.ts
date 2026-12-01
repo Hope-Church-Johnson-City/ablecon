@@ -10,6 +10,11 @@
 // Plain style (no locator starts with "*"):
 //   every locator   starts a song, named after the locator
 //
+// A song session (one MultiTracks song on its own, as Session Builder's Prep songs makes it): its
+// locators are the song's sections (Count Off, Intro, Verse 1, Chorus, … Ending), with no STOP and no
+// key in brackets. It's read as one song ("Song session") with those sections, not as a song per
+// locator running into the next.
+//
 // In both styles:
 //   -- or STOP      ends the current song, and playback stops there. Without one, a song
 //                   ends where the next one starts and playback runs straight on into it.
@@ -26,7 +31,24 @@ import type { Cue, Section, Song } from './types.ts';
 export interface ParseResult {
   songs: Song[];
   warnings: string[];
-  style: 'marked' | 'plain';
+  style: 'marked' | 'plain' | 'song';
+}
+
+/** Names MultiTracks (and Jeremy) give sections. */
+const SECTION_NAME = /^(count ?off|count ?in|click|intro|verse|pre[- ]?chorus|chorus|post[- ]?chorus|bridge|tag|outro|ending|end|interlude|instrumental|turnaround|turn|vamp|refrain|breakdown|break|build|hook|solo|reprise|coda|exhortation|spontaneous|rap|channel|mid[- ]?section)\b/i;
+export const SONG_SESSION_NAME = 'Song session';
+
+/**
+ * A song session: plain locators (none starting with "*"), no STOP or "--", no key in brackets, and
+ * nearly all of them named like sections, a verse, chorus or bridge among them.
+ */
+export function isSongSession(cues: Cue[]): boolean {
+  if (detectStyle(cues) === 'marked') return false;
+  if (cues.some((c) => classify(c.name).kind === 'end')) return false;
+  const named = cues.map((c) => c.name.trim()).filter((n) => n && !n.startsWith('//'));
+  if (named.length < 3 || named.some((n) => splitKey(n).key)) return false;
+  const sections = named.filter((n) => SECTION_NAME.test(n));
+  return sections.length >= named.length * 0.75 && named.some((n) => /^(verse|chorus|bridge)/i.test(n));
 }
 
 /** A clip on the sections track. */
@@ -65,6 +87,13 @@ export function songIdFor(name: string, occurrence: number): string {
  * @param sectionClips clips on the sections track, if the set has one
  */
 export function parseLocators(cues: Cue[], setEnd: number, sectionClips: SectionClip[] = []): ParseResult {
+  if (isSongSession(cues)) {
+    // One song from the first locator (or the start), its sections named after the locators.
+    const named = cues.filter((c) => c.name.trim() && !c.name.trim().startsWith('//'));
+    const start = Math.min(0, ...named.map((c) => c.time));
+    const r = parseLocators([{ name: `*${SONG_SESSION_NAME}`, time: start }, ...named], setEnd, sectionClips);
+    return { ...r, style: 'song' };
+  }
   const style = detectStyle(cues);
   const warnings: string[] = [];
   const items = cues
