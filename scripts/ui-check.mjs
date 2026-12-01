@@ -784,6 +784,31 @@ async function main() {
     const ok = setHidden && back && /^New SongNew Song-Album-G-72\.00bpmPrep…$/.test(item) && /ablecon-ui-prep-/.test(root) && /^New SongSTOP: MultiTrack\\.als in New Song-Album-G-72\\.00bpm isn't a Live set Ablecon can read - needs a manual look$/.test(result);
     return ok || [setHidden, back, item, root, result].join(' | ');`);
 
+  await check('Session Builder\'s Build Sundays tab reads the email: services, songs, keys, notes, and what isn\'t ready', `
+    tap($('#builderBtn'));
+    await until(() => $('#builder').open);
+    tap($('[data-btab=sundays]'));
+    const shown = !$('#builderSundays').classList.contains('hidden') && $('#builderPrep').classList.contains('hidden') && $('#builderSet').classList.contains('hidden');
+    $('#sundayEmail').value = [
+      'Here are the sets.',
+      'Sunday, December 6',
+      '1. New Song (A), fade into next song',
+      'https://www.multitracks.com/songs/Artist/Album/New-Song/',
+      '2. Missing Song (B). Fade out early.',
+      'https://www.multitracks.com/songs/Nobody/Nothing/Missing-Song/',
+    ].join(String.fromCharCode(10));
+    tap($('#sundayRead'));
+    await until(() => $$('#sundayList .sunday').length === 1);
+    const box = $('#sundayList .sunday');
+    const text = box.textContent;
+    const selects = [...box.querySelectorAll('select')].map((x) => x.value + (x.disabled ? '-' : '+'));
+    const build = box.querySelector('h3 button');
+    $('#builder').close();
+    const ok = shown && text.includes('Sunday 12 06 ') && text.includes('1. New Song (A)') && text.includes("isn't prepped yet (Prep songs)")
+      && text.includes('no MultiTracks download on the drive matches "Missing Song"') && text.includes('Do by hand: Fade out early.')
+      && JSON.stringify(selects) === JSON.stringify(['flow+', 'stop-']) && build.disabled && build.textContent === 'Build';
+    return ok || [shown, text, JSON.stringify(selects), build && build.disabled].join(' | ');`);
+
   record('Session Builder asked for those changes, for the right songs', JSON.stringify(changed) === JSON.stringify([
     { do: 'gap', song: 1, beats: 4 }, { do: 'gap', song: 1, beats: -4 }, { do: 'join', song: 1 }, { do: 'remove', song: 0 },
   ]), JSON.stringify(changed));

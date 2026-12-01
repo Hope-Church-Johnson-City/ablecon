@@ -4,6 +4,18 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.14.0
+
+- **Build Sundays** (a new tab in **Session Builder**): paste Cameron's set email and Ablecon builds each
+  service in Sessions & Temps (`Sunday MM DD YY`, `Christmas Eve 12 24 26`), as the build_sunday.py
+  script did: each song's prepped session found from its MultiTracks link, the songs in order with their
+  stems in a group, "fade/go straight into next song" running into the next at its Ending, a STOP
+  otherwise, the click carrying on after the last song, the click sounds and a Collect All, and the stems
+  copied in. You can change what follows each song before building; notes it can't do ("fade the tracks
+  out early") are shown to do by hand. One change from the script: the stems keep their own keys, and
+  Ablecon sets the keys from Shepherd. It never builds over a session that's already there.
+  It builds exactly what the script built: checked on all four December services.
+
 ## 1.13.0
 
 - **Prep songs** (a new tab in **Session Builder**): new MultiTracks downloads on the MultiTracks drive
