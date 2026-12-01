@@ -226,3 +226,29 @@ test('PANIC while stopped does nothing but say so', async () => {
     done();
   }
 });
+
+test('Oh CRAP! is left as it was: resuming into the next song mutes nothing (the stopped-song muting of 1.20.0 is only for Stop)', async () => {
+  const { fake, controller, until, done } = await setup();
+  try {
+    // First runs straight into Second, and First's Bass rings 8 beats into it.
+    fake.set.cues = fake.set.cues.filter((c) => c.name !== '--');
+    fake.set.tracks[4].clips[0].end = 48;
+    fake.pushChanged('cues');
+    await until(() => controller.songs.length === 2 && controller.songs[0].end === 40);
+    await controller.start(controller.songs[0].id);
+    fake.set.beats = 20; // in First's last section: Oh CRAP! gets Second ready
+    fake.pushPosition();
+    await until(() => controller.position.beats === 20 && controller.position.playing);
+    await controller.pressPanic();
+    assert.deepEqual(controller.snapshot().panic, { phase: 'stopped', resume: 'Second' });
+    await controller.pressPanic();
+    assert.equal(fake.set.playing, true);
+    assert.equal(fake.set.beats, 40, 'Second plays');
+    await new Promise((r) => setTimeout(r, 100));
+    assert.deepEqual([...(fake as unknown as { muted: Set<number> }).muted], [], 'nothing muted by Ablecon');
+    assert.equal(controller.bleed, null);
+    assert.equal(controller.panicPhase, 'idle');
+  } finally {
+    done();
+  }
+});
