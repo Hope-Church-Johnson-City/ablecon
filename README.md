@@ -553,8 +553,8 @@ bridge among them; anything else is read as before.
 In the **This set** tab, **Swap** on a song changes it for another prepped song (a song changed after
 the Sunday was built).
 
-- **Swap** opens a list of the prepped song sessions on the MultiTracks drive (the same list as
-  **Levels**); type in it to find one, then **Swap in**. Ablecon asks first.
+- **Swap** opens a list of the prepped song sessions on the MultiTracks drive; type in it to find one,
+  then **Swap in**. Ablecon asks first.
 - The old song's block comes out (from its locator to the next song's) with its group of stems, and the
   new song goes in where it was **exactly as Build Sundays puts a song in**: a group like the old one's,
   its stems (copied into the project's MultiTracks folder first, never over another file), its Guide,
