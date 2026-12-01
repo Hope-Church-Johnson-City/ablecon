@@ -876,3 +876,24 @@ test('button commands: mute and solo a track by name', async () => {
     done();
   }
 });
+
+test('a key stepped back to 0 puts the stems back to 0 when applied, then is off (no Off button since 1.17.1)', async () => {
+  const { fake, controller, client, done } = await setup();
+  try {
+    await client.start();
+    await until(() => controller.songs.length === 2);
+    await controller.setKey('second', -3);
+    await controller.cue('second');
+    assert.equal(fake.set.tracks[1].clips[1].pitch, -3);
+    await controller.setKey('second', 0);
+    assert.equal(controller.snapshot().rows.find((r) => r.songId === 'second')!.semitones, 0, 'still to be applied');
+    await controller.cue('second');
+    assert.equal(fake.set.tracks[1].clips[1].pitch, 0, 'the stems are back in their own key');
+    assert.equal(fake.set.tracks[2].pitchDevices[0].params[1].value, 0, 'Pitch device back to 0');
+    assert.equal(controller.snapshot().rows.find((r) => r.songId === 'second')!.semitones, null, 'and Ablecon no longer manages the key');
+    await controller.cue('first');
+    assert.equal(fake.set.tracks[1].clips[1].pitch, 0);
+  } finally {
+    done();
+  }
+});

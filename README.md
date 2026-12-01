@@ -355,8 +355,11 @@ a key and its neighbour (A or E).
   was too close to call between A and E, so the locator's A was kept.
 
 Use − / + to pick a key change from −12 to +12 semitones. If the song's locator has its key in brackets,
-the page shows the result, e.g. **G → A**. **Off** means Ablecon leaves the song's pitch
-alone. When the song is cued or started, Ablecon:
+the page shows the result, e.g. **G → A**. A song you haven't changed shows where it is (0, or the
+Transpose you set in Live yourself) and Ablecon leaves its pitch alone; − and + step from there. There's
+no Off button (since 1.18.0): step back to 0 to undo a change. When the song is next cued (or you press
+**Apply**) its stems go back to their own key, and from then on Ablecon leaves its pitch alone again.
+When the song is cued or started, Ablecon:
 
 - sets **Transpose** (`pitch_coarse`) on every **warped audio clip** that **starts inside the song**, on
   every track, to the chosen number of semitones;

@@ -242,14 +242,17 @@ async function main() {
     await until(() => /Still Waters · plays straight on/.test($('#upNext').textContent));
     return true;`);
 
-  await check('key change shows the new key (Bb → B) and can be turned off', `
+  // (Since 1.17.1 there's no Off button: stepping back to 0 is how a key change is undone.)
+  await check('key change shows the new key (Bb → B); stepping back to 0 undoes it; no Off button', `
     tap($('#editBtn'));
     await wait(50);
+    const untouched = rows()[1].querySelector('.stepper output').textContent;
     tap(rows()[1].querySelector('[aria-label="Key up"]'));
     await until(() => rowTags(1)[0] === 'Bb → B');
-    tap(rows()[1].querySelector('button[title="Stop managing the key of this song"]'));
-    await until(() => rowTags(1)[0] === 'Bb');
-    return true;`);
+    tap(rows()[1].querySelector('[aria-label="Key down"]'));
+    await until(() => rowTags(1)[0] === 'Bb' && rows()[1].querySelector('.stepper output').textContent === '0 (Bb)');
+    const offButton = [...rows()[1].querySelectorAll('.stepper button')].map((b) => b.textContent);
+    return (untouched === '0 (Bb)' && JSON.stringify(offButton) === JSON.stringify(['−', '+', 'Apply'])) || [untouched, JSON.stringify(offButton)].join(' | ');`);
 
   // The window size where the bug showed up (setlist column about 430px wide).
   for (const [w, h] of [[1100, 900], [1280, 900], [375, 812]]) {
@@ -268,15 +271,16 @@ async function main() {
         await wait(250);
         where.push(at(plus()) + ' / ' + at(minus()));
       }
-      tap(rows()[0].querySelector('button[title="Stop managing the key of this song"]'));
-      await until(() => rows()[0].querySelector('.stepper output').textContent === 'off');
+      // Back to 0 (there's no Off button since 1.17.1).
+      tap(plus());
+      await until(() => /^0( |$)/.test(rows()[0].querySelector('.stepper output').textContent));
       where.push(at(plus()) + ' / ' + at(minus()));
-      // Nothing in the song's box may stick out of it (with the key on, Off and Apply showing).
+      // Nothing in the song's box may stick out of it (with the key on, Apply showing).
       tap(plus());
       await wait(250);
       const li = rows()[0].getBoundingClientRect();
       const out = [...rows()[0].querySelectorAll('button, input, output, .tag')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.right > li.right + 0.5 || r.left < li.left - 0.5); }).map((e) => e.textContent || e.tagName);
-      tap(rows()[0].querySelector('button[title="Stop managing the key of this song"]'));
+      tap(minus());
       await wait(250);
       tap($('#editBtn'));
       if (out.length) return 'sticking out of the song box: ' + out.join(', ');

@@ -4,8 +4,12 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
-## 1.17.1
+## 1.18.0
 
+- **No more Off button for keys.** A song whose key you haven't changed shows where it is (0, or the
+  Transpose you set in Live), not "off". To undo a key change, step it back to 0: when the song is next
+  cued (or you press Apply), its stems go back to their own key and Ablecon stops managing it, as Off
+  did.
 - Fix: the Key − and + buttons now step from the key the song is in at that moment. A song whose stems
   you had transposed in Live by hand (recorded in A, moved up 2 in Live, shown as B) went one step from
   A (A#) instead of from B (C). Now + gives C, and − gives Bb.

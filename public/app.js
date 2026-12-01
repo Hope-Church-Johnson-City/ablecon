@@ -480,13 +480,14 @@ function keyStepper(row) {
   const from = value ?? (row.liveTranspose || 0);
   return el('span', { class: 'stepper' },
     el('label', {}, 'Key'),
-    // − value + stay together; Off and Apply may go to the next line on a narrow screen.
+    // − value + stay together; Apply may go to the next line on a narrow screen.
+    // No Off button (1.17.1, Jeremy): a song nobody changed shows where it is (0, or Live's own Transpose),
+    // and stepping back to 0 turns it off once applied.
     el('span', { class: 'knob' },
-      el('button', { class: 'small', disabled: value !== null && value <= -12, onclick: () => set(from - 1), 'aria-label': 'Key down' }, '−'),
-      el('output', {}, value === null ? 'off' : row.originalKey ? `${keyText(value)} (${row.playedKey})` : keyText(value)),
-      el('button', { class: 'small', disabled: value !== null && value >= 12, onclick: () => set(from + 1), 'aria-label': 'Key up' }, '+')),
-    // Off and Apply always take their space (hidden while the key is off) so nothing shifts.
-    el('button', { class: `small ghost${value === null ? ' reserve' : ''}`, disabled: value === null, 'aria-hidden': value === null ? 'true' : null, onclick: () => set(null), title: 'Stop managing the key of this song' }, 'Off'),
+      el('button', { class: 'small', disabled: from <= -12, onclick: () => set(from - 1), 'aria-label': 'Key down' }, '−'),
+      el('output', {}, row.originalKey ? `${keyText(from)} (${row.playedKey})` : keyText(from)),
+      el('button', { class: 'small', disabled: from >= 12, onclick: () => set(from + 1), 'aria-label': 'Key up' }, '+')),
+    // Apply always takes its space (hidden while the key is off) so nothing shifts.
     el('button', { class: `small${value === null ? ' reserve' : ''}`, disabled: value === null, 'aria-hidden': value === null ? 'true' : null, onclick: () => send('applyKey', { songId: row.songId }) }, 'Apply'),
   );
 }

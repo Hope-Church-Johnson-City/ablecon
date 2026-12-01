@@ -113,7 +113,9 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
 - Tracks panel: groups fold, current song's group opens (fuzzy name match), Sections hidden, M and S
   buttons per track and group, Clear solos.
 - Edit mode: controls never move when a value changes (Key on its own fixed line, fixed-width value,
-  Off/Apply space always reserved, fixed-shape title row); nothing sticks out of a song box.
+  Apply space always reserved, fixed-shape title row); nothing sticks out of a song box. 1.18.0 (Jeremy):
+  no Off button; untouched shows its value (0 or Live's Transpose, `liveTranspose`) and − / + step from it;
+  a key of 0 becomes null (off) once fully applied (`applyKey`).
 - Stream Deck: the Companion module in `companion-module/` (Companion 5.1+, module API 2.2): presets,
   actions, feedbacks and variables, tested in `test/companion.test.mjs` with the real module class
   under a stand-in Companion; Ablecon's button commands (next/previous song, song/section number,

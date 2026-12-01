@@ -893,6 +893,11 @@ export class Controller extends EventEmitter<ControllerEvents> {
       error: errors.length ? errors.join('; ') : null,
     });
     if (later.length > 0) this.notice('info', `Key for "${song.name}" will finish applying when Live stops.`);
+    if (semitones === 0 && later.length === 0 && errors.length === 0 && !(opts.clipsOnly && plan.deviceOps.length)) {
+      // Back at 0 and done: the stems are in their own key again, so Ablecon stops managing it (as Off
+      // did; there's no Off button since 1.17.1). A Shepherd mark stays.
+      await this.save(setlist.setSemitones(this.file, songId, null));
+    }
     if (now.length) void this.readTransposes();
     if (errors.length) this.notice('error', `Some key changes failed: ${errors[0]}`);
     this.emit('state');
