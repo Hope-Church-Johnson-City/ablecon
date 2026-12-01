@@ -84,7 +84,7 @@ async function load(p: string): Promise<XmlElement> {
   return parseXml(gunzipSync(await fs.readFile(p)).toString('utf8'));
 }
 
-function songInfo(songRoot: XmlElement) {
+export function songInfo(songRoot: XmlElement) {
   const ls = find(songRoot, 'LiveSet')!;
   const m = find(ls, 'MainTrack')!;
   const mx = find(m, 'DeviceChain/Mixer')!;
@@ -144,6 +144,153 @@ function fixSlots(t: XmlElement, n: number) {
       lst.children.push(nw);
     }
   }
+}
+
+/** What placing one song needs from the set it goes into (the builder's, or a set a song is swapped into). */
+export interface PlaceContext {
+  tracks: XmlElement; // LiveSet/Tracks: the song's group and stems are added at the end
+  shared: Record<string, XmlElement>; // the Sections, Click Foundations and Guide tracks
+  gref: XmlElement; // a group track to copy for the song's group
+  nscenes: number;
+  renumber: (el: XmlElement) => void; // new pointee ids
+  nextTrackId: () => number;
+  clipId: (track: string) => number;
+  retarget: (c: XmlElement, sdir: string) => void; // where the clip's sound file will be
+}
+
+/**
+ * Puts one song into the set at `pos`, as build_sunday.py did for each song: its group and stems,
+ * its Guide, click and Sections clips on the shared tracks, and its tempo map and locators (returned).
+ * `next` is where the next song starts.
+ */
+export async function placeSong(ctx: PlaceContext, song: SetSong, pos: number, o: { last: boolean; transpose: boolean; report: string[] }) {
+  const { last, transpose, report } = o;
+  const sp = song.session;
+  const info = songInfo(await load(sp));
+  const sdir = path.dirname(sp);
+  const mk = /-([A-G][b#]?m?)-[\d.]+bpm$/.exec(path.basename(sdir)); // the MultiTracks folder's key is the real one
+  const fk = /-([A-G][b#]?m?)-\d/.exec(path.basename(sp));
+  const sessKey = song.session_key || (mk ? mk[1] : fk?.[1]);
+  if (!sessKey) throw new Error(`STOP: can't tell the key of ${path.basename(sp)}`);
+  const semis = transpose ? keyShift(sessKey, song.key, (s) => report.push(s)) : 0;
+  const shownKey = transpose ? song.key : sessKey;
+  const flow = (song.after ?? 'stop') === 'flow' && !last;
+  if (flow && info.ending === null) throw new Error(`STOP: ${song.title} has no Ending marker to flow from`);
+  const cut = flow ? pos + info.ending! : null; // where guide/click/sections stop
+  // --- tempo
+  const tempo: Array<[number, number]> = [];
+  const locs: Array<[number, string]> = [];
+  tempo.push([pos, info.tempo[0][1]]);
+  for (const [t_, v] of info.tempo.slice(1)) {
+    if (t_ < 0) continue;
+    if (cut !== null && pos + t_ >= cut - 1e-9) continue;
+    tempo.push([pos + t_, v]);
+  }
+  locs.push([pos, `${song.title} (${shownKey})`]);
+  // --- group track
+  const g = clone(ctx.gref);
+  ctx.renumber(g);
+  const gid = String(ctx.nextTrackId());
+  setAttr(g, 'Id', gid);
+  setValue(g, 'Name/EffectiveName', song.title);
+  setValue(g, 'Name/UserName', song.title);
+  setValue(g, 'Color', 14);
+  setValue(g, 'TrackUnfolded', 'false');
+  fixSlots(g, ctx.nscenes);
+  ctx.tracks.children.push(g);
+  let nstem = 0;
+  for (const st of info.tracks) {
+    const n = nameOf(st);
+    if (st.tag === 'AudioTrack' && n.toLowerCase() === 'guide') {
+      for (const c0 of clipsOf(st)) {
+        const c = shiftClip(clone(c0), pos, cut);
+        if (!c) continue;
+        setAttr(c, 'Id', String(ctx.clipId('Guide')));
+        ctx.retarget(c, sdir);
+        find(ctx.shared.Guide, SEQ.AudioTrack)!.children.push(c);
+      }
+      continue;
+    }
+    if (st.tag === 'MidiTrack' && (n === 'Sections' || n === 'Click Foundations')) {
+      for (const c0 of clipsOf(st)) {
+        const c = shiftClip(clone(c0), pos, cut);
+        if (!c) continue;
+        setAttr(c, 'Id', String(ctx.clipId(n)));
+        find(ctx.shared[n], SEQ.MidiTrack)!.children.push(c);
+      }
+      continue;
+    }
+    if (st.tag !== 'AudioTrack') {
+      report.push(`   ! skipped ${st.tag} "${n}" in ${song.title}`);
+      continue;
+    }
+    const t = clone(st);
+    ctx.renumber(t);
+    setAttr(t, 'Id', String(ctx.nextTrackId()));
+    setValue(t, 'TrackGroupId', gid);
+    const r = find(t, 'DeviceChain/AudioOutputRouting')!;
+    setValue(r, 'Target', 'AudioOut/GroupTrack');
+    setValue(r, 'UpperDisplayString', 'Group');
+    setValue(r, 'LowerDisplayString', '');
+    for (const env of iter(t, 'AutomationEnvelope')) {
+      for (const x of find(env, 'Automation/Events')!.children) {
+        if (Number(attr(x, 'Time')) >= 0) setAttr(x, 'Time', fnum(Number(attr(x, 'Time')) + pos));
+      }
+    }
+    for (const c of clipsOf(t)) {
+      shiftClip(c, pos);
+      setValue(c, 'PitchCoarse', String(Math.trunc(num(c, 'PitchCoarse')) + semis));
+      ctx.retarget(c, sdir);
+    }
+    fixSlots(t, ctx.nscenes);
+    ctx.tracks.children.push(t);
+    nstem++;
+  }
+  let end = pos + info.end;
+  if (last && info.ending !== null) {
+    // keep the click going after the last song: a copy of its click starting where its click stops
+    // (Ending marker), up to the copy's last click; the final STOP goes there (Jeremy's Sundays)
+    const e = pos + info.ending;
+    const ck = find(ctx.shared['Click Foundations'], SEQ.MidiTrack)!;
+    const mine = ck.children.filter((c) => num(c, 'CurrentStart') >= pos - 1e-9);
+    for (const c of mine) {
+      if (num(c, 'CurrentStart') >= e - 1e-9) remove(ck, c);
+      else if (num(c, 'CurrentEnd') > e) setValue(c, 'CurrentEnd', fnum(e));
+    }
+    let notesEnd = 0;
+    for (const st of info.tracks) {
+      if (st.tag !== 'MidiTrack' || nameOf(st) !== 'Click Foundations') continue;
+      for (const c of clipsOf(st)) {
+        const nn = [...iter(c, 'MidiNoteEvent')].map((x) => Number(attr(x, 'Time'))).sort((a, b) => a - b);
+        if (!nn.length) continue;
+        const diffs = nn.slice(1).map((b, k) => b - nn[k]).filter((d) => d > 0);
+        const step = diffs.length ? Math.min(...diffs) : 1.0;
+        const sr = find(c, 'Loop/StartRelative');
+        const rel0 = sr ? Number(attr(sr, 'Value')) : 0;
+        const c2 = clone(c);
+        shiftClip(c2, e);
+        const cend = num(c2, 'CurrentStart') + (nn[nn.length - 1] + step - rel0);
+        if (num(c2, 'CurrentEnd') > cend) setValue(c2, 'CurrentEnd', fnum(cend));
+        setAttr(c2, 'Id', String(ctx.clipId('Click Foundations')));
+        ck.children.push(c2);
+        notesEnd = Math.max(notesEnd, num(c2, 'CurrentEnd'));
+      }
+    }
+    if (notesEnd > end) {
+      end = notesEnd;
+      report.push(`   + click continues after the last song until ${fnum(end)}`);
+    }
+  }
+  report.push(`${song.title.padEnd(34)} ${song.key.padStart(3)}  from ${path.basename(sp)}  shift ${semis >= 0 ? '+' : ''}${semis}  ${nstem} stems  `
+    + `${fnum(pos)}-${fnum(end)}  then ${flow ? `FLOW at ${fnum(cut!)} (${info.endingSrc})` : 'STOP'}`);
+  const placed = { title: song.title, key: song.key, sessionKey: sessKey, shift: semis, stems: nstem, start: pos, end, after: (flow ? 'flow' : 'stop') as 'flow' | 'stop', ending: info.endingSrc };
+  let next: number;
+  if (flow) next = cut!;
+  else {
+    locs.push([end, 'STOP']);
+    next = Math.ceil(end / 4 - 1e-9) * 4 + 8; // next bar line + 2 bars
+  }
+  return { tempo, locs, song: placed, next, flow, info };
 }
 
 export interface BuildOptions {
@@ -209,131 +356,19 @@ export async function buildSunday(S: SetList, opts: BuildOptions = {}): Promise<
     setValue(fr, 'Path', path.join(projLocal, 'MultiTracks', dst));
   };
 
+  const ctx: PlaceContext = {
+    tracks, shared, gref, nscenes, renumber,
+    nextTrackId: () => trackId++,
+    clipId: (n) => clipIds[n]++,
+    retarget,
+  };
   for (let i = 0; i < S.songs.length; i++) {
     const song = S.songs[i];
-    const sp = song.session;
-    const info = songInfo(await load(sp));
-    const sdir = path.dirname(sp);
-    const mk = /-([A-G][b#]?m?)-[\d.]+bpm$/.exec(path.basename(sdir)); // the MultiTracks folder's key is the real one
-    const fk = /-([A-G][b#]?m?)-\d/.exec(path.basename(sp));
-    const sessKey = song.session_key || (mk ? mk[1] : fk?.[1]);
-    if (!sessKey) throw new Error(`STOP: can't tell the key of ${path.basename(sp)}`);
-    const semis = opts.transpose ? keyShift(sessKey, song.key, (s) => report.push(s)) : 0;
-    const shownKey = opts.transpose ? song.key : sessKey;
-    const last = i === S.songs.length - 1;
-    const flow = (song.after ?? 'stop') === 'flow' && !last;
-    if (flow && info.ending === null) throw new Error(`STOP: ${song.title} has no Ending marker to flow from`);
-    const cut = flow ? pos + info.ending! : null; // where guide/click/sections stop
-    // --- tempo
-    tempo.push([pos, info.tempo[0][1]]);
-    for (const [t_, v] of info.tempo.slice(1)) {
-      if (t_ < 0) continue;
-      if (cut !== null && pos + t_ >= cut - 1e-9) continue;
-      tempo.push([pos + t_, v]);
-    }
-    locs.push([pos, `${song.title} (${shownKey})`]);
-    // --- group track
-    const g = clone(gref);
-    renumber(g);
-    const gid = String(trackId++);
-    setAttr(g, 'Id', gid);
-    setValue(g, 'Name/EffectiveName', song.title);
-    setValue(g, 'Name/UserName', song.title);
-    setValue(g, 'Color', 14);
-    setValue(g, 'TrackUnfolded', 'false');
-    fixSlots(g, nscenes);
-    tracks.children.push(g);
-    let nstem = 0;
-    for (const st of info.tracks) {
-      const n = nameOf(st);
-      if (st.tag === 'AudioTrack' && n.toLowerCase() === 'guide') {
-        for (const c0 of clipsOf(st)) {
-          const c = shiftClip(clone(c0), pos, cut);
-          if (!c) continue;
-          setAttr(c, 'Id', String(clipIds.Guide++));
-          retarget(c, sdir);
-          find(shared.Guide, SEQ.AudioTrack)!.children.push(c);
-        }
-        continue;
-      }
-      if (st.tag === 'MidiTrack' && (n === 'Sections' || n === 'Click Foundations')) {
-        for (const c0 of clipsOf(st)) {
-          const c = shiftClip(clone(c0), pos, cut);
-          if (!c) continue;
-          setAttr(c, 'Id', String(clipIds[n]++));
-          find(shared[n], SEQ.MidiTrack)!.children.push(c);
-        }
-        continue;
-      }
-      if (st.tag !== 'AudioTrack') {
-        report.push(`   ! skipped ${st.tag} "${n}" in ${song.title}`);
-        continue;
-      }
-      const t = clone(st);
-      renumber(t);
-      setAttr(t, 'Id', String(trackId++));
-      setValue(t, 'TrackGroupId', gid);
-      const r = find(t, 'DeviceChain/AudioOutputRouting')!;
-      setValue(r, 'Target', 'AudioOut/GroupTrack');
-      setValue(r, 'UpperDisplayString', 'Group');
-      setValue(r, 'LowerDisplayString', '');
-      for (const env of iter(t, 'AutomationEnvelope')) {
-        for (const x of find(env, 'Automation/Events')!.children) {
-          if (Number(attr(x, 'Time')) >= 0) setAttr(x, 'Time', fnum(Number(attr(x, 'Time')) + pos));
-        }
-      }
-      for (const c of clipsOf(t)) {
-        shiftClip(c, pos);
-        setValue(c, 'PitchCoarse', String(Math.trunc(num(c, 'PitchCoarse')) + semis));
-        retarget(c, sdir);
-      }
-      fixSlots(t, nscenes);
-      tracks.children.push(t);
-      nstem++;
-    }
-    let end = pos + info.end;
-    if (last && info.ending !== null) {
-      // keep the click going after the last song: a copy of its click starting where its click stops
-      // (Ending marker), up to the copy's last click; the final STOP goes there (Jeremy's Sundays)
-      const e = pos + info.ending;
-      const ck = find(shared['Click Foundations'], SEQ.MidiTrack)!;
-      const mine = ck.children.filter((c) => num(c, 'CurrentStart') >= pos - 1e-9);
-      for (const c of mine) {
-        if (num(c, 'CurrentStart') >= e - 1e-9) remove(ck, c);
-        else if (num(c, 'CurrentEnd') > e) setValue(c, 'CurrentEnd', fnum(e));
-      }
-      let notesEnd = 0;
-      for (const st of info.tracks) {
-        if (st.tag !== 'MidiTrack' || nameOf(st) !== 'Click Foundations') continue;
-        for (const c of clipsOf(st)) {
-          const nn = [...iter(c, 'MidiNoteEvent')].map((x) => Number(attr(x, 'Time'))).sort((a, b) => a - b);
-          if (!nn.length) continue;
-          const diffs = nn.slice(1).map((b, k) => b - nn[k]).filter((d) => d > 0);
-          const step = diffs.length ? Math.min(...diffs) : 1.0;
-          const sr = find(c, 'Loop/StartRelative');
-          const rel0 = sr ? Number(attr(sr, 'Value')) : 0;
-          const c2 = clone(c);
-          shiftClip(c2, e);
-          const cend = num(c2, 'CurrentStart') + (nn[nn.length - 1] + step - rel0);
-          if (num(c2, 'CurrentEnd') > cend) setValue(c2, 'CurrentEnd', fnum(cend));
-          setAttr(c2, 'Id', String(clipIds['Click Foundations']++));
-          ck.children.push(c2);
-          notesEnd = Math.max(notesEnd, num(c2, 'CurrentEnd'));
-        }
-      }
-      if (notesEnd > end) {
-        end = notesEnd;
-        report.push(`   + click continues after the last song until ${fnum(end)}`);
-      }
-    }
-    report.push(`${song.title.padEnd(34)} ${song.key.padStart(3)}  from ${path.basename(sp)}  shift ${semis >= 0 ? '+' : ''}${semis}  ${nstem} stems  `
-      + `${fnum(pos)}-${fnum(end)}  then ${flow ? `FLOW at ${fnum(cut!)} (${info.endingSrc})` : 'STOP'}`);
-    songsOut.push({ title: song.title, key: song.key, sessionKey: sessKey, shift: semis, stems: nstem, start: pos, end, after: flow ? 'flow' : 'stop', ending: info.endingSrc });
-    if (flow) pos = cut!;
-    else {
-      locs.push([end, 'STOP']);
-      pos = Math.ceil(end / 4 - 1e-9) * 4 + 8; // next bar line + 2 bars
-    }
+    const placed = await placeSong(ctx, song, pos, { last: i === S.songs.length - 1, transpose: !!opts.transpose, report });
+    tempo.push(...placed.tempo);
+    locs.push(...placed.locs);
+    songsOut.push(placed.song);
+    pos = placed.next;
   }
   // --- main track tempo / meter
   const mx = find(ls, 'MainTrack/DeviceChain/Mixer')!;

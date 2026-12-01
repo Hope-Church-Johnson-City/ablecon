@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { changeAls, changeXml, musicEnds, planChange, type SongSpan } from '../src/relayout.ts';
 import { readArrangement, separateXml } from '../src/alsedit.ts';
+import { parseXml } from '../src/xmltree.ts';
 
 const clip = (start: number, end: number, name: string) => `
 							<AudioClip Id="0" Time="${start}">
@@ -241,4 +242,20 @@ test('after a Move, every track keeps its clips stored in time order (Live drops
     assert.equal(starts.length, 4, `${name}: every clip is still there`);
   }
   assert.equal(readArrangement(xml).clips.length, readArrangement(set()).clips.length);
+});
+
+test('a set written several elements to a line (as Build Sundays writes it, before Live saves it) is changed just the same', () => {
+  // Each clip was taken with its whole line, so on such a set the clips around it went along: the
+  // changed set didn't read back.
+  const compact = set().replace(/>\s+</g, '><');
+  for (const change of [{ do: 'join', song: 1 }, { do: 'move', song: 0, by: 1 }, { do: 'remove', song: 0 }] as const) {
+    const a = changeXml(set(), songs, change).xml;
+    const b = changeXml(compact, songs, change).xml;
+    assert.doesNotThrow(() => parseXml(b), `${change.do}: reads back`);
+    assert.deepEqual(clips(b), clips(a), `${change.do}: the same clips`);
+    assert.deepEqual(locs(b), locs(a), `${change.do}: the same locators`);
+    const t0 = tempo(a);
+    const t1 = tempo(b);
+    for (let beat = 0; beat < 420; beat += 2) assert.equal(t1(beat), t0(beat), `${change.do}: tempo at ${beat}`);
+  }
 });

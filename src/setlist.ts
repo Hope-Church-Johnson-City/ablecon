@@ -3,7 +3,7 @@
 
 import { promises as fs } from 'node:fs';
 import { keyName, transposeKey } from './keys.ts';
-import type { EndOfSong, SetlistEntry, SetlistFile, SetlistSettings, ShepherdMark, Song, RemovedSection } from './types.ts';
+import type { EndOfSong, SetlistEntry, SetlistFile, SetlistSettings, ShepherdMark, Song, RemovedSection, SwapRecord } from './types.ts';
 
 export const DEFAULT_SETTINGS: SetlistSettings = { endOfSong: 'stop', noKeyTag: '[nokey], click, guide', sectionsTrack: 'Sections', jumpBars: 2 };
 const JUMP_BARS = [1, 2, 4];
@@ -120,6 +120,22 @@ export function setRemoved(file: SetlistFile, songId: string, list: RemovedSecti
   return out;
 }
 
+/** The songs swapped in this set (an empty list forgets them). */
+export function setSwaps(file: SetlistFile, swaps: SwapRecord[]): SetlistFile {
+  const out: SetlistFile = { ...file, swaps };
+  if (!swaps.length) delete out.swaps;
+  return out;
+}
+
+/** A saved swap, or null when it isn't one. */
+export function parseSwap(raw: unknown): SwapRecord | null {
+  const r = raw as Partial<SwapRecord> | null;
+  if (!r || typeof r !== 'object') return null;
+  if (typeof r.id !== 'string' || typeof r.oldName !== 'string' || typeof r.newName !== 'string' || typeof r.backup !== 'string') return null;
+  if (typeof r.start !== 'number' || !Number.isFinite(r.start) || !(r.next === null || (typeof r.next === 'number' && Number.isFinite(r.next)))) return null;
+  return { id: r.id, oldName: r.oldName, newName: r.newName, backup: r.backup, start: r.start, next: r.next, stopAtEnd: r.stopAtEnd !== false, swappedAt: typeof r.swappedAt === 'string' ? r.swappedAt : '' };
+}
+
 /** A saved removed section, or null when it isn't one. */
 export function parseRemoved(raw: unknown): RemovedSection | null {
   const r = raw as Partial<RemovedSection> | null;
@@ -167,6 +183,7 @@ export interface SetlistRow extends SetlistEntry {
   sections: Song['sections'];
   seconds: number | null;
   removed: RemovedSection[]; // sections taken out (Session Builder), oldest first
+  swappedFrom: SwapRecord | null; // the song this one was swapped in for (Session Builder), if remembered
 }
 
 export function setlistRows(file: SetlistFile, songs: Song[], liveTempo: number): { rows: SetlistRow[]; totalSeconds: number } {
@@ -175,12 +192,13 @@ export function setlistRows(file: SetlistFile, songs: Song[], liveTempo: number)
   const rows = file.entries.map((entry): SetlistRow => {
     const song = byId.get(entry.songId);
     const removed = file.removed?.[entry.songId] ?? [];
-    if (!song) return { ...entry, missing: true, stopAtEnd: true, originalKey: null, playedKey: null, start: null, end: null, sections: [], seconds: null, removed };
+    const swappedFrom = [...(file.swaps ?? [])].reverse().find((r) => r.newName === entry.name) ?? null;
+    if (!song) return { ...entry, missing: true, stopAtEnd: true, originalKey: null, playedKey: null, start: null, end: null, sections: [], seconds: null, removed, swappedFrom };
     const seconds = songSeconds(song, entry.tempo ?? entry.seenTempo ?? liveTempo);
     total += seconds;
     const originalKey = song.key ? keyName(song.key) : null;
     const playedKey = song.key ? keyName(transposeKey(song.key, entry.semitones ?? 0)) : null;
-    return { ...entry, missing: false, stopAtEnd: song.stopAtEnd, originalKey, playedKey, start: song.start, end: song.end, sections: song.sections, seconds, removed };
+    return { ...entry, missing: false, stopAtEnd: song.stopAtEnd, originalKey, playedKey, start: song.start, end: song.end, sections: song.sections, seconds, removed, swappedFrom };
   });
   return { rows, totalSeconds: total };
 }

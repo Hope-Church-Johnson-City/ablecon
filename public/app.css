@@ -168,6 +168,14 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 .builder-list .psong .pname small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
 .prep-result { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line); border-radius: var(--r-btn); padding: 10px 12px; font-size: 14px; }
 #levelsFilter { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.builder-list .bswap { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 8px 34px; }
+.builder-list .bswap input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.builder-list .swaplist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
+.builder-list .swaplist li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r-btn); }
+.builder-list .swaplist .sname { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.builder-list .swaplist .sname small { display: block; color: var(--muted); font-size: 12px; }
+.builder-list .bswapped { display: flex; align-items: center; gap: 10px; padding: 4px 10px 4px 34px; color: var(--muted); font-size: 14px; }
+.builder-list .bswapped > span:first-child { flex: 1 1 auto; }
 .builder-list .bsections { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 8px 34px; }
 .builder-list .bsec { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r-btn); }
 .builder-list .bsec .sname { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }

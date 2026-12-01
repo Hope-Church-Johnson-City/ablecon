@@ -142,6 +142,18 @@ async function main() {
     separated.push({ at, cues: open.cues.length });
     return { file: '/x.als', backup: '/Backup/x.als', report: { at, shift: 12, stopAt: at, clips: 1, locators: 1, automationPoints: 0, heldPoints: 0, tails: [] } };
   };
+  // Swap edits the saved set too (tested in test/swapsong.test.ts): here it only records what it was
+  // asked. The prepped song found on the made-up drive is named "River Wide" so its row shows Swap back.
+  const swapped = [];
+  server.controller.swapSet = async (open, songs, k, source) => {
+    swapped.push({ k, source, songs: songs.map((x) => x.name) });
+    return { file: '/x.als', backup: `/Backup/swap [${swapped.length}].als`, copied: 3 };
+  };
+  const realFind = server.controller.findSession;
+  server.controller.findSession = async (file) => {
+    const found = await realFind(file);
+    return found && { ...found, song: 'River Wide' };
+  };
   const sectioned = [];
   server.controller.sectionSet = async (open, edit, names, old) => {
     sectioned.push({ edit, names, old });
@@ -753,9 +765,9 @@ async function main() {
     await until(() => $('#builder').open && $$('#builderList li').length >= 5);
     const lines = $$('#builderList li').map((li) => li.textContent.replace(/\\s+/g, ' ').trim());
     // (Since 1.12.0 each line also has its buttons: ↑ ↓ Remove on songs, −1 bar +1 bar Join at a STOP;
-    // since 1.16.0 songs also have Sections.)
-    const expected = ['1Morning Light↑↓RemoveSections', 'STOP · 5 beats before the next song−1 bar+1 barJoin', '2River Wide↑↓RemoveSections',
-      'Runs straight into “Still Waters”Separate', '3Still Waters↑↓RemoveSections'];
+    // since 1.16.0 songs also have Sections, since 1.17.0 Swap.)
+    const expected = ['1Morning Light↑↓RemoveSectionsSwap', 'STOP · 5 beats before the next song−1 bar+1 barJoin', '2River Wide↑↓RemoveSectionsSwap',
+      'Runs straight into “Still Waters”Separate', '3Still Waters↑↓RemoveSectionsSwap'];
     let asked = '';
     window.confirm = (text) => { asked = text; return true; };
     tap($('#builderList .between.joined button'));
@@ -771,7 +783,7 @@ async function main() {
     const enabled = (i) => [...li[i].querySelectorAll('button')].map((b) => b.textContent + (b.disabled ? '-' : '+')).join(' ');
     // Morning Light can go down only past a song that stands alone: River Wide runs into Still Waters.
     const states = [enabled(0), enabled(1), enabled(2), enabled(4)];
-    const want = ['↑- ↓- Remove+ Sections+', '−1 bar+ +1 bar+ Join+', '↑- ↓- Remove- Sections+', '↑- ↓- Remove- Sections+'];
+    const want = ['↑- ↓- Remove+ Sections+ Swap+', '−1 bar+ +1 bar+ Join+', '↑- ↓- Remove- Sections+ Swap+', '↑- ↓- Remove- Sections+ Swap+'];
     const asked = [];
     window.confirm = (text) => { asked.push(text); return true; };
     const press = async (i, label) => {
@@ -820,6 +832,44 @@ async function main() {
   record('Session Builder asked for those section changes', sectioned.length === 3 && sectioned[0].edit.do === 'remove' && sectioned[0].old === null
     && sectioned[1].edit.do === 'putBack' && sectioned[1].old === '/Backup/x [1].als' && sectioned[1].edit.at === sectioned[0].edit.from && sectioned[1].edit.from === sectioned[0].edit.from
     && sectioned[2].edit.do === 'repeat' && sectioned.every((x) => x.names.length >= 3), JSON.stringify(sectioned));
+
+  await check('Session Builder\'s Swap: find a prepped song, swap it in (asks first), and the swapped-in song offers Swap back', `
+    tap($('#builderBtn'));
+    await until(() => $('#builder').open && $$('#builderList li.bsong').length >= 3);
+    const first = $$('#builderList li.bsong')[0];
+    tap([...first.querySelectorAll('button')].find((b) => b.textContent === 'Swap'));
+    await until(() => $$('#builderList .bswap .swaplist li').length === 1);
+    const panel = $('#builderList .bswap');
+    const status = panel.querySelector('.hint').textContent;
+    const item = panel.querySelector('.swaplist li').textContent;
+    const input = panel.querySelector('input');
+    input.value = 'nothing like it';
+    input.dispatchEvent(new Event('input'));
+    const filtered = panel.querySelectorAll('.swaplist li').length === 0;
+    input.value = 'old';
+    input.dispatchEvent(new Event('input'));
+    const asked = [];
+    window.confirm = (text) => { asked.push(text); return true; };
+    const before = $$('#toasts > *').length;
+    tap([...panel.querySelectorAll('.swaplist button')].find((b) => b.textContent === 'Swap in'));
+    await until(() => $$('#toasts > *').length > before && /Done: "River Wide" is in the set where "Morning Light" was/.test($('#toasts').textContent));
+    await until(() => !!$('#builderList .bswapped'));
+    const staysOpen = $('#builder').open;
+    const line = $('#builderList .bswapped').textContent;
+    const panelGone = !$('#builderList .bswap');
+    const before2 = $$('#toasts > *').length;
+    tap([...$('#builderList .bswapped').querySelectorAll('button')].find((b) => b.textContent === 'Swap back'));
+    await until(() => $$('#toasts > *').length > before2 && /Done: "Morning Light" is back/.test($('#toasts').textContent));
+    await until(() => !$('#builderList .bswapped'));
+    $('#builder').close();
+    const ok = /^1 of 1 prepped songs$/.test(status) && item === 'Old SongOld Song-C-4:4-70Swap in' && filtered && staysOpen && panelGone
+      && /^Swapped in for “Morning Light”Swap backForget$/.test(line)
+      && asked.length === 2 && /Swap “Morning Light” for “Old Song” \(Old Song-C-4:4-70\)\?/.test(asked[0]) && /Ablecon remembers “Morning Light”/.test(asked[0])
+      && /Swap “River Wide” back for “Morning Light”\?/.test(asked[1]) && asked.every((a) => /Save the set in Live first/.test(a));
+    return ok || [status, item, filtered, staysOpen, panelGone, line, asked.length, (asked[0] || '').slice(0, 80)].join(' | ');`);
+  record('Session Builder asked for those swaps', swapped.length === 2 && swapped[0].k === 0 && /Old Song-C-4:4-70\.als$/.test(swapped[0].source.session)
+    && swapped[0].source.title === 'River Wide' && swapped[1].k === 1 && swapped[1].source.backup === '/Backup/swap [1].als' && swapped[1].source.title === 'Morning Light',
+    JSON.stringify(swapped));
 
   await check('Session Builder\'s Prep songs tab lists new MultiTracks downloads and says what\'s wrong with one', `
     tap($('#builderBtn'));

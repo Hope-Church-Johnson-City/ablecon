@@ -296,3 +296,39 @@ test('a removed section is remembered where it goes back when another is taken o
     done();
   }
 });
+
+test('Session Builder\'s Swap: a prepped song in for a song (remembered), and swapped back', async () => {
+  const { fake, controller, id, done } = await setup();
+  try {
+    const asked: Array<{ songs: string; k: number; source: unknown }> = [];
+    controller.swapSet = async (_open, songs, k, source) => {
+      asked.push({ songs: songs.map((s) => `${s.name} ${s.start}-${s.end}${s.stopAtEnd ? ' STOP' : ''}`).join(', '), k, source });
+      return { file: '/Sets/x.als', backup: `/Sets/Backup/x [${asked.length}].als`, copied: 12 };
+    };
+    controller.findSession = async (file) => (file === '/Songs/New/New-4:4-70.als' ? { file, song: 'New Song' } : null);
+    const notices: string[] = [];
+    controller.on('notice', (x) => notices.push(x.text));
+    await assert.rejects(controller.swapSong(id('Second'), '/elsewhere/x.als'), /isn't a prepped song session on the MultiTracks drive/);
+    await controller.swapSong(id('Second'), '/Songs/New/New-4:4-70.als');
+    assert.deepEqual(asked[0], { songs: 'First 0-40, Second 40-72', k: 1, source: { session: '/Songs/New/New-4:4-70.als', title: 'New Song' } });
+    assert.ok(notices.some((t) => /"New Song" is in the set where "Second" was \(12 stems copied into the project\).*Swap back/.test(t)), notices.join(' | '));
+    const swaps = controller.snapshot().rows.length && (controller as unknown as { file: { swaps: unknown[] } }).file.swaps;
+    assert.deepEqual((swaps as Array<{ oldName: string; newName: string; backup: string; start: number; next: number | null; stopAtEnd: boolean }>).map((r) => [r.oldName, r.newName, r.backup, r.start, r.next, r.stopAtEnd]),
+      [['Second', 'New Song', '/Sets/Backup/x [1].als', 40, null, false]], 'the last song (no STOP after it in the fake)');
+    // (The fake Live still has "Second": swap back is asked for the song named as the new one.)
+    await assert.rejects(controller.swapBack(id('Second')), /doesn't remember what "Second" was swapped in for/);
+    (controller as unknown as { file: { swaps: Array<{ newName: string }> } }).file.swaps[0].newName = 'Second';
+    await controller.swapBack(id('Second'));
+    assert.deepEqual(asked[1], { songs: 'First 0-40, Second 40-72', k: 1, source: { backup: '/Sets/Backup/x [1].als', songs: [{ name: 'Second', start: 40, end: Infinity, stopAtEnd: false }], index: 0, title: 'Second' } });
+    assert.equal((controller as unknown as { file: { swaps?: unknown[] } }).file.swaps, undefined, 'no longer remembered once it\'s back');
+    assert.ok(notices.some((t) => /"Second" is back where "Second" was, exactly as it was/.test(t)));
+
+    fake.set.playing = true;
+    fake.pushPosition();
+    const until = Date.now() + 2000;
+    while (!controller.position.playing && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
+    await assert.rejects(controller.swapSong(id('Second'), '/Songs/New/New-4:4-70.als'), /Stop Live first/);
+  } finally {
+    done();
+  }
+});
