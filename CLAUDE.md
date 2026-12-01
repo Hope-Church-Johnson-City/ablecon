@@ -294,8 +294,10 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   remembers the song; when playback starts in another song (`startAt` before play_from, or Live's own Play
   in `onPosition`), the stopped song's tracks with a clip starting in it still sounding there are muted
   (`bleedTracks`: not click/guide/Sections, not already muted, not a track with other clips while the
-  starting song plays); unmuted when Live stops or the playhead moves into another song. Tests:
-  `test/bleed.test.ts` (fake Live with a Pad ringing 8 beats into the next song).
+  starting song plays); unmuted when Live stops or the playhead moves into another song. **Oh CRAP! is
+  left out entirely** (Jeremy: "Dont touch Oh Crap cause it works"): its stop (`panicSelf`) records no song
+  and its resume mutes nothing. Tests: `test/bleed.test.ts` (fake Live with a Pad ringing 8 beats into
+  the next song), `test/panic.test.ts` (Oh CRAP! resuming into the next song mutes nothing).
 - Section loops, six looks (per device; **Ableton** is the default), outdated Remote Script warning,
   phone layout.
 - One-click updates (`src/update.ts`, `app/main.js`): newer GitHub release found at launch and every 6 h,

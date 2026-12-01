@@ -10,8 +10,9 @@ Deck setup, and a MAJOR version changes something you'll need to redo or reinsta
   runs straight into the next one, then start the next song, Ablecon mutes the stopped song's stems that
   would still be sounding there (their tails under the next song's start), so you only hear the next
   song. They come back on when Live stops, or when playback moves on into another song.
-  - Works with Play in Ablecon, on the Stream Deck, after Oh CRAP!, and Play in Live itself (a moment
-    later there, since Live tells Ablecon it started).
+  - Works with Play in Ablecon, on the Stream Deck, and Play in Live itself (a moment later there, since
+    Live tells Ablecon it started).
+  - **Oh CRAP! is left exactly as it was:** it never mutes anything, and its own stop doesn't count.
   - Starting the same song again mutes nothing. Only that song's own stem tracks are muted: never Guide,
     click or Sections, never a track the next song plays on, and a track you muted yourself stays muted.
 

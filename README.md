@@ -315,7 +315,8 @@ so only the next song is heard. A note says so. They come back on when Live stop
 moves on into another song. Only that song's own stem tracks are muted (never Guide, click or Sections,
 never a track the song now playing also plays on, never one you muted yourself), and starting the same
 song again mutes nothing. With Play pressed in Live itself rather than in Ablecon, the mute comes a
-moment after the start, when Live reports it's playing.
+moment after the start, when Live reports it's playing. **Oh CRAP!** is left as it was: it never mutes
+anything, and its own stop doesn't count.
 
 Ablecon sees the playhead about ten times a second, so Live may play a fraction of a beat past a STOP
 marker before it stops or jumps. Leave a little silence before each STOP.

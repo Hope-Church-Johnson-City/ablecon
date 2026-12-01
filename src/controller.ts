@@ -960,7 +960,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
    * audio can be heard, so the user is told to update the script).
    */
   private async startAt(beats: number): Promise<void> {
-    await this.muteBleed(beats);
+    if (!this.panicSelf) await this.muteBleed(beats); // Oh CRAP! is left exactly as it was (Jeremy)
     try {
       await this.live.call('play_from', { beats });
       this.position = { ...this.position, beats, playing: true }; // Live's report lags a tick
@@ -1032,7 +1032,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
 
   /** Live stopped at `beats`: remember the song (its stems mustn't ring into another), unmute any we muted. */
   private noteStopped(beats: number): void {
-    this.stoppedSong = songAt(this.songs, beats) ?? null;
+    this.stoppedSong = this.panicSelf ? null : songAt(this.songs, beats) ?? null; // not Oh CRAP!'s own stop
     if (this.bleed) void this.unmuteBleed();
   }
 
