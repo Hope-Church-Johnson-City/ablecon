@@ -318,13 +318,17 @@ test("Shepherd's keys wait while Live plays, then are set; the cued song is move
 });
 
 test("a key heard in the stems changes how far Shepherd's key is", async () => {
-  const { controller, ids, match, row, done } = await setup();
+  const { fake, controller, ids, match, row, done } = await setup();
   try {
     await controller.applyShepherd(match('A', null));
     assert.equal(row('First').semitones, 2, 'from the locator\'s G');
     controller.heardKey = (id) => (id === ids.First ? { key: { pitch: 9, minor: false }, confidence: 0.95, next: { pitch: 4, minor: false }, nextConfidence: 0.6, confirmed: true, stems: 8 } : undefined);
     await controller.applyShepherd(match('A', null));
-    assert.equal(row('First').semitones, 0, 'the stems are in A already');
+    // The stems are in A already: back to 0 in Live (First is the cued song, so it's applied at once), and
+    // since 1.18.0 a key of 0, once applied, is off (null; Shepherd counts it as 0).
+    assert.equal(fake.set.tracks[1].clips[0].pitch, 0, 'the stems are in A already: back to their own key');
+    assert.equal(row('First').semitones, null);
+    assert.equal(row('First').shepherdKey?.set, true, 'still marked as Shepherd\'s key');
     assert.equal(row('Second').shepherdKey, null, 'no key in Shepherd for it: no tag');
   } finally {
     done();

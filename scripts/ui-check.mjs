@@ -242,14 +242,17 @@ async function main() {
     await until(() => /Still Waters · plays straight on/.test($('#upNext').textContent));
     return true;`);
 
-  await check('key change shows the new key (Bb → B) and can be turned off', `
+  // (Since 1.17.1 there's no Off button: stepping back to 0 is how a key change is undone.)
+  await check('key change shows the new key (Bb → B); stepping back to 0 undoes it; no Off button', `
     tap($('#editBtn'));
     await wait(50);
+    const untouched = rows()[1].querySelector('.stepper output').textContent;
     tap(rows()[1].querySelector('[aria-label="Key up"]'));
     await until(() => rowTags(1)[0] === 'Bb → B');
-    tap(rows()[1].querySelector('button[title="Stop managing the key of this song"]'));
-    await until(() => rowTags(1)[0] === 'Bb');
-    return true;`);
+    tap(rows()[1].querySelector('[aria-label="Key down"]'));
+    await until(() => rowTags(1)[0] === 'Bb' && rows()[1].querySelector('.stepper output').textContent === '0 (Bb)');
+    const offButton = [...rows()[1].querySelectorAll('.stepper button')].map((b) => b.textContent);
+    return (untouched === '0 (Bb)' && JSON.stringify(offButton) === JSON.stringify(['−', '+', 'Apply'])) || [untouched, JSON.stringify(offButton)].join(' | ');`);
 
   // The window size where the bug showed up (setlist column about 430px wide).
   for (const [w, h] of [[1100, 900], [1280, 900], [375, 812]]) {
@@ -268,15 +271,16 @@ async function main() {
         await wait(250);
         where.push(at(plus()) + ' / ' + at(minus()));
       }
-      tap(rows()[0].querySelector('button[title="Stop managing the key of this song"]'));
-      await until(() => rows()[0].querySelector('.stepper output').textContent === 'off');
+      // Back to 0 (there's no Off button since 1.17.1).
+      tap(plus());
+      await until(() => /^0( |$)/.test(rows()[0].querySelector('.stepper output').textContent));
       where.push(at(plus()) + ' / ' + at(minus()));
-      // Nothing in the song's box may stick out of it (with the key on, Off and Apply showing).
+      // Nothing in the song's box may stick out of it (with the key on, Apply showing).
       tap(plus());
       await wait(250);
       const li = rows()[0].getBoundingClientRect();
       const out = [...rows()[0].querySelectorAll('button, input, output, .tag')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.right > li.right + 0.5 || r.left < li.left - 0.5); }).map((e) => e.textContent || e.tagName);
-      tap(rows()[0].querySelector('button[title="Stop managing the key of this song"]'));
+      tap(minus());
       await wait(250);
       tap($('#editBtn'));
       if (out.length) return 'sticking out of the song box: ' + out.join(', ');
@@ -664,6 +668,21 @@ async function main() {
     const played = keySourceText({ keyCheck: { status: 'match', heard: 'A', locator: 'F#', played: true }, liveTranspose: null, semitones: -3 });
     return (t === "Your locator's key, confirmed by the stems (counting the stems' Transpose in Live, -3)." && plain === "Your locator's key, confirmed by the stems."
       && played === 'Heard in the stems in A; with the key change it plays in F#, as your locator says.') || t + ' | ' + plain + ' | ' + played;`);
+  await check('a key step goes from the key the song is in now, counting a Transpose made by hand in Live', `
+    // Jeremy: a song in A on its locator, moved up 2 in Live, shows B; one step up must give C (+3), not A# (+1).
+    const sent = [];
+    const realSend = send;
+    send = (action, args) => sent.push([action, args.semitones]);
+    try {
+      const press = (row, label) => tap(keyStepper(row).querySelector('[aria-label="' + label + '"]'));
+      press({ songId: 'a', semitones: null, liveTranspose: 2, originalKey: 'B', playedKey: 'B' }, 'Key up');
+      press({ songId: 'a', semitones: null, liveTranspose: 2, originalKey: 'B', playedKey: 'B' }, 'Key down');
+      press({ songId: 'b', semitones: null, liveTranspose: null, originalKey: 'G', playedKey: 'G' }, 'Key up');
+      press({ songId: 'c', semitones: -3, liveTranspose: null, originalKey: 'A', playedKey: 'F#' }, 'Key down');
+    } finally {
+      send = realSend;
+    }
+    return JSON.stringify(sent) === JSON.stringify([['key', 3], ['key', 1], ['key', 1], ['key', -4]]) || JSON.stringify(sent);`);
   await check('⌘, opens Settings', `
     const was = $('#settings').open;
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ',', metaKey: true, bubbles: true }));

@@ -355,8 +355,11 @@ a key and its neighbour (A or E).
   was too close to call between A and E, so the locator's A was kept.
 
 Use − / + to pick a key change from −12 to +12 semitones. If the song's locator has its key in brackets,
-the page shows the result, e.g. **G → A**. **Off** means Ablecon leaves the song's pitch
-alone. When the song is cued or started, Ablecon:
+the page shows the result, e.g. **G → A**. A song you haven't changed shows where it is (0, or the
+Transpose you set in Live yourself) and Ablecon leaves its pitch alone; − and + step from there. There's
+no Off button (since 1.18.0): step back to 0 to undo a change. When the song is next cued (or you press
+**Apply**) its stems go back to their own key, and from then on Ablecon leaves its pitch alone again.
+When the song is cued or started, Ablecon:
 
 - sets **Transpose** (`pitch_coarse`) on every **warped audio clip** that **starts inside the song**, on
   every track, to the chosen number of semitones;
@@ -420,6 +423,8 @@ Paste the key and press **Save key**. Ablecon checks the key with Shepherd befor
   right. Stems recorded in A at −3 in Live, with Shepherd saying G, get −2. If such a song's key wasn't
   clearly heard, Ablecon leaves it alone, because its locator could name either key.
 - **Only while Live is stopped.** If Live is playing, the keys wait until it stops.
+- **Key − and + by hand step from the key the song is in at that moment,** a Transpose you made in Live
+  included: stems recorded in A, moved up 2 in Live (shown as B), go to C with one +.
 - **Like a key set by hand:** the song is moved in Live when it's cued. The cued song moves straight
   away, as **Apply** does.
 - **Tags the song.** A song set from Shepherd has a **Shepherd** tag, and **Now Playing** says "from
