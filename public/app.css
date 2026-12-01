@@ -168,6 +168,12 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 .builder-list .psong .pname small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
 .prep-result { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line); border-radius: var(--r-btn); padding: 10px 12px; font-size: 14px; }
 #levelsFilter { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.builder-list .bsections { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 8px 34px; }
+.builder-list .bsec { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r-btn); }
+.builder-list .bsec .sname { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.builder-list .bsec .sname small { margin-left: 8px; color: var(--muted); font-size: 12px; }
+.builder-list .bsec.removed { opacity: 0.7; border-style: dashed; }
+.builder-list .bsec select { font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; }
 .prep-result h3 { margin: 0; font-size: 15px; }
 .prep-result ul { margin: 0; padding-left: 18px; }
 .prep-result .check li { color: var(--accent); }

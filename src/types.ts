@@ -37,6 +37,17 @@ export interface ShepherdMark {
   semitones: number; // what Ablecon set
 }
 
+/** A section taken out of a song by Session Builder, remembered so it can be put back. */
+export interface RemovedSection {
+  id: string;
+  name: string;
+  at: number; // beats from the song's start: where it was taken out (where it goes back)
+  from: number; // where it was in the set as it was (the backup), in beats
+  to: number;
+  backup: string; // the set as it was, kept in its Backup folder
+  removedAt: string; // ISO time
+}
+
 export type EndOfSong = 'stop' | 'next' | 'continue';
 
 export interface SetlistSettings {
@@ -50,6 +61,7 @@ export interface SetlistFile {
   version: 1;
   entries: SetlistEntry[];
   settings: SetlistSettings;
+  removed?: Record<string, RemovedSection[]>; // by song id: sections taken out of this set's songs
 }
 
 export interface Position {

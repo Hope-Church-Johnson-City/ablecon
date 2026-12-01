@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { backupName, differences, findSavedSet, separateOpenSet, type OpenSet } from '../src/arrange.ts';
+import type { SectionEdit } from '../src/sectionedit.ts';
 import { readArrangement } from '../src/alsedit.ts';
 import { LiveClient } from '../src/liveClient.ts';
 import { Controller } from '../src/controller.ts';
@@ -232,6 +233,65 @@ test('Session Builder\'s other changes: what each button asks for, and only whil
     const until = Date.now() + 2000;
     while (!controller.position.playing && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
     await assert.rejects(controller.changeSession(id('Second'), 'join'), /Stop Live first/);
+  } finally {
+    done();
+  }
+});
+
+test('Session Builder\'s sections: take one out (remembered), add one again, put one back', async () => {
+  const { fake, controller, id, done } = await setup();
+  try {
+    const asked: Array<{ edit: SectionEdit; names: string[]; old: string | null }> = [];
+    let n = 0;
+    controller.sectionSet = async (_open, edit, names, old) => {
+      asked.push({ edit, names, old });
+      return { file: '/Sets/x.als', backup: `/Sets/Backup/x [${++n}].als`, report: { edit, length: 0, clipsCut: 0, clipsAdded: 0, clipsRemoved: 0, locatorsAdded: [], locatorsRemoved: [], pointsAdded: 0 } };
+    };
+    const notices: string[] = [];
+    controller.on('notice', (x) => notices.push(x.text));
+    const second = id('Second');
+    // Second: Verse 40–56, Chorus 56–72.
+    await controller.changeSection(second, 'remove', 0);
+    assert.deepEqual(asked[0], { edit: { do: 'remove', from: 40, to: 56 }, names: ['*First', '*Second'], old: null }, 'only the songs\' own locators, never "Verse"');
+    let removed = controller.snapshot().rows.find((r) => r.name === 'Second')!.removed;
+    assert.deepEqual(removed.map((r) => [r.name, r.at, r.from, r.to, r.backup]), [['Verse', 0, 40, 56, '/Sets/Backup/x [1].als']]);
+    assert.ok(notices.some((t) => /"Verse" taken out of "Second".*Put back/.test(t)), notices.join(' | '));
+
+    await controller.changeSection(second, 'repeat', 1, 0);
+    assert.deepEqual(asked[1].edit, { do: 'repeat', from: 56, to: 72, at: 56 }, 'another Chorus after the Verse');
+    assert.ok(notices.some((t) => /another "Chorus" after "Verse" in "Second"/.test(t)));
+
+    await controller.putBackSection(second, removed[0].id);
+    assert.deepEqual(asked[2], { edit: { do: 'putBack', from: 40, to: 56, at: 40 }, names: ['*First', '*Second'], old: '/Sets/Backup/x [1].als' }, 'from the set as it was');
+    assert.deepEqual(controller.snapshot().rows.find((r) => r.name === 'Second')!.removed, [], 'no longer remembered once it\'s back');
+    assert.ok(notices.some((t) => /"Verse" is back in "Second", where it was/.test(t)));
+
+    await controller.changeSection(second, 'remove', 1);
+    removed = controller.snapshot().rows.find((r) => r.name === 'Second')!.removed;
+    await controller.forgetSection(second, removed[0].id);
+    assert.deepEqual(controller.snapshot().rows.find((r) => r.name === 'Second')!.removed, []);
+    await assert.rejects(controller.putBackSection(second, 'nope'), /isn't remembered any more/);
+    await assert.rejects(controller.changeSection(second, 'repeat', 0), /say where the section goes/);
+
+    fake.set.playing = true;
+    fake.pushPosition();
+    const until = Date.now() + 2000;
+    while (!controller.position.playing && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
+    await assert.rejects(controller.changeSection(second, 'remove', 0), /Stop Live first/);
+  } finally {
+    done();
+  }
+});
+
+test('a removed section is remembered where it goes back when another is taken out before it', async () => {
+  const { controller, id, done } = await setup();
+  try {
+    controller.sectionSet = async (_open, edit) => ({ backup: '/b.als', report: { edit, length: 0, clipsCut: 0, clipsAdded: 0, clipsRemoved: 0, locatorsAdded: [], locatorsRemoved: [], pointsAdded: 0 } });
+    const first = id('First'); // Verse 0–16, Chorus 16–40 (runs into Second)
+    await controller.changeSection(first, 'remove', 1); // Chorus out: goes back at 16
+    await controller.changeSection(first, 'remove', 0); // then the Verse (0–16) out too
+    assert.deepEqual(controller.snapshot().rows.find((r) => r.name === 'First')!.removed.map((r) => `${r.name} ${r.at}`), ['Chorus 0', 'Verse 0'],
+      'the Chorus now goes back at the song\'s start');
   } finally {
     done();
   }

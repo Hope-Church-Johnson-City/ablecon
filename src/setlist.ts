@@ -3,7 +3,7 @@
 
 import { promises as fs } from 'node:fs';
 import { keyName, transposeKey } from './keys.ts';
-import type { EndOfSong, SetlistEntry, SetlistFile, SetlistSettings, ShepherdMark, Song } from './types.ts';
+import type { EndOfSong, SetlistEntry, SetlistFile, SetlistSettings, ShepherdMark, Song, RemovedSection } from './types.ts';
 
 export const DEFAULT_SETTINGS: SetlistSettings = { endOfSong: 'stop', noKeyTag: '[nokey], click, guide', sectionsTrack: 'Sections', jumpBars: 2 };
 const JUMP_BARS = [1, 2, 4];
@@ -110,6 +110,25 @@ export function setSeenTempo(file: SetlistFile, songId: string, bpm: number): Se
   return { ...file, entries: file.entries.map((e) => (e.songId === songId ? { ...e, seenTempo: rounded } : e)) };
 }
 
+/** The sections taken out of a song (an empty list forgets them). */
+export function setRemoved(file: SetlistFile, songId: string, list: RemovedSection[]): SetlistFile {
+  const removed = { ...(file.removed ?? {}) };
+  if (list.length) removed[songId] = list;
+  else delete removed[songId];
+  const out: SetlistFile = { ...file, removed };
+  if (!Object.keys(removed).length) delete out.removed;
+  return out;
+}
+
+/** A saved removed section, or null when it isn't one. */
+export function parseRemoved(raw: unknown): RemovedSection | null {
+  const r = raw as Partial<RemovedSection> | null;
+  if (!r || typeof r !== 'object') return null;
+  const num = (x: unknown) => typeof x === 'number' && Number.isFinite(x);
+  if (typeof r.id !== 'string' || typeof r.name !== 'string' || typeof r.backup !== 'string' || !num(r.at) || !num(r.from) || !num(r.to)) return null;
+  return { id: r.id, name: r.name, at: r.at!, from: r.from!, to: r.to!, backup: r.backup, removedAt: typeof r.removedAt === 'string' ? r.removedAt : '' };
+}
+
 export function setSettings(file: SetlistFile, patch: Partial<SetlistSettings>): SetlistFile {
   const settings = { ...file.settings };
   if (patch.endOfSong !== undefined) {
@@ -147,6 +166,7 @@ export interface SetlistRow extends SetlistEntry {
   end: number | null;
   sections: Song['sections'];
   seconds: number | null;
+  removed: RemovedSection[]; // sections taken out (Session Builder), oldest first
 }
 
 export function setlistRows(file: SetlistFile, songs: Song[], liveTempo: number): { rows: SetlistRow[]; totalSeconds: number } {
@@ -154,12 +174,13 @@ export function setlistRows(file: SetlistFile, songs: Song[], liveTempo: number)
   let total = 0;
   const rows = file.entries.map((entry): SetlistRow => {
     const song = byId.get(entry.songId);
-    if (!song) return { ...entry, missing: true, stopAtEnd: true, originalKey: null, playedKey: null, start: null, end: null, sections: [], seconds: null };
+    const removed = file.removed?.[entry.songId] ?? [];
+    if (!song) return { ...entry, missing: true, stopAtEnd: true, originalKey: null, playedKey: null, start: null, end: null, sections: [], seconds: null, removed };
     const seconds = songSeconds(song, entry.tempo ?? entry.seenTempo ?? liveTempo);
     total += seconds;
     const originalKey = song.key ? keyName(song.key) : null;
     const playedKey = song.key ? keyName(transposeKey(song.key, entry.semitones ?? 0)) : null;
-    return { ...entry, missing: false, stopAtEnd: song.stopAtEnd, originalKey, playedKey, start: song.start, end: song.end, sections: song.sections, seconds };
+    return { ...entry, missing: false, stopAtEnd: song.stopAtEnd, originalKey, playedKey, start: song.start, end: song.end, sections: song.sections, seconds, removed };
   });
   return { rows, totalSeconds: total };
 }

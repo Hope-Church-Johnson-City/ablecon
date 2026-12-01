@@ -14,6 +14,7 @@ import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { readArrangement, separateAls, type SavedArrangement, type SeparateReport } from './alsedit.ts';
 import { changeAls, type Change, type RelayoutReport, type SongSpan } from './relayout.ts';
+import { sectionAls, type SectionEdit, type SectionReport } from './sectionedit.ts';
 import type { Cue, TrackInfo } from './types.ts';
 
 /** What Live reports about the open set. */
@@ -186,4 +187,26 @@ export function changeOpenSet(
   opts: RewriteOptions & { sectionsTrack?: string } = {},
 ): Promise<{ file: string; backup: string; report: RelayoutReport }> {
   return rewriteOpenSet(open, (als) => changeAls(als, songs, change, { sectionsTrack: opts.sectionsTrack }), opts);
+}
+
+/**
+ * A section taken out, added again or put back, in the saved set open in Live (see src/sectionedit.ts).
+ * `old` is the set as it was before a section was taken out (for putting it back).
+ */
+export async function sectionOpenSet(
+  open: OpenSet,
+  edit: SectionEdit,
+  songNames: string[],
+  old: string | null,
+  opts: RewriteOptions = {},
+): Promise<{ file: string; backup: string; report: SectionReport }> {
+  let before: Buffer | null = null;
+  if (old) {
+    try {
+      before = await fs.readFile(old);
+    } catch {
+      throw new Error(`the set as it was (${path.basename(old)}) isn't in the Backup folder any more, so the section can't be put back`);
+    }
+  }
+  return rewriteOpenSet(open, (als) => sectionAls(als, edit, songNames, before), opts);
 }

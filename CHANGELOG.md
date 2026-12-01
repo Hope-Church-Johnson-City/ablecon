@@ -4,6 +4,24 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.16.0
+
+- **Sections** in **Session Builder** (This set tab): each song has a **Sections** button showing its
+  sections.
+  - **Remove** takes a section out of the saved set: its part of the stems, Sections, click, guide and
+    tempo goes, and everything after it moves up to close the gap.
+  - **Add again after…** puts another copy of a section the song already has after any section. It plays
+    the same part of the stems, with its own tempo, and everything after it moves down.
+  - **Ablecon remembers a section it took out.** It stays in the list, crossed out, with **Put back**
+    (brings it back exactly as it was, from the set kept in the Backup folder) and **Forget**.
+- Clips are cut at a section's edge the way Live cuts them. Before anything is written, Ablecon reads the
+  changed set back and checks it (every sound file still there, every song where it should be); if
+  anything is off, the set isn't touched. As with the other Session Builder changes: save in Live
+  first, only while Live is stopped, and the set as it was is kept in its Backup folder.
+- Checked on six of your Sunday sets, in memory only: every one of their 532 sections taken out and put
+  back, and added again and taken out, gives back the same set (the same audio on every track at every
+  half beat, the same tempo, the same locators).
+
 ## 1.15.0
 
 - **Levels** (a new tab in **Session Builder**): pick a prepped song and Ablecon sets its levels the Hope

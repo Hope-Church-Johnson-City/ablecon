@@ -47,7 +47,7 @@ export interface RelayoutReport {
 
 // ---- reading the parts of the set that move ---------------------------------------------------
 
-interface ClipPart {
+export interface ClipPart {
   track: number;
   trackName: string;
   time: Num;
@@ -58,14 +58,14 @@ interface ClipPart {
   list: number; // which track's clip list it's in (see Parsed.clipLists)
 }
 
-interface LocatorPart {
+export interface LocatorPart {
   time: number;
   name: string;
   from: number;
   to: number;
 }
 
-interface EventPart {
+export interface EventPart {
   kind: string;
   time: number;
   value: number;
@@ -74,16 +74,16 @@ interface EventPart {
   seq: number;
 }
 
-interface EnvelopePart {
+export interface EnvelopePart {
   events: EventPart[];
   inner: { from: number; to: number }; // between <Events> and </Events>
   indent: string; // of the events
   closeIndent: string;
 }
 
-interface Parsed {
+export interface Parsed {
   clips: ClipPart[];
-  clipLists: Array<{ from: number; to: number }>; // each track's arrangement clips, between <Events> and </Events>
+  clipLists: Array<{ from: number; to: number; track: number; trackName: string }>; // each track's arrangement clips, between <Events> and </Events>
   locators: LocatorPart[];
   locatorList: { from: number; to: number } | null; // from the first locator's line to the last one's end
   envelopes: EnvelopePart[];
@@ -93,7 +93,7 @@ interface Parsed {
 const lineStart = (xml: string, at: number) => xml.lastIndexOf('\n', at - 1);
 const indentOf = (xml: string, at: number) => xml.slice(lineStart(xml, at) + 1, at);
 
-function parse(xml: string): Parsed {
+export function parse(xml: string): Parsed {
   const stack: Tag[] = [];
   const inside = (name: string) => stack.some((t) => t.name === name);
   const parentIs = (...names: string[]) => names.every((n, i) => stack[stack.length - names.length + i]?.name === n);
@@ -138,7 +138,7 @@ function parse(xml: string): Parsed {
     if (tag.name === 'Events' && !tag.selfClosing && !clip && !inside('ClipSlot') && !inside('GroovePool')
       && (parentIs('ArrangerAutomation') || parentIs('ClipAutomation'))) {
       list = { tag, index: out.clipLists.length };
-      out.clipLists.push({ from: tag.end, to: -1 });
+      out.clipLists.push({ from: tag.end, to: -1, track, trackName });
     }
     if ((tag.name === 'AudioClip' || tag.name === 'MidiClip') && !clip && list && stack[stack.length - 1] === list.tag) {
       const time = attrNum(xml, tag, 'Time');

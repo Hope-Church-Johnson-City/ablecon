@@ -13,8 +13,9 @@ import { fadeAt, fadeMs, panicTargets, resumePoint, type PanicPhase, type PanicT
 import type { AudioTrackInfo } from './waveform.ts';
 import { decideKey, parseKey, type PlanMatch, type ShepherdStatus } from './shepherd.ts';
 import { keyName } from './keys.ts';
-import { changeOpenSet, separateOpenSet, type OpenSet, type SeparateResult } from './arrange.ts';
+import { changeOpenSet, separateOpenSet, type OpenSet, type SeparateResult, sectionOpenSet } from './arrange.ts';
 import type { Change, RelayoutReport, SongSpan } from './relayout.ts';
+import type { SectionEdit, SectionReport } from './sectionedit.ts';
 
 /**
  * The Remote Script version this app expects (keep equal to SCRIPT_VERSION in
@@ -35,7 +36,7 @@ export function isOlderScript(running: string | null): boolean {
   }
   return false;
 }
-import type { Cue, KeyOp, MixerTrack, OutputChoices, OutputPreset, Position, SetlistFile, SetlistSettings, Song, TrackInfo, TrackOutput, TrackVolume } from './types.ts';
+import type { Cue, KeyOp, MixerTrack, OutputChoices, OutputPreset, Position, RemovedSection, SetlistFile, SetlistSettings, Song, TrackInfo, TrackOutput, TrackVolume } from './types.ts';
 
 /** The parts of LiveClient the controller uses (so tests can pass a stub). */
 export interface LiveLink extends EventEmitter {
@@ -101,6 +102,9 @@ export class Controller extends EventEmitter<ControllerEvents> {
   private shepherdWaiting = false; // keys from Shepherd wait until Live stops
   /** Separates two songs in the saved set and opens it again in Live (src/arrange.ts; tests stand in). */
   separateSet: (open: OpenSet, at: number) => Promise<SeparateResult> = (open, at) => separateOpenSet(open, at);
+  /** Section changes in the saved set, opened again in Live (tests stand in). */
+  sectionSet: (open: OpenSet, edit: SectionEdit, songNames: string[], old: string | null) => Promise<{ file?: string; backup: string; report: SectionReport }> =
+    (open, edit, songNames, old) => sectionOpenSet(open, edit, songNames, old);
   /** Join, Move, Remove and gap changes in the saved set, opened again in Live (tests stand in). */
   changeSet: (open: OpenSet, songs: SongSpan[], change: Change, sectionsTrack: string) => Promise<{ file?: string; report: RelayoutReport }> =
     (open, songs, change, sectionsTrack) => changeOpenSet(open, songs, change, { sectionsTrack });
@@ -1276,6 +1280,81 @@ export class Controller extends EventEmitter<ControllerEvents> {
       const done = await this.changeSet(open, spans, change, this.file.settings.sectionsTrack);
       this.notice('info', `Done: ${said}. Live is opening ${setName(done.file)} again; the set as it was is in its Backup folder.`);
     });
+  }
+
+  /**
+   * Session Builder's section changes, in the saved set: take section `index` out of a song (remembered,
+   * so it can be put back), or add another copy of it after section `after`. Everything after moves up or
+   * down. Only while Live is stopped; Live opens the set again afterwards.
+   */
+  changeSection(songId: string, what: 'remove' | 'repeat', index: number, after?: number): Promise<void> {
+    return this.run(async () => {
+      if (this.position.playing) throw new Error('Stop Live first: Session Builder opens the set again.');
+      const song = this.song(songId);
+      const section = this.sectionOf(song, index);
+      const open = await this.openSet();
+      const names = this.songLocatorNames(open);
+      if (what === 'remove') {
+        if (song.sections.length < 2) throw new Error(`"${section.name}" is the only section of "${song.name}"`);
+        const edit: SectionEdit = { do: 'remove', from: section.start, to: section.end };
+        const done = await this.sectionSet(open, edit, names, null);
+        const at = section.start - song.start;
+        const length = section.end - section.start;
+        const kept = (this.file.removed?.[songId] ?? []).map((r) => ({
+          ...r, at: r.at > at + length - 1e-6 ? r.at - length : r.at > at ? at : r.at,
+        }));
+        const rec: RemovedSection = {
+          id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+          name: section.name, at, from: section.start, to: section.end, backup: done.backup, removedAt: new Date().toISOString(),
+        };
+        await this.save(setlist.setRemoved(this.file, songId, [...kept, rec]));
+        this.notice('info', `Done: "${section.name}" taken out of "${song.name}", and everything after it moved up. Ablecon remembers it: Put back in Session Builder brings it back. Live is opening ${setName(done.file ?? '')} again; the set as it was is in its Backup folder.`);
+        return;
+      }
+      const target = after === undefined ? null : song.sections[after];
+      if (!target) throw new Error('say where the section goes');
+      const edit: SectionEdit = { do: 'repeat', from: section.start, to: section.end, at: target.end };
+      const done = await this.sectionSet(open, edit, names, null);
+      const at = target.end - song.start;
+      const length = section.end - section.start;
+      const moved = (this.file.removed?.[songId] ?? []).map((r) => ({ ...r, at: r.at > at + 1e-6 ? r.at + length : r.at }));
+      if (moved.length) await this.save(setlist.setRemoved(this.file, songId, moved));
+      this.notice('info', `Done: another "${section.name}" after "${target.name}" in "${song.name}", and everything after it moved down. Live is opening ${setName(done.file ?? '')} again; the set as it was is in its Backup folder.`);
+    });
+  }
+
+  /** Puts back a section taken out earlier, where it was, from the set as it was (in the Backup folder). */
+  putBackSection(songId: string, removedId: string): Promise<void> {
+    return this.run(async () => {
+      if (this.position.playing) throw new Error('Stop Live first: Session Builder opens the set again.');
+      const song = this.song(songId);
+      const list = this.file.removed?.[songId] ?? [];
+      const rec = list.find((r) => r.id === removedId);
+      if (!rec) throw new Error(`that section of "${song.name}" isn't remembered any more`);
+      const at = song.start + rec.at;
+      if (at > song.end + 1e-6) throw new Error(`"${song.name}" is shorter now than where "${rec.name}" was`);
+      const open = await this.openSet();
+      const edit: SectionEdit = { do: 'putBack', from: rec.from, to: rec.to, at };
+      const done = await this.sectionSet(open, edit, this.songLocatorNames(open), rec.backup);
+      const length = rec.to - rec.from;
+      const rest = list.filter((r) => r !== rec).map((r) => ({ ...r, at: r.at > rec.at + 1e-6 ? r.at + length : r.at }));
+      await this.save(setlist.setRemoved(this.file, songId, rest));
+      this.notice('info', `Done: "${rec.name}" is back in "${song.name}", where it was. Live is opening ${setName(done.file ?? '')} again; the set as it was is in its Backup folder.`);
+    });
+  }
+
+  /** Forgets a removed section (it stays out). */
+  forgetSection(songId: string, removedId: string): Promise<void> {
+    return this.run(async () => {
+      const list = this.file.removed?.[songId] ?? [];
+      await this.save(setlist.setRemoved(this.file, songId, list.filter((r) => r.id !== removedId)));
+    });
+  }
+
+  /** The names of the song locators in the open set (as written in Live, with their keys). */
+  private songLocatorNames(open: OpenSet): string[] {
+    // At a song's start, with its name in it (a section's locator can be there too: "Verse").
+    return open.cues.filter((c) => this.songs.some((s) => Math.abs(c.time - s.start) < 1e-3 && c.name.includes(s.name))).map((c) => c.name);
   }
 
   separate(songId: string): Promise<void> {
