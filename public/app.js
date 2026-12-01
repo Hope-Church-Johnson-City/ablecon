@@ -475,13 +475,16 @@ Save the set in Live first (⌘S). Live opens it again afterwards; the set as it
 function keyStepper(row) {
   const value = row.semitones;
   const set = (n) => send('key', { songId: row.songId, semitones: n });
+  // A step goes from the key the song is in now: with no key change in Ablecon yet, that's the stems'
+  // Transpose in Live (a song transposed there by hand plays in that key, and Ablecon shows it).
+  const from = value ?? (row.liveTranspose || 0);
   return el('span', { class: 'stepper' },
     el('label', {}, 'Key'),
     // − value + stay together; Off and Apply may go to the next line on a narrow screen.
     el('span', { class: 'knob' },
-      el('button', { class: 'small', disabled: value !== null && value <= -12, onclick: () => set((value ?? 0) - 1), 'aria-label': 'Key down' }, '−'),
+      el('button', { class: 'small', disabled: value !== null && value <= -12, onclick: () => set(from - 1), 'aria-label': 'Key down' }, '−'),
       el('output', {}, value === null ? 'off' : row.originalKey ? `${keyText(value)} (${row.playedKey})` : keyText(value)),
-      el('button', { class: 'small', disabled: value !== null && value >= 12, onclick: () => set((value ?? 0) + 1), 'aria-label': 'Key up' }, '+')),
+      el('button', { class: 'small', disabled: value !== null && value >= 12, onclick: () => set(from + 1), 'aria-label': 'Key up' }, '+')),
     // Off and Apply always take their space (hidden while the key is off) so nothing shifts.
     el('button', { class: `small ghost${value === null ? ' reserve' : ''}`, disabled: value === null, 'aria-hidden': value === null ? 'true' : null, onclick: () => set(null), title: 'Stop managing the key of this song' }, 'Off'),
     el('button', { class: `small${value === null ? ' reserve' : ''}`, disabled: value === null, 'aria-hidden': value === null ? 'true' : null, onclick: () => send('applyKey', { songId: row.songId }) }, 'Apply'),

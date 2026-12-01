@@ -420,6 +420,8 @@ Paste the key and press **Save key**. Ablecon checks the key with Shepherd befor
   right. Stems recorded in A at −3 in Live, with Shepherd saying G, get −2. If such a song's key wasn't
   clearly heard, Ablecon leaves it alone, because its locator could name either key.
 - **Only while Live is stopped.** If Live is playing, the keys wait until it stops.
+- **Key − and + by hand step from the key the song is in at that moment,** a Transpose you made in Live
+  included: stems recorded in A, moved up 2 in Live (shown as B), go to C with one +.
 - **Like a key set by hand:** the song is moved in Live when it's cued. The cued song moves straight
   away, as **Apply** does.
 - **Tags the song.** A song set from Shepherd has a **Shepherd** tag, and **Now Playing** says "from

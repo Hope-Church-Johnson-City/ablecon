@@ -664,6 +664,21 @@ async function main() {
     const played = keySourceText({ keyCheck: { status: 'match', heard: 'A', locator: 'F#', played: true }, liveTranspose: null, semitones: -3 });
     return (t === "Your locator's key, confirmed by the stems (counting the stems' Transpose in Live, -3)." && plain === "Your locator's key, confirmed by the stems."
       && played === 'Heard in the stems in A; with the key change it plays in F#, as your locator says.') || t + ' | ' + plain + ' | ' + played;`);
+  await check('a key step goes from the key the song is in now, counting a Transpose made by hand in Live', `
+    // Jeremy: a song in A on its locator, moved up 2 in Live, shows B; one step up must give C (+3), not A# (+1).
+    const sent = [];
+    const realSend = send;
+    send = (action, args) => sent.push([action, args.semitones]);
+    try {
+      const press = (row, label) => tap(keyStepper(row).querySelector('[aria-label="' + label + '"]'));
+      press({ songId: 'a', semitones: null, liveTranspose: 2, originalKey: 'B', playedKey: 'B' }, 'Key up');
+      press({ songId: 'a', semitones: null, liveTranspose: 2, originalKey: 'B', playedKey: 'B' }, 'Key down');
+      press({ songId: 'b', semitones: null, liveTranspose: null, originalKey: 'G', playedKey: 'G' }, 'Key up');
+      press({ songId: 'c', semitones: -3, liveTranspose: null, originalKey: 'A', playedKey: 'F#' }, 'Key down');
+    } finally {
+      send = realSend;
+    }
+    return JSON.stringify(sent) === JSON.stringify([['key', 3], ['key', 1], ['key', 1], ['key', -4]]) || JSON.stringify(sent);`);
   await check('⌘, opens Settings', `
     const was = $('#settings').open;
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ',', metaKey: true, bubbles: true }));

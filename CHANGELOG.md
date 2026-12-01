@@ -4,6 +4,12 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.17.1
+
+- Fix: the Key − and + buttons now step from the key the song is in at that moment. A song whose stems
+  you had transposed in Live by hand (recorded in A, moved up 2 in Live, shown as B) went one step from
+  A (A#) instead of from B (C). Now + gives C, and − gives Bb.
+
 ## 1.17.0
 
 - **Swap** in **Session Builder** (This set tab): change a song in a Sunday set for another prepped song.
