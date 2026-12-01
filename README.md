@@ -513,6 +513,33 @@ The **Build Sundays** tab builds the month's services from Cameron's set email, 
   built, stems to copy included. The tests compare it with a copy of the script
   (`test/fixtures/build_sunday.py`).
 
+### Session Builder: Levels
+
+The **Levels** tab sets a prepped song's levels, as `set_levels.py` in **Claude Tools** did.
+
+- It lists every prepped song session on the MultiTracks drive (type in **Find a song** to narrow it).
+  **Check…** measures the song and shows the Main's loudest point now, the change and the loudest point
+  after; nothing is changed. **Set levels** makes the change.
+- **The rules:** the Main's loudest point (sample peak) at −6 dB, measured on the mix of the instrument
+  tracks that are ON, with each track's fader and each clip's gain. Guide and Click Track are never
+  measured or changed. Normally it's one even clip-gain change on every instrument clip, ON and OFF
+  tracks alike, so the differences between them stay. If one track alone causes 3 dB or more of the peak
+  (taking it out drops the peak by 3 dB or more; a second or third one counts at 2 dB), it's a **loud
+  part**: all the other instruments together go to −6.5 dB, and only the loud parts come down until the
+  Main peaks at −6.
+- A song with only one track ON (or the others silent) gets an even change. (The script called that one
+  track a loud part and turned the other instruments up by about 230 dB.)
+- If a track that's ON has a clip far shorter than the stems (a stray few-second recording), Ablecon says
+  which one and changes nothing: turn that track off or take the clip out, then check again. (The script
+  measured only that far into the song.)
+- **Close the song in Ableton first** (Ableton's next save would put the old levels back). The session as
+  it was is kept in its Backup folder. Only while Live is stopped; one song at a time, a few seconds each.
+- Stems that aren't 16 or 24-bit WAVs (.m4a, .mp3) are decoded with macOS's `afconvert` (the script
+  needed ffmpeg).
+- **Checked:** on 124 prepped songs on Jeremy's drive Ablecon gave the same answer as the script; on 3
+  the script's answer was the +230 dB one above, and 12 it couldn't measure here (no ffmpeg); the
+  tests compare it with a copy of the script (`test/fixtures/set_levels.py`) when numpy is installed.
+
 ### A song session on its own
 
 A song session (one song, as **Prep songs** makes it) has locators for its sections (Count Off, Intro,

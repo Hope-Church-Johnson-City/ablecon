@@ -245,7 +245,17 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   reference = newest finished Sunday in Sessions & Temps with a group track; Collect All after; stems
   copied (resumable) in the background; never over an existing `<name>.als`. Email year: first date from
   two months ago on. Tests: `test/sunday.test.ts` (made-up drive in `test/multitracks-fixtures.ts`), page
-  check. Not yet: levels (set_levels.py).
+  check.
+- Levels (Session Builder tab; `src/levels.ts` is a port of `set_levels.py` (copy in
+  `test/fixtures/set_levels.py`), server `/api/levels*`; 1.15.0): Main peak -6 dB from ON instrument tracks
+  (not Guide/Click Track), even change on all instrument clips, or loud parts (>=3 dB, then >=2 dB, up to
+  3): others to -6.5, loud parts bisected down. Stems streamed in chunks (WAV 16/24-bit incl. extensible
+  read directly, others via `afconvert` to 44.1 kHz float). **One change from the script:** a loud part
+  needs something heard without it (`SILENT`), else one ON track got others +233 dB; and a clip under half the longest
+  stem stops it with a message (the script cut everything to it: Fear Is Not My Future's 4 s Tempo take). Backup in the song's
+  Backup folder, atomic write; only while stopped. Same answer as the script on 124/127 drive songs it could
+  measure (numpy in a scratch venv); the 3 others are the +233 case. Tests: `test/levels.test.ts` (script comparison skipped without numpy),
+  page check.
 - Section loops, six looks (per device; **Ableton** is the default), outdated Remote Script warning,
   phone layout.
 - One-click updates (`src/update.ts`, `app/main.js`): newer GitHub release found at launch and every 6 h,
