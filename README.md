@@ -482,6 +482,37 @@ How it works, and the one thing to do first:
 Checked on a copy of Jeremy's Dec 6 set (He Who Is To Come / All Hail King Jesus): STOP at 1336, the
 rest 20 beats later, the tempo lane moved with it, and Live reopened the set by itself.
 
+### Session Builder: Build Sundays
+
+The **Build Sundays** tab builds the month's services from Cameron's set email, as `build_sunday.py` and
+`copy_stems.py` in **Claude Tools** did.
+
+1. **Paste the email** and press **Read the email**. Ablecon reads each service heading ("Sunday,
+   December 6", "Thursday, December 24: Christmas Eve") and its numbered songs, `Title (Key)` with a note
+   after a comma or full stop, each with its MultiTracks link on the next line.
+2. **What follows each song:** "fade into next song" / "go straight into next song" → it runs into the
+   next song; "stop at the end of the song" or no note → a STOP. You can change it before building. A note
+   Ablecon doesn't act on ("fade the tracks out early", "fade into a pad") is shown as **Do by hand**.
+3. **The songs:** each song's prepped session is found from its link (artist, album and song name pick
+   the right download when there are several); a song that isn't prepped yet, or isn't on the drive, is
+   shown and the service can't be built until it is.
+4. **Build** makes `Sessions & Temps/<name> Project/<name>.als` from `Hope Multitracks Temp.als`:
+   - each song as a folded group (colour 14) of its stems, its Guide, click and Sections clips on the
+     shared tracks, a locator `<Song> (<Key>)` at its start and its own tempo map;
+   - a song that runs into the next: the next starts at its Ending marker (its stems play on underneath;
+     its Guide, click and Sections stop there). Otherwise a STOP at its end and the next song 2 bars after
+     the next bar line. After the last song its click carries on to its last click, then the final STOP;
+   - the click sounds (from the newest finished Sunday, which also gives the group track's layout), a
+     **Collect All**, and the stems copied into the project's MultiTracks folder (a few seconds to a few
+     minutes; progress shows in the tab).
+   - **Keys:** the stems stay in the key they were prepped in and the locators name that key; Ablecon
+     sets each song's key from Shepherd (see **Keys from Shepherd**). The script transposed the stems.
+   - It never builds over a session that's already there.
+- **Checked:** for all four December services from Cameron's email, Ablecon found the same song folders
+  they were built from and (with the script's transposing switched on) built exactly what the script
+  built, stems to copy included. The tests compare it with a copy of the script
+  (`test/fixtures/build_sunday.py`).
+
 ### A song session on its own
 
 A song session (one song, as **Prep songs** makes it) has locators for its sections (Count Off, Intro,

@@ -181,6 +181,7 @@
       <div class="seg builder-tabs" role="tablist" aria-label="Session Builder">
         <button type="button" data-btab="set" class="on" role="tab">This set</button>
         <button type="button" data-btab="prep" role="tab">Prep songs</button>
+        <button type="button" data-btab="sundays" role="tab">Build Sundays</button>
       </div>
       <div id="builderSet" class="btab">
       <p class="hint">The songs in the Live set, in order. <b>Separate</b> puts a STOP between two songs that run into each other, <b>Join</b> lets them run together, <b>−1 bar / +1 bar</b> change the silence between songs, <b>↑ ↓</b> move a song and <b>Remove</b> takes it out. Everything that belongs to a song (stems, Sections, click, guide, locators and tempo) goes with it. Save the set in Live first (⌘S); Live opens it again afterwards, and the set as it was is kept in its Backup folder. Only while Live is stopped.</p>
@@ -194,6 +195,12 @@
         <p class="hint" id="prepStatus"></p>
         <ol id="prepList" class="builder-list"></ol>
         <div id="prepResult" class="prep-result hidden"></div>
+      </div>
+      <div id="builderSundays" class="btab hidden">
+        <p class="hint">Paste Cameron's set email. Ablecon finds each song's prepped session from its MultiTracks link and builds each service in Sessions &amp; Temps as <b>Sunday MM DD YY</b> (as build_sunday.py did): the songs in order, "fade/go straight into next song" running into the next, a STOP otherwise, and the stems copied in. The stems stay in their own keys: Ablecon sets the keys from Shepherd. It never builds over a session that's already there.</p>
+        <textarea id="sundayEmail" rows="6" spellcheck="false" placeholder="Paste the whole email here"></textarea>
+        <div class="row-btns"><span></span><button type="button" id="sundayRead">Read the email</button></div>
+        <div id="sundayList" class="sunday-list"></div>
       </div>
       <div class="row-btns">
         <span></span>

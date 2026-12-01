@@ -170,6 +170,16 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 .prep-result h3 { margin: 0; font-size: 15px; }
 .prep-result ul { margin: 0; padding-left: 18px; }
 .prep-result .check li { color: var(--accent); }
+#sundayEmail { font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; resize: vertical; }
+.sunday-list { display: flex; flex-direction: column; gap: 12px; }
+.sunday { border: 1px solid var(--line); border-radius: var(--r-btn); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.sunday h3 { margin: 0; font-size: 15px; display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.sunday .ssong { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; }
+.sunday .ssong small { color: var(--muted); grid-column: 1 / -1; }
+.sunday .ssong .bad { color: var(--accent); grid-column: 1 / -1; }
+.sunday select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 4px; }
+.sunday .flag { color: var(--accent); }
+.sunday .done { color: var(--go); }
 .prep-result input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
 .song .edit { display: none; flex-direction: column; padding: 0 12px 12px; gap: 8px; }
 .edit-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

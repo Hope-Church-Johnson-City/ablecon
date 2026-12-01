@@ -236,6 +236,16 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   "media files missing" on a test copy); saves with `wx` (never over a session); flags unknown ON track names and
   short stems. Next: building the month's Sundays from Cameron's email (build_sunday.py), **without its key
   changes** (Jeremy: Ablecon sets keys from Shepherd), then levels (set_levels.py).
+- Build Sundays (Session Builder tab; `src/cameron.ts` reads the email, `src/songmatch.ts` finds sessions
+  by MultiTracks link, `src/sundaybuild.ts` is a line-for-line port of `build_sunday.py` (copy in
+  `test/fixtures/build_sunday.py`), `src/sundays.ts` plans/builds/copies stems, server `/api/sundays*`;
+  1.14.0): **no key changes** by default (`transpose: false`; Jeremy: Ablecon sets keys from Shepherd), so
+  locators name the session's own key; `transpose: true` must match the script exactly (all four December
+  services identical, stems lists too; matcher 21/21 = the folders December was built from). Group
+  reference = newest finished Sunday in Sessions & Temps with a group track; Collect All after; stems
+  copied (resumable) in the background; never over an existing `<name>.als`. Email year: first date from
+  two months ago on. Tests: `test/sunday.test.ts` (made-up drive in `test/multitracks-fixtures.ts`), page
+  check. Not yet: levels (set_levels.py).
 - Section loops, six looks (per device; **Ableton** is the default), outdated Remote Script warning,
   phone layout.
 - One-click updates (`src/update.ts`, `app/main.js`): newer GitHub release found at launch and every 6 h,

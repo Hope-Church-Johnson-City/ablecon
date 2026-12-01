@@ -1068,6 +1068,7 @@ document.querySelectorAll('[data-btab]').forEach((b) => {
     document.querySelectorAll('[data-btab]').forEach((o) => o.classList.toggle('on', o === b));
     $('#builderSet').classList.toggle('hidden', b.dataset.btab !== 'set');
     $('#builderPrep').classList.toggle('hidden', b.dataset.btab !== 'prep');
+    $('#builderSundays').classList.toggle('hidden', b.dataset.btab !== 'sundays');
     if (b.dataset.btab === 'prep') loadPrep();
   };
 });
@@ -1144,6 +1145,84 @@ async function saveSong(w, name) {
   } catch (e) {
     toast(e.message, 'error');
   }
+}
+
+// ---- Session Builder: Build Sundays (src/sundays.ts) ----
+
+async function sundayCall(route, body) {
+  const r = await fetch(`/api/sundays${route}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || 'something went wrong');
+  return data;
+}
+
+let sundayEmailText = '';
+let sundayTimer = null;
+
+$('#sundayRead').onclick = async () => {
+  sundayEmailText = $('#sundayEmail').value;
+  const list = $('#sundayList');
+  list.replaceChildren(el('span', { class: 'hint' }, 'Reading the email and finding the songs…'));
+  try {
+    const { services } = await sundayCall('/read', { email: sundayEmailText });
+    list.replaceChildren(...services.map(serviceBox));
+  } catch (e) {
+    list.replaceChildren(el('span', { class: 'hint' }, e.message));
+  }
+};
+
+function serviceBox(sv) {
+  const selects = sv.songs.map((s, i) => el('select', { 'aria-label': `After ${s.title}`, disabled: i === sv.songs.length - 1 },
+    el('option', { value: 'stop', selected: s.after === 'stop' }, 'then STOP'),
+    el('option', { value: 'flow', selected: s.after === 'flow' }, 'runs into the next')));
+  const problems = sv.songs.filter((s) => s.problem);
+  const status = el('span', { class: 'sstatus' });
+  const btn = el('button', { type: 'button', class: 'small', disabled: sv.exists || problems.length > 0, onclick: () => startBuild(sv, selects, status, btn) },
+    sv.exists ? 'Already built' : 'Build');
+  return el('div', { class: 'sunday', 'data-name': sv.name },
+    el('h3', {}, el('span', {}, `${sv.name}`), btn),
+    ...sv.songs.map((s, i) => el('div', { class: 'ssong' },
+      el('span', {}, `${i + 1}. ${s.title} (${s.key})`), selects[i],
+      el('small', {}, s.session
+        ? `${s.sessionName}${s.sessionKey && s.sessionKey !== s.key ? ` · stems in ${s.sessionKey}, Shepherd sets ${s.key}` : ''}`
+        : ''),
+      s.problem ? el('span', { class: 'bad' }, s.problem) : null,
+      s.flag ? el('span', { class: 'flag' }, `Do by hand: ${s.flag}`) : null)),
+    sv.exists ? el('span', { class: 'hint' }, `${sv.name} is already in Sessions & Temps; Ablecon never builds over it.`) : null,
+    status);
+}
+
+async function startBuild(sv, selects, status, btn) {
+  if (!window.confirm(`Build ${sv.name} in Sessions & Temps and copy its stems in? It takes a few minutes; Ablecon keeps working meanwhile.`)) return;
+  btn.disabled = true;
+  try {
+    await sundayCall('/build', { email: sundayEmailText, name: sv.name, after: selects.map((s) => s.value) });
+  } catch (e) {
+    status.textContent = e.message;
+    btn.disabled = false;
+    return;
+  }
+  clearInterval(sundayTimer);
+  sundayTimer = setInterval(async () => {
+    try {
+      const { builds } = await sundayCall('/progress');
+      const p = builds[sv.name];
+      if (!p) return;
+      if (p.state === 'building') status.textContent = 'Building the session…';
+      else if (p.state === 'copying') status.textContent = `Copying stems: ${p.copied} of ${p.total}`;
+      else {
+        clearInterval(sundayTimer);
+        if (p.state === 'failed') {
+          status.textContent = `Couldn't build it: ${p.error}`;
+          btn.disabled = false;
+        } else {
+          status.replaceChildren(el('span', { class: 'done' }, `Built ${sv.name}: open it in Ableton and go through it. ${p.total} stems copied.`));
+          btn.textContent = 'Built';
+          toast(`Built ${sv.name}`);
+        }
+      }
+    } catch { /* try again next second */ }
+  }, 1000);
 }
 
 $('#prepRootSave').onclick = async () => {

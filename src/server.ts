@@ -13,6 +13,7 @@ import { EnvelopeCache, Waveforms } from './waveform.ts';
 import { KeyDetector } from './keydetect.ts';
 import { keyFile, ShepherdSync } from './shepherd.ts';
 import { configFile, loadConfig, prepSong, previewPrep, referencePath, saveConfig, waitingSongs } from './prepsongs.ts';
+import { buildService, planEmail, type BuildProgress } from './sundays.ts';
 import { existsSync } from 'node:fs';
 
 export interface ServerOptions {
@@ -182,6 +183,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       await prepApi(req, res, url.pathname);
       return;
     }
+    if (url.pathname.startsWith('/api/sundays')) {
+      await sundaysApi(req, res, url.pathname);
+      return;
+    }
     const rel = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname).replace(/^\/+/, '');
     const file = path.resolve(publicDir, rel);
     if (!file.startsWith(publicDir + path.sep)) {
@@ -236,6 +241,42 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         const r = await prepSong(c, dir, String(body.name ?? ''));
         log(`Prepped ${r.name}`);
         return json(res, 200, r);
+      }
+      return json(res, 404, { error: 'not found' });
+    } catch (err) {
+      return json(res, 400, { error: (err as Error).message });
+    }
+  }
+
+  // ---- Session Builder's Build Sundays (src/sundays.ts): one build at a time, in the background ----
+  const builds = new Map<string, BuildProgress>();
+  let building: string | null = null;
+  async function sundaysApi(req: http.IncomingMessage, res: http.ServerResponse, route: string) {
+    try {
+      const c = await loadConfig(prepConfigFile);
+      if (route === '/api/sundays/progress' && req.method === 'GET') return json(res, 200, { building, builds: Object.fromEntries(builds) });
+      if (req.method !== 'POST') return json(res, 405, { error: 'not allowed' });
+      const body = await readBody(req);
+      const email = String(body.email ?? '');
+      if (!existsSync(c.root)) return json(res, 400, { error: `The MultiTracks folder isn't there (${c.root}). Is the drive plugged in?` });
+      const services = await planEmail(c.root, email);
+      if (route === '/api/sundays/read') {
+        if (!services.length) return json(res, 400, { error: 'No services found: paste the whole email (headings like "Sunday, December 6", then the numbered songs).' });
+        return json(res, 200, { services });
+      }
+      if (route === '/api/sundays/build') {
+        if (building) return json(res, 409, { error: `Still building ${building}` });
+        const sv = services.find((s) => s.name === body.name);
+        if (!sv) return json(res, 400, { error: 'That service isn\'t in the email' });
+        const after = Array.isArray(body.after) ? body.after.map((a) => (a === 'flow' ? 'flow' : 'stop')) as Array<'stop' | 'flow'> : sv.songs.map((s) => s.after);
+        building = sv.name;
+        builds.set(sv.name, { name: sv.name, state: 'building', copied: 0, total: 0, error: null, report: [], file: null });
+        const update = (p: Partial<BuildProgress>) => builds.set(sv.name, { ...builds.get(sv.name)!, ...p });
+        void buildService(c.root, sv, after, update)
+          .then(() => log(`Built ${sv.name}`))
+          .catch((err) => update({ state: 'failed', error: (err as Error).message }))
+          .finally(() => { building = null; });
+        return json(res, 200, { ok: true });
       }
       return json(res, 404, { error: 'not found' });
     } catch (err) {
