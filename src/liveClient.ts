@@ -6,6 +6,9 @@ import { EventEmitter } from 'node:events';
 import { argValues, decodeMessage, encodeMessage, int, str } from './osc.ts';
 import type { Position } from './types.ts';
 
+/** The biggest request Ablecon sends: macOS sends no UDP message over 9216 bytes (net.inet.udp.maxdgram). */
+export const MAX_REQUEST = 9000;
+
 export interface LiveClientOptions {
   host?: string;
   port?: number;
@@ -101,6 +104,13 @@ export class LiveClient extends EventEmitter<LiveClientEvents> {
       }, this.timeoutMs);
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer, chunks: [], received: 0 });
       const msg = encodeMessage('/ablecon/req', [int(id), str(method), str(JSON.stringify(args))]);
+      if (msg.length > MAX_REQUEST) {
+        // macOS won't send a UDP message this big (net.inet.udp.maxdgram, 9216): it would never arrive.
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(new Error(`Ablecon's "${method}" request to Live is too big to send (${msg.length} bytes)`));
+        return;
+      }
       socket.send(msg, this.port, this.host);
     });
   }

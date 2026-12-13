@@ -4,6 +4,13 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.21.1
+
+- Fix: selecting a song whose stems were cut into many clips by Session Builder's section changes said
+  "Live did not answer "apply"" and its key wasn't changed (Christmas Eve's His Name Shall Be, 282 clips).
+  Ablecon sent the key change for every clip in one message, too big for macOS to send; it now sends them
+  in batches. A request that's ever too big now says so straight away instead of waiting.
+
 ## 1.21.0
 
 - **Put back a song you removed.** A song taken out with **Remove** in Session Builder is now remembered:

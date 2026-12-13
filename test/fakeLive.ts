@@ -106,6 +106,14 @@ export class FakeLive {
 
   /** Imitate a position report that was on its way when Live stopped (see 'stop'). */
   lateReportAfterStop = false;
+  /**
+   * How long Live takes to set each clip's Transpose: the fake answers "apply" this many ms per op later,
+   * and, like the Remote Script, one request at a time. (Christmas Eve's His Name Shall Be, cut into 282
+   * clips by section changes, never got its key: one request for them all was over macOS's 9216-byte UDP
+   * limit, and could take Live a while besides. Ablecon now sends key changes in batches.)
+   */
+  applyMsPerOp = 0;
+  private busyUntil = 0;
 
   private sendPosition(p: { beats: number; playing: boolean; tempo: number; loop: { enabled: boolean; start: number; length: number } }): void {
     if (!this.client || this.closed) return;
@@ -156,9 +164,19 @@ export class FakeLive {
     const text = JSON.stringify(body);
     const chunks: string[] = [];
     for (let i = 0; i < text.length; i += this.chunkSize) chunks.push(text.slice(i, i + this.chunkSize));
-    chunks.forEach((chunk, part) => {
-      this.socket.send(encodeMessage('/ablecon/res', [int(id), int(part), int(chunks.length), str(chunk)]), rinfo.port, rinfo.address);
-    });
+    const send = () => {
+      if (this.closed) return;
+      chunks.forEach((chunk, part) => {
+        this.socket.send(encodeMessage('/ablecon/res', [int(id), int(part), int(chunks.length), str(chunk)]), rinfo.port, rinfo.address);
+      });
+    };
+    const cost = method === 'apply' && Array.isArray(args.ops) ? args.ops.length * this.applyMsPerOp : 0;
+    if (!cost && this.busyUntil <= Date.now()) {
+      send();
+      return;
+    }
+    this.busyUntil = Math.max(Date.now(), this.busyUntil) + cost;
+    setTimeout(send, this.busyUntil - Date.now());
   }
 
   private handle(method: string, args: Record<string, unknown>): unknown {
