@@ -24,6 +24,8 @@ import type { SectionEdit, SectionReport } from './sectionedit.ts';
  */
 export const EXPECTED_SCRIPT_VERSION = '1.7.0';
 
+/** Key changes per request to Live (see applyOps): each batch answers well inside the 2 s Ablecon waits. */
+const APPLY_BATCH = 20;
 /** "the set" or the saved set's name, e.g. "Sunday 12 06 26". */
 const setName = (file?: string) => (file ? `"${file.replace(/^.*\//, '').replace(/\.als$/, '')}"` : 'the set');
 
@@ -914,10 +916,18 @@ export class Controller extends EventEmitter<ControllerEvents> {
     this.emit('state');
   }
 
+  /**
+   * Sends key changes to Live in batches: Live takes a while to set each clip's Transpose, and a song cut
+   * into hundreds of clips by section changes (282 on Christmas Eve's His Name Shall Be) took over the
+   * 2 seconds Ablecon waits for an answer when sent as one request.
+   */
   private async applyOps(ops: KeyOp[]): Promise<string[]> {
-    if (ops.length === 0) return [];
-    const { results } = await this.live.call<{ results: Array<{ ok: boolean; error?: string }> }>('apply', { ops });
-    return results.filter((r) => !r.ok).map((r) => r.error ?? 'unknown error');
+    const errors: string[] = [];
+    for (let i = 0; i < ops.length; i += APPLY_BATCH) {
+      const { results } = await this.live.call<{ results: Array<{ ok: boolean; error?: string }> }>('apply', { ops: ops.slice(i, i + APPLY_BATCH) });
+      errors.push(...results.filter((r) => !r.ok).map((r) => r.error ?? 'unknown error'));
+    }
+    return errors;
   }
 
   private async flushPendingKeys(): Promise<void> {

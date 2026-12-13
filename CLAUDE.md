@@ -311,6 +311,10 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   `collectAll` uses the project's own copy (RelativePath inside the project) when an outside Path is missing
   instead of flagging it. Built Sundays are self-contained (every sound inside the project: checked 11/29 to
   12/24), which matters because Jeremy copies each Sunday's project to the church computer's internal drive.
+- Key changes go to Live in batches of `APPLY_BATCH` (20) (1.21.1): one "apply" for a song cut into 282
+  clips by section changes was over macOS's 9216-byte UDP limit (`MAX_REQUEST` in `src/liveClient.ts`
+  refuses anything bigger at once); the fake's `applyMsPerOp` makes Live slow per Transpose. Test:
+  `test/live.test.ts` (160 clips).
 - Section loops, six looks (per device; **Ableton** is the default), outdated Remote Script warning,
   phone layout.
 - One-click updates (`src/update.ts`, `app/main.js`): newer GitHub release found at launch and every 6 h,

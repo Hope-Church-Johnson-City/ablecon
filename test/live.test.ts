@@ -9,7 +9,7 @@ import dgram from 'node:dgram';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LiveClient } from '../src/liveClient.ts';
+import { LiveClient, MAX_REQUEST } from '../src/liveClient.ts';
 import { encodeMessage, float, int, str } from '../src/osc.ts';
 import { Controller } from '../src/controller.ts';
 import type { Position } from '../src/types.ts';
@@ -893,6 +893,51 @@ test('a key stepped back to 0 puts the stems back to 0 when applied, then is off
     assert.equal(controller.snapshot().rows.find((r) => r.songId === 'second')!.semitones, null, 'and Ablecon no longer manages the key');
     await controller.cue('first');
     assert.equal(fake.set.tracks[1].clips[1].pitch, 0);
+  } finally {
+    done();
+  }
+});
+
+test('a key change on a song cut into hundreds of clips goes through (Live is slow to set each Transpose)', async () => {
+  // Christmas Eve, Dec 13: His Name Shall Be, cut into 282 clips by section changes, threw "Live did not
+  // answer "apply"" when selected: one request to change them all took Live over 2 seconds.
+  const live = demoSet();
+  const keys = live.tracks[1];
+  keys.clips = [keys.clips[0], ...Array.from({ length: 160 }, (_, i) => ({ index: i + 1, name: `piece ${i}`, start: 40 + i * 0.2, end: 40 + (i + 1) * 0.2, isAudio: true, warping: true, pitch: 0 }))];
+  const fake = new FakeLive(live);
+  fake.applyMsPerOp = 15; // 160 clips in one request: 2.4 s, longer than Ablecon waits
+  const port = await fake.start();
+  const client = new LiveClient({ port, timeoutMs: 2000, heartbeatMs: 60_000 });
+  const controller = new Controller(client, path.join(await mkdtemp(path.join(os.tmpdir(), 'ablecon-')), 'setlist.json'));
+  controller.scanSettleMs = 5;
+  await controller.init();
+  try {
+    await client.start();
+    await until(() => controller.songs.length === 2);
+    await controller.setKey('second', -2);
+    await controller.cue('second');
+    assert.ok(keys.clips.slice(1).every((c) => c.pitch === -2), 'every piece transposed');
+    assert.equal(keys.clips[0].pitch, 0, 'the first song untouched');
+    assert.equal(controller.keyStatus.get('second')?.semitones, -2);
+    assert.equal(controller.keyStatus.get('second')?.error, null);
+    // Each request small enough to send: macOS sends no UDP message over 9216 bytes, and one request for
+    // all 160 clips would be about 15 KB.
+    const applies = fake.calls.filter((c) => c.method === 'apply');
+    assert.ok(applies.length >= 8, `${applies.length} requests`);
+    for (const c of applies) assert.ok(JSON.stringify(c.args).length < MAX_REQUEST - 200, `a request of ${JSON.stringify(c.args).length} bytes`);
+  } finally {
+    client.stop();
+    fake.close();
+  }
+});
+
+test('a request too big to send is refused at once, saying so (not "Live did not answer" after the wait)', async () => {
+  const { client, done } = await setup({ clientOnly: true });
+  try {
+    await client.start();
+    const t0 = Date.now();
+    await assert.rejects(client.call('apply', { ops: Array.from({ length: 200 }, (_, i) => ({ kind: 'clip', track: 1, trackName: 'Keys', clip: i, start: i, pitch: -2 })) }), /request to Live is too big to send/);
+    assert.ok(Date.now() - t0 < 500, 'without waiting');
   } finally {
     done();
   }
