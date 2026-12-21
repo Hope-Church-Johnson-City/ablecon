@@ -134,7 +134,7 @@ interface TrackAudio {
  * Streams every ON track (each the sum of its clips) chunk by chunk and calls `each` with the tracks'
  * samples, up to the shortest one (as the script cut them).
  */
-async function stream(tracks: TrackAudio[], each: (chunk: Float64Array[], n: number) => void): Promise<number> {
+async function stream(tracks: TrackAudio[], each: (chunk: Float64Array[], n: number) => void, progress?: (fraction: number) => void): Promise<number> {
   const readers = await Promise.all(tracks.map((t) => Promise.all(t.clips.map((c) => openStem(c.file, c.gain)))));
   try {
     const length = Math.min(...readers.map((rs) => Math.min(...rs.map((r) => r.frames))));
@@ -147,6 +147,7 @@ async function stream(tracks: TrackAudio[], each: (chunk: Float64Array[], n: num
         return sum;
       }));
       each(chunk, n);
+      progress?.((done + n) / length);
     }
     return length;
   } finally {
@@ -165,7 +166,7 @@ export interface LevelPlan {
 const nameOf = (t: XmlElement) => value(t, 'Name/EffectiveName');
 
 /** Works out the clip-gain changes for a song session (its XML, and the folder its stems are relative to). */
-export async function planLevels(xml: string, songDir: string, target = -6): Promise<LevelPlan> {
+export async function planLevels(xml: string, songDir: string, target = -6, progress?: (fraction: number) => void): Promise<LevelPlan> {
   const root = parseXml(xml);
   const tracks = find(root, 'LiveSet/Tracks')!.children.filter((t) => t.tag === 'AudioTrack' && !SKIP.has(nameOf(t).toLowerCase()));
   const on: TrackAudio[] = [];
@@ -208,7 +209,7 @@ export async function planLevels(xml: string, songDir: string, target = -6): Pro
         if (r > without[k]) without[k] = r;
       }
     }
-  });
+  }, progress);
   const P = pk(fullPeak);
   // Silence would be "turned up" by some 230 dB (the script did it): nothing to measure, nothing changed.
   if (P < SILENT) throw new Error('nothing is heard on the tracks that are ON');

@@ -4,6 +4,14 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.22.0
+
+- **A progress bar for Session Builder.** Everything Session Builder does now shows what it's doing, the
+  step it's on and how far along it is: Separate, Join, Move, Remove, gaps, sections, Swap ("Copying
+  stems for … 12 of 40"), Put back, Prep songs ("Measuring the levels") and Build Sundays ("Copying stems:
+  30 of 101"). The bar is in Session Builder, and over the page when Session Builder is closed (a change
+  closes it while Live opens the set again); it goes away when the job is done.
+
 ## 1.21.1
 
 - Fix: selecting a song whose stems were cut into many clips by Session Builder's section changes said

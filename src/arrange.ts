@@ -169,6 +169,8 @@ export async function separateOpenSet(
 export interface RewriteOptions extends FindOptions {
   open?: (file: string) => Promise<void>; // default: open it in Live
   now?: Date;
+  /** Told each step as it starts, with how far along the whole job is (0..1), for Session Builder's progress bar. */
+  step?: (text: string, fraction: number) => void;
 }
 
 /**
@@ -181,17 +183,24 @@ export async function rewriteOpenSet<R>(
   edit: (als: Buffer) => { als: Buffer; report: R },
   opts: RewriteOptions = {},
 ): Promise<{ file: string; backup: string; report: R }> {
+  const step = opts.step ?? (() => {});
+  step('Finding the saved set', 0.05);
   const found = await findSavedSet(open, opts);
   if ('error' in found) throw new Error(found.error);
+  step('Changing the set', 0.3);
   const original = await fs.readFile(found.file);
   const { als, report } = edit(original);
+  step('Keeping the set as it was in its Backup folder', 0.7);
   const backup = backupName(found.file, opts.now);
   await fs.mkdir(path.dirname(backup), { recursive: true });
   await fs.writeFile(backup, original, { flag: 'wx' });
+  step('Saving the set', 0.8);
   const tmp = `${found.file}.ablecon-tmp`;
   await fs.writeFile(tmp, als);
   await fs.rename(tmp, found.file); // never a half-written set
+  step('Opening it in Live', 0.9);
   await (opts.open ?? openInLive)(found.file);
+  step('Done', 1);
   return { file: found.file, backup, report };
 }
 
@@ -245,8 +254,10 @@ export async function swapOpenSet(
   songs: SongSpan[],
   k: number,
   source: { session: string; title: string } | { backup: string; songs: SongSpan[]; index: number; title: string },
-  opts: RewriteOptions & { progress?: (text: string) => void } = {},
+  opts: RewriteOptions = {},
 ): Promise<SwapResult> {
+  const step = opts.step ?? (() => {});
+  step('Finding the saved set', 0.03);
   const found = await findSavedSet(open, opts);
   if ('error' in found) throw new Error(found.error);
   const project = path.dirname(found.file);
@@ -270,26 +281,34 @@ export async function swapOpenSet(
     }
     src = { from: 'backup', xml: gunzipSync(old).toString('utf8'), songs: source.songs, index: source.index, title: source.title };
   }
+  step('Putting the song in', 0.08);
   const plan = await swapXml(xml, songs, k, src, { project, taken: new Map(earlier) });
   // The stems first, so Live finds them when it opens the set.
   const willCopy = new Set(plan.copies.map(([, d]) => path.join(project, 'MultiTracks', d)));
   checkSwap(xml, plan, songs, k, project, willCopy);
   if (plan.copies.length) {
-    opts.progress?.(`Copying ${plan.copies.length} stems for "${plan.newSong}"…`);
-    await copyStems(project, plan.copies, () => {});
+    const n = plan.copies.length;
+    step(`Copying stems for "${plan.newSong}": 0 of ${n}`, 0.15);
+    await copyStems(project, plan.copies, (done) => step(`Copying stems for "${plan.newSong}": ${done} of ${n}`, 0.15 + (0.65 * done) / n));
     await fs.writeFile(copiesFile, JSON.stringify([...earlier, ...plan.copies]));
   }
+  step('Collect All', 0.82);
   const collected = await collectAll(plan.xml, project);
   if (collected.missing.length) throw new Error(`these sound files aren't on the drive: ${collected.missing.map((m) => path.basename(m)).join(', ')}: nothing was changed`);
   plan.xml = collected.xml;
+  step('Checking the new set', 0.85);
   checkSwap(xml, plan, songs, k, project, new Set());
+  step('Keeping the set as it was in its Backup folder', 0.88);
   const backup = backupName(found.file, opts.now);
   await fs.mkdir(path.dirname(backup), { recursive: true });
   await fs.writeFile(backup, original, { flag: 'wx' });
+  step('Saving the set', 0.92);
   const tmp = `${found.file}.ablecon-tmp`;
   await fs.writeFile(tmp, gzipSync(Buffer.from(plan.xml, 'utf8')));
   await fs.rename(tmp, found.file);
+  step('Opening it in Live', 0.96);
   await (opts.open ?? openInLive)(found.file);
+  step('Done', 1);
   return { file: found.file, backup, plan, copied: plan.copies.length };
 }
 

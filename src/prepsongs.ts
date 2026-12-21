@@ -198,9 +198,10 @@ async function copyMissing(from: string, to: string): Promise<number> {
  * Builds a song (without saving): what Ablecon would save, its suggested name, and what to check.
  * Throws PrepStop for what needs a manual look.
  */
-export async function previewPrep(c: PrepConfig, dir: string) {
+export async function previewPrep(c: PrepConfig, dir: string, step: (text: string, fraction: number) => void = () => {}) {
   const ref = referencePath(c);
   if (!existsSync(ref)) throw new PrepStop(`The reference song session isn't there: ${ref}`);
+  step('Building the song session', 0.05);
   const r = await prepSession(ref, dir);
   const folder = path.basename(dir);
   const song = path.relative(path.join(c.root, 'Songs'), dir).split(path.sep)[0];
@@ -222,7 +223,8 @@ export async function previewPrep(c: PrepConfig, dir: string) {
   // Levels, as set_levels.py did after the prep (Jeremy: part of the prep, not a step of its own).
   let levels: LevelPlan | null = null;
   try {
-    levels = await planLevels(r.xml, dir);
+    step('Measuring the levels', 0.2);
+    levels = await planLevels(r.xml, dir, -6, (f) => step('Measuring the levels', 0.2 + 0.75 * f));
   } catch (e) {
     check.push(`levels not set: ${(e as Error).message}. Set them by hand in Ableton`);
   }
@@ -246,21 +248,23 @@ export async function previewPrep(c: PrepConfig, dir: string) {
 }
 
 /** Preps and saves a song as `name` next to its MultiTrack.als, with the click sounds in its Samples. */
-export async function prepSong(c: PrepConfig, dir: string, name: string): Promise<PrepReport> {
+export async function prepSong(c: PrepConfig, dir: string, name: string, step: (text: string, fraction: number) => void = () => {}): Promise<PrepReport> {
   const clean = name.trim();
   if (!clean.endsWith('.als') || clean.includes('/') || clean === '.als' || clean === 'MultiTrack.als') {
     throw new Error('The name must end in .als (e.g. "All Hail King Jesus-E-4:4-74.als")');
   }
   const out = path.join(dir, clean);
   if (existsSync(out)) throw new Error(`"${clean}" is already there: Ablecon never saves over a session`);
-  const { result, report } = await previewPrep(c, dir);
+  const { result, report } = await previewPrep(c, dir, (text, f) => step(text, f * 0.8));
   if (report.check.some((x) => x.startsWith('duplicate ids'))) throw new Error(report.check[0]);
+  step('Copying the click sounds', 0.82);
   const samplesCopied = await copyMissing(path.join(path.dirname(referencePath(c)), 'Samples'), path.join(dir, 'Samples'));
   // The session finds its stems relative to its project: the song folder must be an Ableton project.
   // MultiTracks downloads come with "Ableton Project Info"; if it's missing, Live can't find the stems.
   const projectInfo = path.join(dir, 'Ableton Project Info');
   const madeProject = !existsSync(projectInfo);
   if (madeProject) await copyMissing(path.join(path.dirname(referencePath(c)), 'Ableton Project Info'), projectInfo);
+  step('Setting the levels, Collect All and saving', 0.9);
   // Levels, then Collect All, then save.
   const leveled = report.levels ? applyLevels(result.xml, report.levels.gains) : result.xml;
   const { xml, collected, missing } = await collectAll(leveled, dir);

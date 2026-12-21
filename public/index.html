@@ -178,6 +178,7 @@
   <dialog id="builder">
     <form method="dialog" class="settings">
       <h2>Session Builder</h2>
+      <div id="builderProgress" class="work-progress hidden" role="status" aria-live="polite"><span class="wp-title"></span><span class="wp-step"></span><progress max="1"></progress></div>
       <div class="seg builder-tabs" role="tablist" aria-label="Session Builder">
         <button type="button" data-btab="set" class="on" role="tab">This set</button>
         <button type="button" data-btab="prep" role="tab">Prep songs</button>
@@ -209,6 +210,7 @@
     </form>
   </dialog>
 
+  <div id="workProgress" class="work-progress floating hidden" role="status" aria-live="polite"><span class="wp-title"></span><span class="wp-step"></span><progress max="1"></progress></div>
   <div id="toasts" class="toasts" aria-live="polite"></div>
   <script src="app.js"></script>
 </body>

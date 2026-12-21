@@ -497,6 +497,14 @@ How it works, and the one thing to do first:
 Checked on a copy of Jeremy's Dec 6 set (He Who Is To Come / All Hail King Jesus): STOP at 1336, the
 rest 20 beats later, the tempo lane moved with it, and Live reopened the set by itself.
 
+### Session Builder: the progress bar
+
+Whatever Session Builder is doing shows on a progress bar: the job ("Swapping "Angels" for "Living
+Hope""), the step it's on ("Finding the saved set", "Copying stems: 12 of 40", "Measuring the levels",
+"Keeping the set as it was in its Backup folder", "Opening it in Live") and how far along it is. It's in
+Session Builder and, while that's closed, over the page; it goes away when the job is done (or fails, with
+the error as usual).
+
 ### Session Builder: putting a removed song back
 
 A song taken out with **Remove** is remembered with the set: it stays listed at the bottom of **This

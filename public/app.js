@@ -141,6 +141,7 @@ function render() {
   if (document.activeElement !== $('#noKeyTag')) $('#noKeyTag').value = state.settings.noKeyTag;
   if (document.activeElement !== $('#sectionsTrack')) $('#sectionsTrack').value = state.settings.sectionsTrack;
   renderShepherd(state.shepherd);
+  renderProgress(state.builderProgress);
   renderBuilder();
 
   const active = document.activeElement;
@@ -262,6 +263,24 @@ function songItem(row, i) {
 }
 
 /** Session Builder: the songs in set order, and a Separate button where two run together. */
+/**
+ * Session Builder's progress bar: what it's doing, the step, and how far along. Shown in Session Builder
+ * and, while that's closed (a change closes it while Live opens the set again), over the page.
+ */
+function renderProgress(p) {
+  for (const box of [$('#builderProgress'), $('#workProgress')]) {
+    box.classList.toggle('hidden', !p);
+    if (!p) continue;
+    box.querySelector('.wp-title').textContent = p.title;
+    box.querySelector('.wp-step').textContent = p.step;
+    box.querySelector('progress').value = p.fraction;
+  }
+  $('#workProgress').classList.toggle('behind', !!p && $('#builder').open);
+}
+
+// The bar over the page shows while Session Builder is closed.
+$('#builder').addEventListener('close', () => { if (state) renderProgress(state.builderProgress); });
+
 const openSections = new Set(); // songs whose sections are shown in Session Builder
 const openSwaps = new Set(); // songs whose Swap list is shown
 const swapPanels = new Map(); // songId -> its Swap panel (kept, so typing in it survives redraws)
@@ -1223,6 +1242,7 @@ $('#shepherdSave').onclick = () => {
 };
 $('#builderBtn').onclick = () => {
   $('#builder').showModal();
+  if (state) renderProgress(state.builderProgress);
   renderBuilder();
   if (!$('#builderPrep').classList.contains('hidden')) loadPrep();
 };

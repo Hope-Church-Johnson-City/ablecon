@@ -160,8 +160,13 @@ async function main() {
     return { file: '/x.als', backup: `/Backup/x [${sectioned.length}].als`, report: { edit, length: 0, clipsCut: 0, clipsAdded: 0, clipsRemoved: 0, locatorsAdded: [], locatorsRemoved: [], pointsAdded: 0 } };
   };
   const changed = [];
-  server.controller.changeSet = async (open, songs, change) => {
+  server.controller.changeSet = async (open, songs, change, track, step) => {
     changed.push(change);
+    // As the real one does: steps for the progress bar, and it takes a moment.
+    step?.('Changing the set', 0.3);
+    await new Promise((r) => setTimeout(r, 150));
+    step?.('Opening it in Live', 0.9);
+    await new Promise((r) => setTimeout(r, 150));
     return { backup: '/Backup/x [remove].als', report: { change, clipsMoved: 0, clipsRemoved: 0, locatorsRemoved: [], pointsAdded: 0, pointsRemoved: 0, starts: [] } };
   };
   const putBack = [];
@@ -973,6 +978,31 @@ async function main() {
   record('Session Builder asked for those changes, for the right songs', JSON.stringify(changed) === JSON.stringify([
     { do: 'gap', song: 1, beats: 4 }, { do: 'gap', song: 1, beats: -4 }, { do: 'join', song: 1 }, { do: 'remove', song: 0 },
   ]), JSON.stringify(changed));
+
+  await check('Session Builder\'s progress bar: the job, its step and how far along; over the page while Session Builder is closed; gone at the end', `
+    renderProgress({ title: 'Swapping "A" for "B"', step: 'Copying stems for "B": 3 of 12', fraction: 0.31 });
+    const float = $('#workProgress');
+    const shown = !float.classList.contains('hidden') && float.textContent === 'Swapping "A" for "B"Copying stems for "B": 3 of 12' && Math.abs(float.querySelector('progress').value - 0.31) < 1e-6;
+    tap($('#builderBtn'));
+    await until(() => $('#builder').open);
+    renderProgress({ title: 'Swapping "A" for "B"', step: 'Copying stems for "B": 3 of 12', fraction: 0.31 });
+    const inside = !$('#builderProgress').classList.contains('hidden') && float.classList.contains('behind');
+    $('#builder').close();
+    await until(() => !float.classList.contains('behind'));
+    renderProgress(null);
+    const gone = float.classList.contains('hidden') && $('#builderProgress').classList.contains('hidden');
+    // A real job: a bar longer gap (its stand-in reports two steps and takes a moment).
+    window.confirm = () => true;
+    tap($('#builderBtn'));
+    await until(() => $('#builder').open && $$('#builderList li').length >= 5);
+    tap($$('#builderList li.between button').find((b) => b.textContent === '+1 bar'));
+    await until(() => !float.classList.contains('hidden') && /Changing the set|Opening it in Live/.test(float.textContent));
+    const during = float.querySelector('.wp-title').textContent;
+    await until(() => float.classList.contains('hidden'));
+    if ($('#builder').open) $('#builder').close();
+    const ok = shown && inside && gone && during === 'The gap before "River Wide" is a bar longer';
+    return ok || [shown, inside, gone, during].join(' | ');`);
+
 
   await check('the Sections area has no Next section button (removed in 1.10.0)', `
     return (!$('#nextSectionBtn') && !$$('.sections button, .stage button').some((b) => /^Next section/.test(b.textContent))) || 'a Next section button is still there';`);

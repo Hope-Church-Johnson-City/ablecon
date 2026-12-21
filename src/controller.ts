@@ -24,6 +24,14 @@ import type { SectionEdit, SectionReport } from './sectionedit.ts';
  */
 export const EXPECTED_SCRIPT_VERSION = '1.7.0';
 
+/** A Session Builder job's step: what it's doing and how far along it is (0..1). */
+export type Step = (text: string, fraction: number) => void;
+export interface BuilderProgress {
+  title: string; // "Separating …", "Prepping …"
+  step: string;
+  fraction: number;
+}
+
 /** Key changes per request to Live (see applyOps): each batch answers well inside the 2 s Ablecon waits. */
 const APPLY_BATCH = 20;
 /** "the set" or the saved set's name, e.g. "Sunday 12 06 26". */
@@ -107,21 +115,53 @@ export class Controller extends EventEmitter<ControllerEvents> {
   shepherdStatus: () => ShepherdStatus | null = () => null;
   private shepherdWaiting = false; // keys from Shepherd wait until Live stops
   /** Separates two songs in the saved set and opens it again in Live (src/arrange.ts; tests stand in). */
-  separateSet: (open: OpenSet, at: number) => Promise<SeparateResult> = (open, at) => separateOpenSet(open, at);
+  separateSet: (open: OpenSet, at: number, step?: Step) => Promise<SeparateResult> = (open, at, step) => separateOpenSet(open, at, { step });
   /** Song swaps in the saved set, opened again in Live (tests stand in). */
-  swapSet: (open: OpenSet, songs: SongSpan[], k: number, source: Parameters<typeof swapOpenSet>[3], progress: (text: string) => void) => Promise<{ file?: string; backup: string; copied: number }> =
-    (open, songs, k, source, progress) => swapOpenSet(open, songs, k, source, { progress });
+  swapSet: (open: OpenSet, songs: SongSpan[], k: number, source: Parameters<typeof swapOpenSet>[3], step?: Step) => Promise<{ file?: string; backup: string; copied: number }> =
+    (open, songs, k, source, step) => swapOpenSet(open, songs, k, source, { step });
   /** A prepped song session on the MultiTracks drive, by its file (set by the server; null: not one). */
   findSession: (file: string) => Promise<{ file: string; song: string } | null> = async () => null;
   /** Putting back a removed song in the saved set, opened again in Live (tests stand in). */
-  putBackSet: (open: OpenSet, songs: SongSpan[], source: Parameters<typeof putBackOpenSet>[2]) => Promise<{ file?: string; backup: string }> =
-    (open, songs, source) => putBackOpenSet(open, songs, source);
+  putBackSet: (open: OpenSet, songs: SongSpan[], source: Parameters<typeof putBackOpenSet>[2], step?: Step) => Promise<{ file?: string; backup: string }> =
+    (open, songs, source, step) => putBackOpenSet(open, songs, source, { step });
   /** Section changes in the saved set, opened again in Live (tests stand in). */
-  sectionSet: (open: OpenSet, edit: SectionEdit, songNames: string[], old: string | null) => Promise<{ file?: string; backup: string; report: SectionReport }> =
-    (open, edit, songNames, old) => sectionOpenSet(open, edit, songNames, old);
+  sectionSet: (open: OpenSet, edit: SectionEdit, songNames: string[], old: string | null, step?: Step) => Promise<{ file?: string; backup: string; report: SectionReport }> =
+    (open, edit, songNames, old, step) => sectionOpenSet(open, edit, songNames, old, { step });
   /** Join, Move, Remove and gap changes in the saved set, opened again in Live (tests stand in). */
-  changeSet: (open: OpenSet, songs: SongSpan[], change: Change, sectionsTrack: string) => Promise<{ file?: string; backup?: string; report: RelayoutReport }> =
-    (open, songs, change, sectionsTrack) => changeOpenSet(open, songs, change, { sectionsTrack });
+  changeSet: (open: OpenSet, songs: SongSpan[], change: Change, sectionsTrack: string, step?: Step) => Promise<{ file?: string; backup?: string; report: RelayoutReport }> =
+    (open, songs, change, sectionsTrack, step) => changeOpenSet(open, songs, change, { sectionsTrack, step });
+  /** What Session Builder is doing now, for its progress bar (null: nothing). */
+  builderProgress: BuilderProgress | null = null;
+  private progressSent = 0;
+  private progressTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Shows a Session Builder job's step on the progress bar (sent at most ~6 times a second). */
+  showProgress(p: BuilderProgress | null): void {
+    this.builderProgress = p;
+    const now = Date.now();
+    if (!p || p.fraction >= 1 || now - this.progressSent > 150) {
+      if (this.progressTimer) clearTimeout(this.progressTimer);
+      this.progressTimer = null;
+      this.progressSent = now;
+      this.emit('state');
+    } else if (!this.progressTimer) {
+      this.progressTimer = setTimeout(() => {
+        this.progressTimer = null;
+        this.progressSent = Date.now();
+        this.emit('state');
+      }, 150);
+    }
+  }
+
+  /** Runs a Session Builder job with the progress bar showing its steps; cleared when it ends. */
+  async withProgress<T>(title: string, job: (step: Step) => Promise<T>): Promise<T> {
+    this.showProgress({ title, step: 'Starting', fraction: 0 });
+    try {
+      return await job((step, fraction) => this.showProgress({ title, step, fraction: Math.max(0, Math.min(1, fraction)) }));
+    } finally {
+      this.showProgress(null);
+    }
+  }
   masterOutput: TrackOutput | null = null; // where the master goes (null with an older Remote Script)
   masterVolume: TrackVolume | null = null; // the master fader (null with an older Remote Script)
   outputChoices: OutputChoices | null = null; // null until read, or with an older Remote Script
@@ -252,6 +292,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       outputChoices: this.outputChoices,
       outputPresets: this.outputPresets.map((p) => ({ name: p.name, tracks: Object.keys(p.outputs).length })),
       removedSongs: (this.file.removedSongs ?? []).map((r) => ({ id: r.id, name: r.name, removedAt: r.removedAt })), // Session Builder's Put back
+      builderProgress: this.builderProgress,
       settings: this.file.settings,
       cuedId: this.cuedId,
       position: this.position,
@@ -1365,7 +1406,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
         gapMore: `the gap before "${song.name}" is a bar longer`,
         gapLess: `the gap before "${song.name}" is a bar shorter`,
       }[what];
-      const done = await this.changeSet(open, spans, change, this.file.settings.sectionsTrack);
+      const done = await this.withProgress(said.charAt(0).toUpperCase() + said.slice(1), (step) => this.changeSet(open, spans, change, this.file.settings.sectionsTrack, step));
       if (what === 'remove' && done.backup) {
         // Remembered, so it can be put back where it was (from the set as it was).
         const rec: RemovedSong = {
@@ -1394,7 +1435,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       if (what === 'remove') {
         if (song.sections.length < 2) throw new Error(`"${section.name}" is the only section of "${song.name}"`);
         const edit: SectionEdit = { do: 'remove', from: section.start, to: section.end };
-        const done = await this.sectionSet(open, edit, names, null);
+        const done = await this.withProgress(`Taking "${section.name}" out of "${song.name}"`, (step) => this.sectionSet(open, edit, names, null, step));
         const at = section.start - song.start;
         const length = section.end - section.start;
         const kept = (this.file.removed?.[songId] ?? []).map((r) => ({
@@ -1411,7 +1452,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       const target = after === undefined ? null : song.sections[after];
       if (!target) throw new Error('say where the section goes');
       const edit: SectionEdit = { do: 'repeat', from: section.start, to: section.end, at: target.end };
-      const done = await this.sectionSet(open, edit, names, null);
+      const done = await this.withProgress(`Adding another "${section.name}" to "${song.name}"`, (step) => this.sectionSet(open, edit, names, null, step));
       const at = target.end - song.start;
       const length = section.end - section.start;
       const moved = (this.file.removed?.[songId] ?? []).map((r) => ({ ...r, at: r.at > at + 1e-6 ? r.at + length : r.at }));
@@ -1434,8 +1475,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       const k = songs.findIndex((s) => s.id === songId);
       const spans = songs.map((s) => ({ name: s.name, start: s.start, end: s.end, stopAtEnd: s.stopAtEnd }));
       const open = await this.openSet();
-      this.notice('info', `Swapping "${song.name}" for "${session.song}"…`);
-      const done = await this.swapSet(open, spans, k, { session: session.file, title: session.song }, (text) => this.notice('info', text));
+      const done = await this.withProgress(`Swapping "${song.name}" for "${session.song}"`, (step) => this.swapSet(open, spans, k, { session: session.file, title: session.song }, step));
       const rec: SwapRecord = {
         id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
         oldName: song.name, newName: session.song, backup: done.backup, start: song.start,
@@ -1459,7 +1499,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       const then = [{ name: rec.oldName, start: rec.start, end: rec.next ?? Infinity, stopAtEnd: rec.stopAtEnd }];
       if (rec.next !== null) then.push({ name: '', start: rec.next, end: Infinity, stopAtEnd: true });
       const open = await this.openSet();
-      const done = await this.swapSet(open, spans, k, { backup: rec.backup, songs: then, index: 0, title: rec.oldName }, (text) => this.notice('info', text));
+      const done = await this.withProgress(`Swapping "${song.name}" back for "${rec.oldName}"`, (step) => this.swapSet(open, spans, k, { backup: rec.backup, songs: then, index: 0, title: rec.oldName }, step));
       await this.save(setlist.setSwaps(this.file, (this.file.swaps ?? []).filter((r) => r !== rec)));
       this.notice('info', `Done: "${rec.oldName}" is back where "${song.name}" was, exactly as it was. Live is opening ${setName(done.file ?? '')} again; the set as it was is in its Backup folder.`);
     });
@@ -1475,7 +1515,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       const spans = songs.map((s) => ({ name: s.name, start: s.start, end: s.end, stopAtEnd: s.stopAtEnd }));
       const then = [rec.before, rec.song, rec.after].filter((x): x is NonNullable<typeof x> => !!x);
       const open = await this.openSet();
-      const done = await this.putBackSet(open, spans, { backup: rec.backup, songs: then, index: rec.before ? 1 : 0, title: rec.name });
+      const done = await this.withProgress(`Putting "${rec.name}" back`, (step) => this.putBackSet(open, spans, { backup: rec.backup, songs: then, index: rec.before ? 1 : 0, title: rec.name }, step));
       await this.save(setlist.setRemovedSongs(this.file, (this.file.removedSongs ?? []).filter((r) => r !== rec)));
       this.notice('info', `Done: "${rec.name}" is back in the set where it was, exactly as it was. Live is opening ${setName(done.file ?? '')} again; the set as it was is in its Backup folder.`);
     });
@@ -1503,7 +1543,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       if (at > song.end + 1e-6) throw new Error(`"${song.name}" is shorter now than where "${rec.name}" was`);
       const open = await this.openSet();
       const edit: SectionEdit = { do: 'putBack', from: rec.from, to: rec.to, at };
-      const done = await this.sectionSet(open, edit, this.songLocatorNames(open), rec.backup);
+      const done = await this.withProgress(`Putting "${rec.name}" back in "${song.name}"`, (step) => this.sectionSet(open, edit, this.songLocatorNames(open), rec.backup, step));
       const length = rec.to - rec.from;
       const rest = list.filter((r) => r !== rec).map((r) => ({ ...r, at: r.at > rec.at + 1e-6 ? r.at + length : r.at }));
       await this.save(setlist.setRemoved(this.file, songId, rest));
@@ -1533,7 +1573,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       if (!before) throw new Error(`"${song.name}" doesn't run straight on from another song.`);
       const open = await this.openSet();
       this.notice('info', `Separating "${before}" and "${song.name}"…`);
-      const done = await this.separateSet(open, song.start);
+      const done = await this.withProgress(`Separating "${before}" and "${song.name}"`, (step) => this.separateSet(open, song.start, step));
       const r = done.report;
       this.notice('info', `Separated: STOP after "${before}", and "${song.name}" and everything after it ${r.shift} beats later. Live is opening ${setName(done.file)} again; the set as it was is in its Backup folder.`);
     });
