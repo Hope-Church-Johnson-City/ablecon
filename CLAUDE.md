@@ -290,7 +290,8 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   prepped songs for Swap; silence (Main below `SILENT`) is never turned up. `src/levels.ts` is a port of
   `set_levels.py` (copy in `test/fixtures/set_levels.py`); 1.15.0): Main peak -6 dB from ON instrument tracks
   (not Guide/Click Track), even change on all instrument clips, or loud parts (>=3 dB, then >=2 dB, up to
-  3): others to -6.5, loud parts bisected down. Stems streamed in chunks (WAV 16/24-bit incl. extensible
+  3, always leaving >=2 other ON tracks: script fix of Dec 21, Forever and Ever Amen got Keys 1 +22.6 dB in
+  1.22.0): others to -6.5, loud parts bisected down. Stems streamed in chunks (WAV 16/24-bit incl. extensible
   read directly, others via `afconvert` to 44.1 kHz float). **One change from the script:** a loud part
   needs something heard without it (`SILENT`), else one ON track got others +233 dB; and a clip under half the longest
   stem stops it with a message (the script cut everything to it: Fear Is Not My Future's 4 s Tempo take). Backup in the song's

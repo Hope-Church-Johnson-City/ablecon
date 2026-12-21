@@ -4,6 +4,13 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.22.1
+
+- Fix: levels in Prep songs. With only three instrument tracks ON, two could be taken as "loud parts",
+  leaving the third alone as "the others" and turning it (and every OFF track) up to reach −6.5 dB:
+  Forever and Ever Amen got Keys 1 +22.6 dB against Organ and Strings +0.8. Loud parts now always leave
+  at least two other tracks, as the set_levels.py script does since it was fixed for the same song.
+
 ## 1.22.0
 
 - **A progress bar for Session Builder.** Everything Session Builder does now shows what it's doing, the
