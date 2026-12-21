@@ -260,11 +260,11 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       const waiting = await waitingSongs(c.root);
       if (!waiting.some((w) => w.dir === dir)) return json(res, 400, { error: 'That song isn\'t waiting to be prepped (already prepped, or not in the MultiTracks folder)' });
       if (route === '/api/prep/preview') {
-        const p = await previewPrep(c, dir);
+        const p = await controller.withProgress(`Prepping "${path.basename(dir)}"`, (step) => previewPrep(c, dir, step));
         return json(res, 200, { name: p.name, report: p.report });
       }
       if (route === '/api/prep/run') {
-        const r = await prepSong(c, dir, String(body.name ?? ''));
+        const r = await controller.withProgress(`Prepping and saving "${String(body.name ?? '')}"`, (step) => prepSong(c, dir, String(body.name ?? ''), step));
         log(`Prepped ${r.name}`);
         return json(res, 200, r);
       }
@@ -297,11 +297,18 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         const after = Array.isArray(body.after) ? body.after.map((a) => (a === 'flow' ? 'flow' : 'stop')) as Array<'stop' | 'flow'> : sv.songs.map((s) => s.after);
         building = sv.name;
         builds.set(sv.name, { name: sv.name, state: 'building', copied: 0, total: 0, error: null, report: [], file: null });
-        const update = (p: Partial<BuildProgress>) => builds.set(sv.name, { ...builds.get(sv.name)!, ...p });
+        const update = (p: Partial<BuildProgress>) => {
+          const now = { ...builds.get(sv.name)!, ...p };
+          builds.set(sv.name, now);
+          // Session Builder's progress bar: building, then copying the stems.
+          if (now.state === 'building') controller.showProgress({ title: `Building ${sv.name}`, step: 'Building the session', fraction: 0.05 });
+          else if (now.state === 'copying') controller.showProgress({ title: `Building ${sv.name}`, step: `Copying stems: ${now.copied} of ${now.total}`, fraction: 0.1 + (0.9 * now.copied) / Math.max(1, now.total) });
+        };
+        update({});
         void buildService(c.root, sv, after, update)
           .then(() => log(`Built ${sv.name}`))
           .catch((err) => update({ state: 'failed', error: (err as Error).message }))
-          .finally(() => { building = null; });
+          .finally(() => { building = null; controller.showProgress(null); });
         return json(res, 200, { ok: true });
       }
       return json(res, 404, { error: 'not found' });

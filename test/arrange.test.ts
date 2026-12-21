@@ -392,3 +392,34 @@ test('a song taken out with Remove is remembered, and Put back asks for it from 
     fake.close();
   }
 });
+
+test('a change to the saved set reports its steps for the progress bar, in order, ending at "Done"', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'ablecon-steps-'));
+  const file = path.join(dir, 'Sunday.als');
+  await writeFile(file, gzipSync(savedSet()));
+  const steps: Array<[string, number]> = [];
+  await separateOpenSet(openSet(), 200, { files: async () => [file], open: async () => {}, step: (text, f) => steps.push([text, f]) });
+  assert.deepEqual(steps.map(([t]) => t), ['Finding the saved set', 'Changing the set', 'Keeping the set as it was in its Backup folder', 'Saving the set', 'Opening it in Live', 'Done']);
+  assert.ok(steps.every(([, f], i) => i === 0 || f > steps[i - 1][1]), 'always further along');
+  assert.equal(steps.at(-1)![1], 1);
+});
+
+test('Session Builder\'s progress bar: shown in the state while a job runs, gone when it ends (or fails)', async () => {
+  const { controller, id, done } = await setup();
+  try {
+    let seen: unknown = null;
+    controller.changeSet = async (_open, _songs, change, _track, step) => {
+      step?.('Changing the set', 0.3);
+      seen = controller.snapshot().builderProgress;
+      return { report: { change, clipsMoved: 0, clipsRemoved: 0, locatorsRemoved: [], pointsAdded: 0, pointsRemoved: 0, starts: [] } };
+    };
+    await controller.changeSession(id('Second'), 'gapMore');
+    assert.deepEqual(seen, { title: 'The gap before "Second" is a bar longer', step: 'Changing the set', fraction: 0.3 });
+    assert.equal(controller.snapshot().builderProgress, null);
+    controller.changeSet = async () => { throw new Error('nope'); };
+    await assert.rejects(controller.changeSession(id('Second'), 'gapMore'), /nope/);
+    assert.equal(controller.snapshot().builderProgress, null, 'cleared when it fails too');
+  } finally {
+    done();
+  }
+});

@@ -198,3 +198,18 @@ test('Collect All on another Mac: a sound named at a path that isn\'t there, but
   assert.match(r.xml, new RegExp(`<Path Value="${dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/Samples/Imported/New Click -  Blip-accents.wav" />`), 'pointed at the copy in the project');
   assert.match(r.xml, /<RelativePathType Value="3" \/><RelativePath Value="Samples\/Imported\/New Click -  Blip-accents.wav" \/>/);
 });
+
+test('prepping reports its steps for the progress bar, measuring the levels as it goes', async () => {
+  const d = await drive(songs);
+  const dir = d.dirs['Slow-Album-G-72.00bpm'];
+  const loud = wav(20);
+  loud.writeInt16LE(8192, 44 + 2 * 1000);
+  await writeFile(path.join(dir, 'MultiTracks', 'Keys 1.wav'), loud);
+  const steps: Array<[string, number]> = [];
+  const preview = await previewPrep(d.config, dir, (t, f) => steps.push([t, f]));
+  await prepSong(d.config, dir, preview.name, (t, f) => steps.push([t, f]));
+  const names = [...new Set(steps.map(([t]) => t))];
+  assert.deepEqual(names, ['Building the song session', 'Measuring the levels', 'Copying the click sounds', 'Setting the levels, Collect All and saving']);
+  assert.ok(steps.filter(([t]) => t === 'Measuring the levels').length > 2, 'the measuring moves along');
+  assert.ok(steps.every(([, f]) => f >= 0 && f <= 1));
+});

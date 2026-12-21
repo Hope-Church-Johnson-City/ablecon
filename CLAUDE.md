@@ -315,6 +315,11 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   clips by section changes was over macOS's 9216-byte UDP limit (`MAX_REQUEST` in `src/liveClient.ts`
   refuses anything bigger at once); the fake's `applyMsPerOp` makes Live slow per Transpose. Test:
   `test/live.test.ts` (160 clips).
+- Session Builder progress bar (1.22.0): `RewriteOptions.step(text, fraction)` from `rewriteOpenSet` and
+  `swapOpenSet` (stems copied one by one), `previewPrep`/`prepSong`/`planLevels` (measuring), Build Sundays'
+  progress; controller `withProgress`/`showProgress` (`builderProgress` in the snapshot, sent at most every
+  150 ms); page `renderProgress` (`#builderProgress` in Session Builder, `#workProgress` over the page while
+  it's closed). Tests: `test/arrange.test.ts`, `test/songprep.test.ts`, page check.
 - Section loops, six looks (per device; **Ableton** is the default), outdated Remote Script warning,
   phone layout.
 - One-click updates (`src/update.ts`, `app/main.js`): newer GitHub release found at launch and every 6 h,
