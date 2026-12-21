@@ -564,7 +564,8 @@ shows them with the rest, and **Prep and save** saves the song with them set. Th
 - Normally **one even clip-gain change on every instrument clip,** ON and OFF tracks alike. If one track
   alone causes 3 dB or more of the peak (taking it out drops the peak by 3 dB or more; a second or third
   one counts at 2 dB), it's a **loud part**: all the other instruments together go to −6.5 dB, and only
-  the loud parts come down until the Main peaks at −6.
+  the loud parts come down until the Main peaks at −6. Loud parts always leave at least two other tracks
+  (since 1.22.1): with three ON, at most one is a loud part.
 - A song with only one track ON (or the others silent) gets an even change. (The script called that one
   track a loud part and turned the other instruments up by about 230 dB.) Silent stems aren't turned up
   at all.

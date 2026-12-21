@@ -31,7 +31,10 @@ def read(p):
     raw=subprocess.run(['ffmpeg','-v','error','-i',p,'-f','f32le','-ac','2','-ar','44100','-'],capture_output=True,check=True).stdout
     return np.frombuffer(raw,'<f4').reshape(-1,2)
 
-def pk(x): return 20*np.log10(np.abs(x).max()+1e-12)
+def pk(x):
+    m=0.0; step=1<<20
+    for i in range(0,len(x),step): m=max(m,float(np.abs(x[i:i+step]).max()))
+    return 20*np.log10(m+1e-12)
 def name(t): return t.find('Name/EffectiveName').get('Value')
 SKIP={'guide','click track'}
 
@@ -46,15 +49,17 @@ def main():
         for c in t.iter('AudioClip'):
             if c.find('Disabled') is not None and c.find('Disabled').get('Value')=='true': continue
             x=read(os.path.join(root_dir,c.find('SampleRef/FileRef/RelativePath').get('Value')))*float(c.find('SampleVolume').get('Value'))*vol
-            acc=x.astype(np.float64) if acc is None else (acc[:min(len(acc),len(x))]+x[:min(len(acc),len(x))])
+            acc=x.astype(np.float32) if acc is None else (acc[:min(len(acc),len(x))]+x[:min(len(acc),len(x))])
         if acc is not None: on[name(t)]=acc
     n=min(len(v) for v in on.values()); on={k:v[:n] for k,v in on.items()}
-    full=sum(on.values()); P=pk(full)
+    full=np.zeros_like(next(iter(on.values())))
+    for v in on.values(): full+=v
+    P=pk(full)
     print(f'measured {len(on)} tracks that are on: {", ".join(on)}')
     print(f'current loudest point on Main: {P:.2f} dB')
     # loud-part detection
     loud=[]; rest=full.copy(); cur=P
-    while len(loud)<3:
+    while len(loud)<3 and len(on)-len(loud)>=3:      # always leave at least 2 'other' tracks
         cands=[(pk(rest-on[k]),k) for k in on if k not in loud]
         if not cands: break
         newpk,k=min(cands); drop=cur-newpk
@@ -85,7 +90,7 @@ def main():
     for t in tracks:
         f=10**(gains[name(t)]/20)
         for c in t.iter('AudioClip'):
-            sv=c.find('SampleVolume'); sv.set('Value',repr(float(sv.get('Value'))*f))
+            sv=c.find('SampleVolume'); sv.set('Value',repr(float(float(sv.get('Value'))*f)))
     with gzip.open(a.als,'wb') as o: o.write(b'<?xml version="1.0" encoding="UTF-8"?>\n'+ET.tostring(r,encoding='unicode').encode())
     print('saved', a.als)
 

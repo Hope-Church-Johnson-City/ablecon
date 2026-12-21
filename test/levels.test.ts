@@ -231,3 +231,26 @@ test('silence isn\'t turned up: with nothing heard on the ON tracks, no levels a
     { 'Keys.wav': pcm(1000, {}), 'Drums.wav': pcm(1000, { 10: 0.9 }) });
   await assert.rejects(planLevels(s.xml, s.dir), /nothing is heard on the tracks that are ON/);
 });
+
+test('loud parts always leave at least two other tracks (Forever and Ever Amen, Dec 21: three ON, two taken as loud parts, the third +22.6 dB)', async () => {
+  // As set_levels.py does since Dec 21: Strings (loudest) is a loud part; Organ isn't, because then only
+  // Keys 1 would be left as "the others" and turned up to -6.5 dB on its own.
+  const tracks: Track[] = [
+    { name: 'Organ', on: true, clips: [{ file: 'Organ.wav' }] },
+    { name: 'Keys 1', on: true, clips: [{ file: 'Keys.wav' }] },
+    { name: 'Strings', on: true, clips: [{ file: 'Strings.wav' }] },
+    { name: 'Drums', on: false, clips: [{ file: 'Drums.wav' }] },
+  ];
+  const s = await song(tracks, {
+    'Organ.wav': pcm(2000, { 10: 0.2 }),
+    'Keys.wav': pcm(2000, { 20: 0.02 }),
+    'Strings.wav': pcm(2000, { 30: 0.6 }),
+    'Drums.wav': pcm(2000, {}),
+  });
+  const plan = await planLevels(s.xml, s.dir);
+  assert.deepEqual(plan.loud, ['Strings'], 'only Strings');
+  assert.equal(plan.gains.Organ, plan.gains['Keys 1'], 'Organ goes with the others');
+  assert.equal(plan.gains.Drums, plan.gains['Keys 1'], 'and the OFF tracks with them');
+  assert.ok(plan.gains['Keys 1'] < 20, `others ${plan.gains['Keys 1']} dB`);
+  assert.ok(plan.final <= -6 && plan.final > -6.2, String(plan.final));
+});

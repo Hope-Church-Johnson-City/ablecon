@@ -218,7 +218,9 @@ export async function planLevels(xml: string, songDir: string, target = -6, prog
   const loud: number[] = [];
   let cur = P;
   let candidates = [...without].map((p, k) => [pk(p), k] as [number, number]);
-  while (loud.length < 3) {
+  // At most three, and always leaving at least two "other" tracks (as set_levels.py does since Dec 21:
+  // Forever and Ever Amen had three ON, two were taken as loud parts, and the third went up 22.6 dB alone).
+  while (loud.length < 3 && on.length - loud.length >= 3) {
     const left = candidates.filter(([, k]) => !loud.includes(k));
     if (!left.length) break;
     const [newpk, k] = left.reduce((a, b) => (b[0] < a[0] ? b : a));
