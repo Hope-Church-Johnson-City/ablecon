@@ -287,7 +287,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (!existsSync(c.root)) return json(res, 400, { error: `The MultiTracks folder isn't there (${c.root}). Is the drive plugged in?` });
       const services = await planEmail(c.root, email);
       if (route === '/api/sundays/read') {
-        if (!services.length) return json(res, 400, { error: 'No services found: paste the whole email (headings like "Sunday, December 6", then the numbered songs).' });
+        if (!services.length) return json(res, 400, { error: 'No services found: paste the whole email. Each service needs its date on a line of its own ("Sunday, December 6" or "December 27th 5 songs"), then its songs as "Title (Key)".' });
         return json(res, 200, { services });
       }
       if (route === '/api/sundays/build') {

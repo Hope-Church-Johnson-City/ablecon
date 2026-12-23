@@ -176,3 +176,20 @@ test('a service is built from the email: the session, the click sounds, a Collec
   await assert.rejects(buildService(d.root, sunday, ['flow', 'stop', 'stop'], () => {}), /already built: Ablecon never saves over a session/);
   assert.equal((await planEmail(d.root, EMAIL, new Date('2026-11-24')))[0].exists, true);
 });
+
+test('an email without weekdays or song numbers is read too (December 27 2026: "December 27th 5 songs")', () => {
+  const today = new Date('2026-12-22');
+  const link = (s: string) => `https://www.multitracks.com/songs/Artist/Album/${s}/`;
+  const email = `December 27th 3 songs\n\nThe Slow One (A)\n${link('The-Slow-One')}\n\nFast (Live) (Bb), fade into next song\n${link('Fast')}\n\nWaltz (Dm)\n${link('Waltz')}\n\nJanuary 3rd\nSlow (G)\ngo straight into next song\n${link('Slow')}\nChanges (C)\n${link('Changes')}\n`;
+  const sv = parseEmail(email, today);
+  assert.deepEqual(sv.map((s) => [s.name, s.date, s.warnings]), [['Sunday 12 27 26', '2026-12-27', []], ['Sunday 01 03 27', '2027-01-03', []]], 'the weekday comes from the date');
+  assert.deepEqual(sv[0].songs.map((s) => [s.title, s.key, s.after, s.link?.song]), [['The Slow One', 'A', 'stop', 'The Slow One'], ['Fast (Live)', 'Bb', 'flow', 'Fast'], ['Waltz', 'Dm', 'stop', 'Waltz']]);
+  assert.deepEqual(sv[1].songs.map((s) => [s.title, s.after]), [['Slow', 'flow'], ['Changes', 'stop']], 'a note on its own line counts');
+  // A song Ablecon can't read (no key) is never dropped quietly.
+  const missed = parseEmail(`December 27th 2 songs\nSlow (A)\n${link('Slow')}\nMystery\n${link('Mystery')}\n`, today)[0];
+  assert.deepEqual(missed.warnings, ['The email says 2 songs, but Ablecon found 1', 'There\'s a link to "Mystery" but no "Title (Key)" line for it: that song isn\'t in the list']);
+  for (const h of ['Sunday, December 27 - 1 song', 'December 27, 2026', 'Sunday December 27th (1 song)']) assert.equal(parseEmail(`${h}\nSlow (A)`, today)[0]?.name, 'Sunday 12 27 26', h);
+  assert.equal(parseEmail('December 24: Christmas Eve\nSlow (A)', today)[0].name, 'Christmas Eve 12 24 26');
+  assert.deepEqual(parseEmail('December 27 will be a short one\nSlow (A)', today), [], 'a sentence isn\'t a heading');
+  assert.deepEqual(parseEmail('Sunday, December 27\nWe tried this (A)\n1. Slow (A)\n', today)[0].songs.map((s) => s.title), ['Slow'], 'with numbered songs, only those count');
+});

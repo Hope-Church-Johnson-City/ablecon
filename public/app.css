@@ -194,6 +194,7 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 .sunday h3 { margin: 0; font-size: 15px; display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .sunday .ssong { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; }
 .sunday .ssong small { color: var(--muted); grid-column: 1 / -1; }
+.sunday > .bad { color: var(--accent); }
 .sunday .ssong .bad { color: var(--accent); grid-column: 1 / -1; }
 .sunday select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 4px; }
 .sunday .flag { color: var(--accent); }

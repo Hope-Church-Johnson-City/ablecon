@@ -37,6 +37,7 @@ export interface PlannedService {
   date: string;
   heading: string;
   songs: PlannedSong[];
+  warnings: string[]; // the email may have a song Ablecon didn't read
   exists: boolean; // "<name> Project/<name>.als" is already there
   project: string;
 }
@@ -72,6 +73,7 @@ export async function planEmail(root: string, email: string, today = new Date())
       name: sv.name,
       date: sv.date,
       heading: sv.heading,
+      warnings: sv.warnings,
       project,
       exists: existsSync(path.join(project, `${sv.name}.als`)),
       songs: sv.songs.map((s) => {
