@@ -1394,6 +1394,7 @@ function serviceBox(sv) {
     sv.exists ? 'Already built' : 'Build');
   return el('div', { class: 'sunday', 'data-name': sv.name },
     el('h3', {}, el('span', {}, `${sv.name}`), btn),
+    ...(sv.warnings || []).map((w) => el('span', { class: 'bad' }, `${w}.`)),
     ...sv.songs.map((s, i) => el('div', { class: 'ssong' },
       el('span', {}, `${i + 1}. ${s.title} (${s.key})`), selects[i],
       el('small', {}, s.session
@@ -1406,7 +1407,8 @@ function serviceBox(sv) {
 }
 
 async function startBuild(sv, selects, status, btn) {
-  if (!window.confirm(`Build ${sv.name} in Sessions & Temps and copy its stems in? It takes a few minutes; Ablecon keeps working meanwhile.`)) return;
+  const warn = (sv.warnings || []).length ? `${sv.warnings.join('.\n')}.\n\nBuild it anyway?\n\n` : '';
+  if (!window.confirm(`${warn}Build ${sv.name} in Sessions & Temps and copy its stems in? It takes a few minutes; Ablecon keeps working meanwhile.`)) return;
   btn.disabled = true;
   try {
     await sundayCall('/build', { email: sundayEmailText, name: sv.name, after: selects.map((s) => s.value) });

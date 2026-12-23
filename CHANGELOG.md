@@ -4,6 +4,15 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.22.2
+
+- Fix: Build Sundays said "No services found" for an email laid out differently from December's. It now
+  also reads a service heading without a weekday, with or without a song count ("December 27th 5 songs"),
+  songs without numbers ("The King Is In The Room (A)"), and in those emails a note on its own line under
+  the song.
+- When the email seems to have a song Ablecon didn't read (the count doesn't match, or a MultiTracks link
+  has no "Title (Key)" line), it says so on the service and again before building.
+
 ## 1.22.1
 
 - Fix: levels in Prep songs. With only three instrument tracks ON, two could be taken as "loud parts",

@@ -8,6 +8,12 @@
 //   3. He Who Is To Come (B), fade into next song
 //   Thursday, December 24: Christmas Eve
 //
+// Or, as on December 27 2026: no weekday, a song count, and no numbers:
+//
+//   December 27th 5 songs
+//   The King Is In The Room (A)
+//   https://www.multitracks.com/songs/...
+//
 // Notes "fade into next song" / "go straight into next song" make the song run into the next ("flow");
 // "stop at the end of the song" or no note is a STOP. Anything else (e.g. "fade the tracks out early")
 // the builder doesn't do: it's passed on for Jeremy to do by hand.
@@ -26,10 +32,17 @@ export interface EmailService {
   name: string; // "Sunday 12 06 26", "Christmas Eve 12 24 26"
   date: string; // "2026-12-06"
   songs: EmailSong[];
+  warnings: string[]; // anything suggesting a song was missed: the heading's count, a link with no song
 }
 
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 const HEADING = /^(monday|tuesday|wednesday|thursday|friday|saturday|sunday),?\s+([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(\d{4}))?\s*(?:[:\-–—]\s*(.+?))?\s*$/i;
+// A heading without a weekday, with or without "5 songs" (but not a sentence that starts with a date).
+const DATE_HEADING = /^([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(\d{4}))?\s*(?:[:\-–—]\s*(.+?))?\s*$/i;
+const COUNT = /[\s,:;\-–—(]+(\d{1,2})\s+songs?\)?\s*[:.]?\s*$/i;
+// A song without a number: only in a service whose songs aren't numbered. The key must be a capital.
+const PLAIN_SONG = /^(.+?)\s+\(\s*([A-G][b#♭♯]?\s*(?:m|min|minor)?)\s*\)\s*(?:[,.;:\-–—]\s*(.*?))?\s*$/;
 const SONG = /^\s*(\d+)[.)]\s+(.+)\s+\(\s*([A-G][b#♭♯]?\s*(?:m|min|minor)?)\s*\)\s*(?:[,.;:\-–—]\s*(.*?))?\s*$/i;
 const FLOW = /\b(fade|go|goes|going|run|runs|flow|flows|segue|straight|transition)\b[^.]*\binto\b[^.]*\bnext\b/i;
 const STOP = /\bstop\b/i;
@@ -79,44 +92,69 @@ function yearFor(month: number, day: number, today: Date): number {
   return y + 1;
 }
 
+interface Reading extends EmailService {
+  count: number | null; // "5 songs" in the heading
+  numbered: boolean; // its songs have numbers
+}
+
 export function parseEmail(text: string, today = new Date()): EmailService[] {
   const services: EmailService[] = [];
-  let cur: EmailService | null = null;
+  let cur: Reading | null = null;
   let lastSong: EmailSong | null = null;
+  const all: Reading[] = [];
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
-    const h = HEADING.exec(line);
-    const month = h ? MONTHS.indexOf(h[2].toLowerCase()) : -1;
-    if (h && month >= 0) {
-      const day = Number(h[3]);
-      const year = h[4] ? Number(h[4]) : yearFor(month, day, today);
-      const weekday = h[1][0].toUpperCase() + h[1].slice(1).toLowerCase();
-      const label = h[5]?.trim() || weekday;
+    const c = COUNT.exec(line);
+    const bare = c ? line.slice(0, c.index).trim() : line;
+    const w = HEADING.exec(bare);
+    const h = w ? w.slice(1) : [null, ...(DATE_HEADING.exec(bare)?.slice(1) ?? [])];
+    const month = h[1] ? MONTHS.indexOf(h[1].toLowerCase()) : -1;
+    if (month >= 0) {
+      const day = Number(h[2]);
+      const year = h[3] ? Number(h[3]) : yearFor(month, day, today);
+      const weekday = h[0] ? h[0][0].toUpperCase() + h[0].slice(1).toLowerCase() : WEEKDAYS[new Date(year, month, day).getDay()];
+      const label = h[4]?.trim() || weekday;
       cur = {
         heading: line,
         name: `${label} ${two(month + 1)} ${two(day)} ${two(year % 100)}`,
         date: `${year}-${two(month + 1)}-${two(day)}`,
-        songs: [],
+        songs: [], warnings: [], count: c ? Number(c[1]) : null, numbered: false,
       };
-      services.push(cur);
+      all.push(cur);
       lastSong = null;
       continue;
     }
     if (!cur) continue;
+    const isLink = /multitracks\.com\/songs\//i.test(line);
     const s = SONG.exec(line);
-    if (s) {
-      const note = (s[4] ?? '').trim();
-      lastSong = { title: s[2].trim(), key: normKey(s[3]), note, ...afterFromNote(note), link: null };
+    if (s && !cur.numbered) {
+      cur.numbered = true; // the songs are numbered: anything without a number before them wasn't one
+      cur.songs = [];
+    }
+    const plain = !s && !cur.numbered && !isLink ? PLAIN_SONG.exec(line) : null;
+    const found = s ? s.slice(2) : plain?.slice(1);
+    if (found) {
+      const note = (found[2] ?? '').trim();
+      lastSong = { title: found[0].trim(), key: normKey(found[1]), note, ...afterFromNote(note), link: null };
       cur.songs.push(lastSong);
       continue;
     }
-    if (lastSong && !lastSong.link && /multitracks\.com\/songs\//i.test(line)) lastSong.link = parseLink(line);
+    if (isLink) {
+      const link = parseLink(line);
+      if (lastSong && !lastSong.link) lastSong.link = link;
+      else if (link && link.url !== lastSong?.link?.url) cur.warnings.push(`There's a link to "${link.song}" but no "Title (Key)" line for it: that song isn't in the list`);
+    } else if (lastSong && !cur.numbered && !lastSong.note && (FLOW.test(line) || STOP.test(line))) {
+      // Without numbers, a note can be on its own line under the song.
+      Object.assign(lastSong, { note: line, ...afterFromNote(line) });
+    }
   }
-  // The last song of a service always stops.
-  for (const sv of services) {
+  for (const { count, numbered: _n, ...sv } of all) {
+    // The last song of a service always stops.
     const last = sv.songs[sv.songs.length - 1];
     if (last && last.after === 'flow') last.after = 'stop';
+    if (count !== null && count !== sv.songs.length) sv.warnings.unshift(`The email says ${count} songs, but Ablecon found ${sv.songs.length}`);
+    if (sv.songs.length) services.push(sv);
   }
-  return services.filter((sv) => sv.songs.length);
+  return services;
 }

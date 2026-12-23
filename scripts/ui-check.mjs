@@ -959,6 +959,17 @@ async function main() {
       && JSON.stringify(selects) === JSON.stringify(['flow+', 'stop-']) && build.disabled && build.textContent === 'Build';
     return ok || [shown, text, JSON.stringify(selects), build && build.disabled].join(' | ');`);
 
+  await check('Build Sundays reads an email without weekdays or song numbers, and warns when a song seems to be missing', `
+    tap($('#builderBtn'));
+    await until(() => $('#builder').open);
+    tap($('[data-btab=sundays]'));
+    $('#sundayEmail').value = ['December 27th, 2026 2 songs', '', 'New Song (A)', 'https://www.multitracks.com/songs/Artist/Album/New-Song/', '', 'No Key Here', 'https://www.multitracks.com/songs/Artist/Album/No-Key-Here/'].join(String.fromCharCode(10));
+    tap($('#sundayRead'));
+    await until(() => /12 27 26/.test($('#sundayList').textContent));
+    const text = $('#sundayList .sunday').textContent;
+    $('#builder').close();
+    return (text.includes('Sunday 12 27 26') && text.includes('1. New Song (A)') && text.includes('The email says 2 songs, but Ablecon found 1.') && text.includes('link to "No Key Here"')) || text;`);
+
   // (Until 1.19.0 Levels was a tab of its own; Jeremy: it's part of Prep songs. Setting levels on a real
   // prep is tested in test/songprep.test.ts.)
   await check('Levels are part of Prep songs: no Levels tab, and a prep report shows what the levels are set to', `

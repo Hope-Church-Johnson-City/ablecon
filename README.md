@@ -530,6 +530,9 @@ The **Build Sundays** tab builds the month's services from Cameron's set email, 
 1. **Paste the email** and press **Read the email**. Ablecon reads each service heading ("Sunday,
    December 6", "Thursday, December 24: Christmas Eve") and its numbered songs, `Title (Key)` with a note
    after a comma or full stop, each with its MultiTracks link on the next line.
+   A heading without a weekday ("December 27th", "December 27th 5 songs") and songs without numbers work
+   too. If a song seems to be missing (the count doesn't match, or a link has no `Title (Key)` line),
+   Ablecon says so on the service and before building.
 2. **What follows each song:** "fade into next song" / "go straight into next song" → it runs into the
    next song; "stop at the end of the song" or no note → a STOP. You can change it before building. A note
    Ablecon doesn't act on ("fade the tracks out early", "fade into a pad") is shown as **Do by hand**.
