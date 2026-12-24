@@ -4,6 +4,12 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.22.3
+
+- Fix: a song that's new to a set (added, swapped, or its locator renamed) is listed where it is in the
+  Live set, instead of at the bottom of the setlist. On Christmas Eve, Joy to the World opened the set but
+  was listed 5th. An order you set by dragging stays as it is.
+
 ## 1.22.2
 
 - Fix: Build Sundays said "No services found" for an email laid out differently from December's. It now

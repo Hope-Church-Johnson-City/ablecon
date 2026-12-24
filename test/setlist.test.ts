@@ -17,7 +17,7 @@ test('a new setlist follows arrangement order', () => {
   assert.deepEqual(file.entries[0], { songId: 'a', name: 'A', tempo: null, semitones: null });
 });
 
-test('saved order wins; new songs go to the end; missing songs are kept', () => {
+test('saved order wins; a new song goes after the one before it in Live; missing songs are kept', () => {
   const saved: SetlistFile = { ...sl.emptySetlist(), entries: [
     { songId: 'c', name: 'C', tempo: 90, semitones: 2 },
     { songId: 'gone', name: 'Gone', tempo: null, semitones: -1 },
@@ -30,6 +30,20 @@ test('saved order wins; new songs go to the end; missing songs are kept', () => 
   assert.equal(file.entries[0].tempo, 90);
   const { rows } = sl.setlistRows(file, songs, 120);
   assert.deepEqual(rows.map((r) => r.missing), [false, true, false, false]);
+});
+
+test('a new song is listed where it is in the Live set, not at the end (Christmas Eve 2026: the first song was listed 5th)', () => {
+  const names = ['joy', 'emmanuel', 'beautiful', 'his name', 'faithful', 'o come'];
+  const set = names.map((id, i): Song => ({ id, name: id, key: null, start: i * 100, end: (i + 1) * 100, stopAtEnd: true, sections: [] }));
+  const listed = (saved: string[], live = set) => ids(sl.reconcile({ ...sl.emptySetlist(), entries: saved.map((id) => ({ songId: id, name: id, tempo: null, semitones: null })) }, live).file);
+  assert.deepEqual(listed(['emmanuel', 'beautiful', 'his name', 'faithful']), names, 'first and last are new');
+  assert.deepEqual(listed(['joy', 'faithful', 'o come']), names, 'several new ones in the middle');
+  assert.deepEqual(listed(['o come']), names, 'all but the last');
+  assert.deepEqual(listed(['emmanuel', 'beautiful', 'his name', 'faithful'], [...set].reverse()), names, 'whatever order Live reports them in');
+  // An order made by hand stays; the new song goes next to its neighbour.
+  assert.deepEqual(listed(['o come', 'faithful', 'joy', 'emmanuel', 'beautiful']), ['o come', 'faithful', 'joy', 'emmanuel', 'beautiful', 'his name']);
+  assert.deepEqual(listed(['faithful', 'emmanuel', 'beautiful', 'his name', 'o come']), ['faithful', 'joy', 'emmanuel', 'beautiful', 'his name', 'o come']);
+  assert.deepEqual(listed([...names].reverse()), [...names].reverse(), 'nothing new, nothing moves');
 });
 
 test('reconcile reports no change when nothing changed', () => {

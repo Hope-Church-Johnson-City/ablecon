@@ -230,6 +230,8 @@ A song with no section locators still gets its sections from the Sections track,
   reads the tempo, and puts the playhead back. Nothing plays, and it waits if Live is playing. After
   changing tempo automation, **Settings → Re-read locators** reads the tempos again. (Press Play in Live
   during those few seconds and playback starts at whichever song was being read.)
+- A song that's new to the set is listed where it is in Live (after the song before it); an order you
+  made yourself stays.
 - **Edit** shows the reorder arrows (↑ ↓), the tempo box and the key buttons for each song.
 - **Tracks** gives every track an **M** (mute) and **S** (solo) button, laid out compactly:
   - Tracks outside any group (click, guide…) are at the top. The Sections track is left out, since muting

@@ -64,7 +64,7 @@ test('renaming or adding a song keeps the same setlist', () => {
   store = st.commit(store, r.index, { ...r.active, entries: [...r.active.entries].reverse() }).store;
   r = open(store, [song('One'), song('Two', 10), song('Three', 20), song('Four!', 30), song('Five', 40)]);
   assert.equal(r.index, 0);
-  assert.deepEqual(ids(r.active), ['three', 'two', 'one', 'four!', 'five'], "kept order; the renamed song was dropped (no settings) and new ones added");
+  assert.deepEqual(ids(r.active), ['three', 'four!', 'five', 'two', 'one'], "kept order; the renamed song was dropped (no settings) and new ones added after the song before them in Live");
 });
 
 test('a missing song with a tempo or key stays listed so a rename is noticed', () => {
@@ -73,7 +73,7 @@ test('a missing song with a tempo or key stays listed so a rename is noticed', (
   const withKey = { ...r.active, entries: r.active.entries.map((e) => (e.songId === 'two' ? { ...e, semitones: -1 } : e)) };
   store = st.commit(store, r.index, withKey).store;
   r = open(store, [song('One'), song('Too', 10), song('Three', 20)]);
-  assert.deepEqual(ids(r.active), ['one', 'two', 'three', 'too']);
+  assert.deepEqual(ids(r.active), ['one', 'too', 'two', 'three']);
 });
 
 test('the best-matching set wins, and old sets are trimmed', () => {

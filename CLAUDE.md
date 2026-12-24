@@ -95,7 +95,8 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   STOP/`--`, no key in brackets, ≥3 locators, ≥75% section-like names incl. a verse/chorus/bridge;
   `isSongSession`) is one song "Song session" with the locators as sections (Jeremy saw playback jump to a
   cued "Chorus" when each section was read as a song).
-- One setlist per Live set, recognised by its songs; tempo/key belong to the song; songs missing from
+- One setlist per Live set, recognised by its songs; a song new to it is listed after the song before it in
+  the arrangement, never just at the end (1.22.3, `reconcile`); hand-made order stays; tempo/key belong to the song; songs missing from
   the set are only kept if they have a tempo or key; the old shared file converts on first use.
 - Play starts exactly at the cued song (the setlist's per-song ▶ was removed in 1.10.0 at Jeremy's
   request; the `start` command stays for the Stream Deck) (start marker moved, `play_from`), Stop readies a queued song,

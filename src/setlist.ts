@@ -15,8 +15,8 @@ export function emptySetlist(): SetlistFile {
 
 /**
  * Lines the saved setlist up with the songs found in Live. Saved order wins;
- * songs Live has that the setlist lacks are added at the end in arrangement
- * order; entries whose song disappeared stay (shown as missing) so a typo in
+ * a song Live has that the setlist lacks goes right after the song before it in
+ * the arrangement (the set's first song: right before the one after it); entries whose song disappeared stay (shown as missing) so a typo in
  * a locator doesn't throw away their tempo and key.
  */
 export function reconcile(file: SetlistFile, songs: Song[]): { file: SetlistFile; changed: boolean } {
@@ -38,12 +38,17 @@ export function reconcile(file: SetlistFile, songs: Song[]): { file: SetlistFile
       entries.push(entry);
     }
   }
-  for (const song of songs) {
-    if (!seen.has(song.id)) {
-      entries.push({ songId: song.id, name: song.name, tempo: null, semitones: null });
-      changed = true;
-    }
-  }
+  // (Until 1.22.3 new songs went to the end: on Christmas Eve 2026 the set's first song was listed 5th.)
+  const inLive = songs.slice().sort((a, b) => a.start - b.start);
+  inLive.forEach((song, i) => {
+    if (seen.has(song.id)) return;
+    const at = (s: Song | undefined) => (s ? entries.findIndex((e) => e.songId === s.id) : -1);
+    const before = at(inLive[i - 1]); // already in the list: songs are placed first to last
+    const after = i === 0 ? at(inLive.find((s) => seen.has(s.id))) : -1;
+    const place = before >= 0 ? before + 1 : after >= 0 ? after : entries.length;
+    entries.splice(place, 0, { songId: song.id, name: song.name, tempo: null, semitones: null });
+    changed = true;
+  });
   return { file: { ...file, entries }, changed };
 }
 
