@@ -193,7 +193,12 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
     **Check Shepherd now**, `shepherdRefresh`); a plan is read
     in full only when its `updated_at` changes. The plan sharing the most song titles with the set wins
     (at least 2); on a tie, the nearest one, upcoming first.
-  - **Setting keys:** each matched song gets the shortest move from its recorded key (`heardKey`, raw,
+  - **Asks first (1.23.0, Jeremy: "I dont want ablecon to automatically apply the key changes"):**
+    `applyShepherd` only makes `keyProposals` (in the snapshot); page popup `#keysAsk` → command
+    `shepherdAnswer` → `answerShepherd`. **Never set a key from Shepherd without a yes.** Kept = the mark is
+    saved without the change; `shepherdRefresh` asks again. `dropUnasked` (refresh) forgets Shepherd keys
+    without `asked`, or kept with a song new to the set, so Live's own Transpose stays.
+  - **Setting keys:** each song said yes to gets the shortest move from its recorded key (`heardKey`, raw,
     not `songHeardKey`; else the locator's, but not for a song transposed in Live by hand) to Shepherd's,
     because Ablecon's change sets the clips' Transpose absolutely. Only while stopped. Applied in Live like
     a key set by hand (cued song at once).

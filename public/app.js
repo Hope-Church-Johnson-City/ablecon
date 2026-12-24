@@ -67,9 +67,12 @@ function connect() {
       state = msg.state;
       position = state.position;
       render();
+      renderKeysAsk();
     } else if (msg.type === 'position') {
+      const was = position.playing;
       position = msg.position;
       renderPosition();
+      if (was !== position.playing) renderKeysAsk();
     } else if (msg.type === 'notice') {
       toast(msg.notice.text, msg.notice.level);
     } else if (msg.type === 'result' && !msg.ok) {
@@ -189,8 +192,63 @@ function keySourceBase(c) {
 /** What the Shepherd tag means for one song. */
 function shepherdText(shep) {
   if (shep.set) return `Key from Shepherd: ${shep.key} (${shep.plan}).`;
-  return `Shepherd has this song in ${shep.key} (${shep.plan}). Not set here: it was changed by hand, Live is playing, or the song's own key isn't known.`;
+  return `Shepherd has this song in ${shep.key} (${shep.plan}). Not set here: you kept or changed the key, haven't answered yet, Live is playing, or the song's own key isn't known. Check Shepherd For Keys asks again.`;
 }
+
+// ---- asking before Shepherd's keys are used ----
+
+const askId = (list) => JSON.stringify(list.map((p) => [p.songId, p.to, p.semitones]));
+let askShown = ''; // the proposals in the popup
+let askLater = ''; // the ones closed without an answer on this device (Esc)
+
+/** The popup before any key from Shepherd is used: only while Live is stopped, and over no other window. */
+function renderKeysAsk() {
+  const box = $('#keysAsk');
+  const list = (state && state.keyProposals) || [];
+  const id = askId(list);
+  if (!list.length || position.playing) {
+    askShown = '';
+    if (box.open) box.close();
+    return;
+  }
+  if (id !== askShown) {
+    // Ticks already made stay when another song's key is worked out meanwhile.
+    const ticks = new Map([...document.querySelectorAll('#keysAskList input')].map((i) => [`${i.dataset.song}|${i.dataset.semitones}`, i.checked]));
+    const p = state.shepherd && state.shepherd.plan;
+    $('#keysAskPlan').textContent = `Shepherd's plan${p ? ` (${[p.serviceType, p.title].filter(Boolean).join(': ')})` : ''} has ${list.length === 1 ? 'a different key for this song' : 'different keys for these songs'}.`;
+    $('#keysAskList').replaceChildren(...list.map((s) => {
+      const was = box.open ? ticks.get(`${s.songId}|${s.semitones}`) : undefined;
+      const from = s.heard ? `Stems recorded in ${s.recorded}, as Ablecon hears them.` : `Counted from your locator's key, ${s.recorded}: Ablecon hasn't heard the key clearly in the stems.`;
+      return el('li', {}, el('label', {},
+        el('input', { type: 'checkbox', checked: was ?? !s.locatorAgrees, 'data-song': s.songId, 'data-semitones': s.semitones, onchange: askButtons }),
+        el('span', { class: 'ka-name' }, s.name),
+        el('span', { class: 'ka-keys' }, `${s.now} (${keyText(s.nowSemitones)}) → ${s.to} (${keyText(s.semitones)})`),
+        el('span', { class: 'ka-why' }, from + (s.locatorAgrees ? ` You transposed it in Live and your locator already says ${s.locator}, so check it by ear.` : ''))));
+    }));
+    askShown = id;
+    askButtons();
+  }
+  if (!box.open && id !== askLater && !document.querySelector('dialog[open]')) box.showModal();
+}
+
+function askButtons() {
+  $('#keysAskGo').disabled = !document.querySelector('#keysAskList input:checked');
+}
+
+function answerKeys(all) {
+  const boxes = [...document.querySelectorAll('#keysAskList input')];
+  const yes = all ? [] : boxes.filter((b) => b.checked);
+  send('shepherdAnswer', {
+    change: yes.map((b) => ({ songId: b.dataset.song, semitones: Number(b.dataset.semitones) })),
+    keep: boxes.filter((b) => !yes.includes(b)).map((b) => b.dataset.song),
+  });
+  askLater = askShown;
+  $('#keysAsk').close();
+}
+$('#keysAskKeep').addEventListener('click', () => answerKeys(true));
+$('#keysAskGo').addEventListener('click', () => answerKeys(false));
+$('#keysAsk').addEventListener('cancel', () => { askLater = askShown; });
+for (const d of document.querySelectorAll('dialog:not(#keysAsk)')) d.addEventListener('close', () => renderKeysAsk());
 
 /** The Shepherd part of Settings. */
 function renderShepherd(s) {
@@ -209,7 +267,7 @@ function renderShepherd(s) {
   const name = [p.serviceType, p.title].filter(Boolean).join(': ');
   let text = `${name}, ${when}: ${p.matched} of ${p.songs} songs are in this Live set.`;
   if (p.notInSet.length) text += ` Not in the set: ${p.notInSet.join(', ')}.`;
-  if (s.waiting) text += ' Keys are set when Live stops.';
+  if (s.waiting) text += ' Ablecon asks about the keys when Live stops.';
   status.textContent = text;
 }
 
@@ -1452,6 +1510,7 @@ $('#shepherdForget').onclick = () => send('shepherdKey', { apiKey: null });
 $('#shepherdCheck').onclick = () => {
   $('#shepherdStatus').textContent = 'Asking Shepherd…';
   toast('Asking Shepherd for its keys…');
+  askLater = ''; // ask on this device again, also about keys that were kept
   send('shepherdRefresh');
 };
 

@@ -711,15 +711,26 @@ async function main() {
     await until(() => !!$('#toasts').textContent.match(/doesn't accept this key/));
     $('#shepherdKey').value = '${SHEPHERD_TEST_KEY}';
     tap($('#shepherdSave'));
-    await until(() => state.shepherd && state.shepherd.state === 'ok' && rowTags(0).includes('Shepherd'));
+    await until(() => state.shepherd && state.shepherd.state === 'ok' && state.keyProposals.length === 1);
     const status = $('#shepherdStatus').textContent;
     const placeholder = $('#shepherdKey').placeholder;
+    const waited = !$('#keysAsk').open; // not over another window
     $('#settings').close();
+    // Since 1.23.0 a popup asks before any key changes.
+    await until(() => $('#keysAsk').open);
+    const askText = $('#keysAskList').textContent;
+    const asked = waited && rowTags(0)[0] === 'G' && rowTags(0).includes('Shepherd A') && /Morning Light/.test(askText) && askText.includes('G (0) → A (+2)') && !/River Wide/.test(askText);
+    const box = $('#keysAskList input');
+    box.click();
+    const noneTicked = $('#keysAskGo').disabled;
+    box.click();
+    tap($('#keysAskGo'));
+    await until(() => !$('#keysAsk').open && rowTags(0).includes('Shepherd'));
     const tags0 = rowTags(0), tags1 = rowTags(1), tags2 = rowTags(2);
     const ok = before.startsWith('Not connected') && tags0[0] === 'G → A' && tags0.includes('Shepherd') && tags1[0] === 'Bb' && tags1.includes('Shepherd')
       && !tags2.some((t) => t.startsWith('Shepherd')) && /Sunday Morning: Living Water, .*: 2 of 3 songs are in this Live set\. Not in the set: Doxology\./.test(status)
       && placeholder === 'shp_uich… (saved)' && !JSON.stringify(state).includes('${SHEPHERD_TEST_KEY}');
-    return (ok && hiddenBefore) || [hiddenBefore, before, tags0.join('/'), tags1.join('/'), tags2.join('/'), status, placeholder].join(' | ');`);
+    return (ok && hiddenBefore && asked && noneTicked) || [hiddenBefore, 'asked ' + asked, askText, 'none ticked ' + noneTicked, before, tags0.join('/'), tags1.join('/'), tags2.join('/'), status, placeholder].join(' | ');`);
 
   await check('"Check Shepherd For Keys" sits next to Edit above the setlist and asks Shepherd straight away', `
     const before = state.shepherd.checkedAt;
@@ -735,8 +746,18 @@ async function main() {
     const id = state.rows[0].songId;
     send('key', { songId: id, semitones: 3 });
     await until(() => state.rows[0].semitones === 3);
-    send('shepherdRefresh');
-    await wait(300);
+    tap($('#shepherdCheck')); // asks again about it (1.23.0); keeping it changes nothing
+    await until(() => $('#keysAsk').open);
+    const r = $('#keysAsk').getBoundingClientRect();
+    const fits = r.left >= 0 && r.right <= innerWidth && $('#keysAskList').scrollWidth <= $('#keysAskList').clientWidth + 1;
+    if (!fits) return 'the popup does not fit';
+    tap($('#keysAskKeep'));
+    await until(() => !state.keyProposals.length);
+    tap($('#shepherdCheck'));
+    await until(() => $('#keysAsk').open);
+    tap($('#keysAskKeep'));
+    await until(() => !state.keyProposals.length && !$('#keysAsk').open);
+    await wait(100);
     const tags = rowTags(0);
     const title = rows()[0].querySelector('.tag.shep').title;
     return (state.rows[0].semitones === 3 && tags.includes('Shepherd A') && /Shepherd has this song in A/.test(title)) || tags.join('/') + ' | ' + title;`);

@@ -86,7 +86,13 @@ async function dispatch(c: Controller, cmd: Command, shepherd: ShepherdSync): Pr
     case 'applyKey': return c.applyKeyNow(id);
     case 'settings': return c.updateSettings((cmd.settings as object) ?? {});
     case 'shepherdKey': return shepherd.setKey(typeof cmd.apiKey === 'string' ? cmd.apiKey : null);
-    case 'shepherdRefresh': return shepherd.refresh();
+    case 'shepherdRefresh':
+      await shepherd.refresh();
+      return c.applyShepherd(shepherd.match, true); // asked for by hand: also about keys that were kept
+    case 'shepherdAnswer': {
+      const change = Array.isArray(cmd.change) ? (cmd.change as Array<{ songId?: unknown; semitones?: unknown }>) : [];
+      return c.answerShepherd(change.map((x) => ({ songId: String(x?.songId), semitones: Number(x?.semitones) })), Array.isArray(cmd.keep) ? cmd.keep.map(String) : []);
+    }
     case 'refresh': return c.refresh();
     case 'mute': return c.setMute(n(cmd.track), String(cmd.name ?? ''), Boolean(cmd.muted));
     case 'solo': return c.setSolo(n(cmd.track), String(cmd.name ?? ''), Boolean(cmd.soloed));
