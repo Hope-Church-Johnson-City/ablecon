@@ -2,6 +2,8 @@
 // plan, working out each song's key change, and keeping up with Shepherd, against a stand-in
 // Shepherd that answers like its Integration API (/api/v1, Bearer shp_… keys, scope services:read).
 
+import { dropUnasked, emptySetlist } from '../src/setlist.ts';
+import type { SetlistFile } from '../src/types.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -264,21 +266,28 @@ async function setup() {
     return pickPlan([p], controller.songs.map((s) => ({ id: s.id, name: s.name })), now)!;
   };
   const row = (name: string) => controller.snapshot().rows.find((r) => r.name === name)!;
-  return { fake, controller, until, ids, match, row, done: () => { client.stop(); fake.close(); } };
+  const asked = () => controller.snapshot().keyProposals.map((p) => `${p.name}: ${p.now} (${p.nowSemitones}) → ${p.to} (${p.semitones})`);
+  /** Since 1.23.0 nothing changes until someone says yes on the page: say yes to everything asked. */
+  const yes = () => controller.answerShepherd(controller.snapshot().keyProposals.map((p) => ({ songId: p.songId, semitones: p.semitones })), []);
+  return { asked, yes, fake, controller, until, ids, match, row, done: () => { client.stop(); fake.close(); } };
 }
 
-test("the songs get Shepherd's keys: shown on the page, kept with the song, changed by hand stays", async () => {
-  const { controller, match, row, ids, done } = await setup();
+test("the songs get Shepherd's keys once someone says yes: shown on the page, kept with the song, changed by hand stays", async () => {
+  const { controller, match, row, ids, asked, yes, done } = await setup();
   try {
     const notices: string[] = [];
     controller.on('notice', (n) => notices.push(n.text));
     await controller.applyShepherd(match('A', 'Bb'));
+    assert.deepEqual(asked(), ['First: G (0) → A (2)'], 'asked first; Second is in Bb already');
+    assert.equal(row('First').semitones, null, 'nothing changed yet');
+    await yes();
+    assert.deepEqual(asked(), []);
     assert.equal(row('First').semitones, 2, 'G → A');
     assert.equal(row('First').playedKey, 'A');
     assert.equal(row('Second').semitones, null, 'already in Bb: nothing moved');
     assert.deepEqual(row('First').shepherdKey, { key: 'A', set: true, plan: 'Sunday Morning: Genesis 46-47' });
     assert.deepEqual(row('Second').shepherdKey, { key: 'Bb', set: true, plan: 'Sunday Morning: Genesis 46-47' });
-    assert.ok(notices.some((n) => n === 'Keys from Shepherd: First A, Second Bb'), notices.join(' | '));
+    assert.ok(notices.some((n) => n === 'Keys from Shepherd: First A'), notices.join(' | '));
 
     await controller.setKey(ids.First, 3); // by hand: up to Bb
     await controller.applyShepherd(match('A', 'Bb'));
@@ -286,6 +295,8 @@ test("the songs get Shepherd's keys: shown on the page, kept with the song, chan
     assert.equal(row('First').shepherdKey!.set, false, 'the page shows Shepherd has another key');
 
     await controller.applyShepherd(match('F', 'Bb'));
+    assert.deepEqual(asked(), ['First: Bb (3) → F (-2)']);
+    await yes();
     assert.equal(row('First').semitones, -2, "Shepherd's key changed: G → F");
 
     await controller.applyShepherd(null);
@@ -296,8 +307,8 @@ test("the songs get Shepherd's keys: shown on the page, kept with the song, chan
   }
 });
 
-test("Shepherd's keys wait while Live plays, then are set; the cued song is moved in Live", async () => {
-  const { fake, controller, until, ids, match, row, done } = await setup();
+test("Shepherd's keys wait while Live plays, then Ablecon asks; the cued song is moved in Live", async () => {
+  const { fake, controller, until, ids, match, row, asked, yes, done } = await setup();
   try {
     await controller.cue(ids.First);
     fake.set.playing = true;
@@ -305,10 +316,14 @@ test("Shepherd's keys wait while Live plays, then are set; the cued song is move
     await until(() => controller.position.playing);
     await controller.applyShepherd(match('A', 'C'));
     assert.equal(row('First').semitones, null, 'nothing while Live plays');
+    assert.deepEqual(asked(), [], 'and nothing asked');
     assert.equal(controller.snapshot().shepherd, null, 'no status without the sync');
     fake.set.playing = false;
     fake.pushPosition();
-    await until(() => row('First').semitones === 2);
+    await until(() => asked().length === 2);
+    assert.ok(!fake.calls.some((c) => c.method === 'apply'), 'nothing sent to Live before the answer');
+    await yes();
+    assert.equal(row('First').semitones, 2);
     assert.equal(row('Second').semitones, 2, 'Bb → C');
     await until(() => controller.keyStatus.get(ids.First)?.semitones === 2);
     assert.ok(fake.calls.some((c) => c.method === 'apply'), 'the cued song was moved in Live');
@@ -318,12 +333,14 @@ test("Shepherd's keys wait while Live plays, then are set; the cued song is move
 });
 
 test("a key heard in the stems changes how far Shepherd's key is", async () => {
-  const { fake, controller, ids, match, row, done } = await setup();
+  const { fake, controller, ids, match, row, asked, yes, done } = await setup();
   try {
     await controller.applyShepherd(match('A', null));
+    await yes();
     assert.equal(row('First').semitones, 2, 'from the locator\'s G');
     controller.heardKey = (id) => (id === ids.First ? { key: { pitch: 9, minor: false }, confidence: 0.95, next: { pitch: 4, minor: false }, nextConfidence: 0.6, confirmed: true, stems: 8 } : undefined);
     await controller.applyShepherd(match('A', null));
+    await yes();
     // The stems are in A already: back to 0 in Live (First is the cued song, so it's applied at once), and
     // since 1.18.0 a key of 0, once applied, is off (null; Shepherd counts it as 0).
     assert.equal(fake.set.tracks[1].clips[0].pitch, 0, 'the stems are in A already: back to their own key');
@@ -356,13 +373,15 @@ test("a song transposed in Live by hand: Shepherd's key counts from the recordin
   assert.deepEqual(decideKey({ id: 's', original: A, semitones: null, mark: null, liveTranspose: -3 }, 'A'),
     { id: 's', do: 'set', semitones: 0, mark: { key: 'A', from: 'A', semitones: 0 } }, 'back to the recorded key: set 0, not left at −3');
 
-  const { fake, controller, ids, match, row, done } = await setup();
+  const { fake, controller, ids, match, row, asked, yes, done } = await setup();
   try {
     fake.set.tracks[1].clips[0].pitch = -3; // First's stem, -3 in Live
     await controller.readTransposes();
     const heardA = { key: A, confidence: 0.95, next: { pitch: 4, minor: false }, nextConfidence: 0.6, confirmed: true, stems: 8 };
     controller.heardKey = (id) => (id === ids.First ? heardA : undefined);
     await controller.applyShepherd(match('G', null));
+    assert.deepEqual(asked(), ['First: F# (-3) → G (-2)'], 'now: as it sounds in Live');
+    await yes();
     assert.equal(row('First').semitones, -2, 'the clips go to −2: A → G');
     assert.equal(`${row('First').originalKey} → ${row('First').playedKey}`, 'A → G');
 
@@ -372,6 +391,7 @@ test("a song transposed in Live by hand: Shepherd's key counts from the recordin
     fake.set.tracks[1].clips[0].pitch = -3;
     await controller.readTransposes();
     await controller.applyShepherd(match('F', null));
+    assert.deepEqual(asked(), [], 'not guessed');
     assert.equal(row('First').semitones, null, 'not guessed');
     assert.equal(row('First').shepherdKey!.set, false, 'the tag says Shepherd has another key');
   } finally {
@@ -406,4 +426,77 @@ test("a key changed in Shepherd reaches Ablecon on the next check, every minute,
     sync.stop();
     await shep.close();
   }
+});
+
+test("keeping a song's key: nothing changes, and it isn't asked again until Shepherd's key changes or Check Shepherd For Keys", async () => {
+  const { fake, controller, ids, match, row, asked, yes, done } = await setup();
+  try {
+    await controller.applyShepherd(match('A', 'C'));
+    assert.equal(asked().length, 2);
+    await assert.rejects(controller.answerShepherd([{ songId: ids.First, semitones: 5 }], []), /worked out again/, 'only what the page showed');
+    await controller.answerShepherd([], [ids.First]);
+    assert.deepEqual(asked(), ['Second: Bb (0) → C (2)'], 'the other song still waits');
+    await controller.answerShepherd([], [ids.Second]);
+    await controller.applyShepherd(match('A', 'C'));
+    assert.deepEqual(asked(), [], 'not asked every minute');
+    assert.equal(row('First').semitones, null);
+    assert.equal(row('First').shepherdKey!.set, false, 'the tag says Shepherd has another key');
+    await controller.cue(ids.First);
+    assert.ok(!fake.calls.some((c) => c.method === 'apply'), 'nothing was ever sent to Live');
+    await controller.applyShepherd(match('A', 'C'), true);
+    assert.equal(asked().length, 2, 'Check Shepherd For Keys asks again');
+    await controller.applyShepherd(match('A', 'C'));
+    assert.equal(asked().length, 2, 'and the question stays until it is answered');
+    await controller.answerShepherd([], [ids.First, ids.Second]);
+    await controller.applyShepherd(match('B', 'C'));
+    assert.deepEqual(asked(), ['First: G (0) → B (4)'], "Shepherd's key changed: asked again");
+    fake.set.playing = true;
+    fake.pushPosition();
+    await new Promise((r) => setTimeout(r, 50));
+    await assert.rejects(yes(), /Live is playing/);
+  } finally {
+    done();
+  }
+});
+
+test("Christmas Eve 2026: songs already transposed in Live are left alone, or asked about, never changed", async () => {
+  const { fake, controller, ids, match, row, asked, done } = await setup();
+  try {
+    const clip = fake.set.tracks[1].clips[0];
+    // What a Beautiful Name: -1 in Live by hand, key unclear, and a 0 Ablecon once worked out from the locator.
+    // O Come O Come Emmanuel: -1 worked out from Bbm in another set, the clips here at -2.
+    clip.pitch = -2;
+    for (const [semitones, from] of [[0, 'G'], [-1, 'Bbm']] as const) {
+      const c = controller as unknown as { store: { songs: Record<string, unknown> } };
+      c.store = { ...c.store, songs: { ...c.store.songs, [ids.First]: { name: 'First', tempo: null, semitones, shepherd: { key: 'G', from, semitones } } } };
+      await controller.refresh();
+      assert.equal(row('First').semitones, null, 'a key nobody said yes to is dropped');
+      await controller.cue(ids.First);
+      assert.equal(clip.pitch, -2, 'cueing the song leaves Live alone');
+    }
+    const Bbm = { key: parseKey('Bbm')!, confidence: 0.9, next: parseKey('Bb')!, nextConfidence: 0.7, confirmed: true, stems: 21 };
+    controller.heardKey = (id) => (id === ids.First ? Bbm : undefined);
+    controller.songs = controller.songs.map((s) => (s.id === ids.First ? { ...s, key: parseKey('A')! } : s));
+    await controller.applyShepherd(match('Am', null));
+    assert.deepEqual(asked(), ['First: G#m (-2) → Am (-1)']);
+    assert.equal(controller.snapshot().keyProposals[0].locatorAgrees, true, 'the locator already says A: not ticked on the page');
+    assert.equal(clip.pitch, -2);
+    // At -1 in Live it already is in Am: nothing to ask, and it counts as Shepherd's key.
+    clip.pitch = -1;
+    await controller.readTransposes();
+    await controller.applyShepherd(match('Am', null));
+    assert.deepEqual(asked(), []);
+    assert.equal(row('First').semitones, null);
+    assert.equal(row('First').shepherdKey!.set, true);
+  } finally {
+    done();
+  }
+});
+
+test('a key someone said yes to stays with its set, but not with a song new to another set; by hand always stays', () => {
+  const e = (songId: string, semitones: number | null, shepherd?: object) => ({ songId, name: songId, tempo: null, semitones, ...(shepherd ? { shepherd } : {}) });
+  const yes = { key: 'A', from: 'G', semitones: 2, asked: true };
+  const old = { key: 'A', from: 'G', semitones: 2 };
+  const file = { ...emptySetlist(), entries: [e('here', 2, yes), e('new', 2, yes), e('before', 2, old), e('hand', 3, old), e('handnew', 3)] } as SetlistFile;
+  assert.deepEqual(dropUnasked(file, new Set(['here', 'before', 'hand'])).entries.map((x) => x.semitones), [2, null, null, 3, 3]);
 });

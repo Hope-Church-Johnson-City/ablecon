@@ -8,12 +8,11 @@ import * as setlist from './setlist.ts';
 import * as store from './store.ts';
 import { planPreset, presetFromTracks, presetKey } from './outputs.ts';
 import { keyCheck, type HeardKey } from './keydetect.ts';
-import { transposeKey } from './keys.ts';
 import { fadeAt, fadeMs, panicTargets, resumePoint, type PanicPhase, type PanicTarget } from './panic.ts';
 import type { AudioTrackInfo } from './waveform.ts';
 import { bleedTracks, type BleedTrack } from './bleed.ts';
 import { decideKey, parseKey, type PlanMatch, type ShepherdStatus } from './shepherd.ts';
-import { keyName } from './keys.ts';
+import { keyName, transposeKey } from './keys.ts';
 import { changeOpenSet, putBackOpenSet, separateOpenSet, swapOpenSet, type OpenSet, type SeparateResult, sectionOpenSet } from './arrange.ts';
 import type { Change, RelayoutReport, SongSpan } from './relayout.ts';
 import type { SectionEdit, SectionReport } from './sectionedit.ts';
@@ -47,7 +46,7 @@ export function isOlderScript(running: string | null): boolean {
   }
   return false;
 }
-import type { Cue, KeyOp, MixerTrack, OutputChoices, OutputPreset, Position, RemovedSection, RemovedSong, SetlistFile, SwapRecord, SetlistSettings, Song, TrackInfo, TrackOutput, TrackVolume } from './types.ts';
+import type { Cue, KeyOp, MixerTrack, OutputChoices, OutputPreset, Position, RemovedSection, RemovedSong, SetlistFile, SwapRecord, SetlistSettings, Song, TrackInfo, TrackOutput, TrackVolume, KeyProposal } from './types.ts';
 
 /** The parts of LiveClient the controller uses (so tests can pass a stub). */
 export interface LiveLink extends EventEmitter {
@@ -114,6 +113,8 @@ export class Controller extends EventEmitter<ControllerEvents> {
   shepherdMatch: PlanMatch | null = null;
   shepherdStatus: () => ShepherdStatus | null = () => null;
   private shepherdWaiting = false; // keys from Shepherd wait until Live stops
+  private keyProposals: KeyProposal[] = []; // key changes waiting for a yes on the page
+  private shepherdReask = false; // Check Shepherd For Keys: ask again about keys kept or changed by hand
   /** Separates two songs in the saved set and opens it again in Live (src/arrange.ts; tests stand in). */
   separateSet: (open: OpenSet, at: number, step?: Step) => Promise<SeparateResult> = (open, at, step) => separateOpenSet(open, at, { step });
   /** Song swaps in the saved set, opened again in Live (tests stand in). */
@@ -298,6 +299,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       position: this.position,
       pendingJump: this.pendingJump,
       shepherd: this.shepherdStatus() ? { ...this.shepherdStatus()!, waiting: this.shepherdWaiting } : null,
+      keyProposals: this.keyProposals,
       barBeats: barBeats(this.signature),
       panic: { phase: this.panicPhase, resume: this.panicResume?.label ?? null },
     };
@@ -336,7 +338,8 @@ export class Controller extends EventEmitter<ControllerEvents> {
         const base = index === this.setIndex && index >= 0 ? this.file : store.activeSetlist(this.store, index);
         this.setIndex = index;
         const { file } = setlist.reconcile(base, this.songs);
-        await this.save(store.pruneMissing(store.withSongSettings(file, this.store), this.songs));
+        const known = new Set(base.entries.map((e) => e.songId));
+        await this.save(store.pruneMissing(setlist.dropUnasked(store.withSongSettings(file, this.store), known), this.songs));
         if (this.cuedId && !this.songs.some((s) => s.id === this.cuedId)) this.cuedId = null;
       }
       // Read each song's tempo at its marker (from the set's tempo automation).
@@ -950,6 +953,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
     if (semitones === 0 && later.length === 0 && errors.length === 0 && !(opts.clipsOnly && plan.deviceOps.length)) {
       // Back at 0 and done: the stems are in their own key again, so Ablecon stops managing it (as Off
       // did; there's no Off button since 1.17.1). A Shepherd mark stays.
+      this.liveTransposes.delete(songId); // its clips were just put at 0
       await this.save(setlist.setSemitones(this.file, songId, null));
     }
     if (now.length) void this.readTransposes();
@@ -1297,32 +1301,29 @@ export class Controller extends EventEmitter<ControllerEvents> {
     if (!found || !target) return null;
     const e = this.entry(songId);
     const mark = e?.shepherd;
-    const set = !!mark && mark.key === keyName(target) && (e?.semitones ?? 0) === mark.semitones;
+    const set = !!mark && mark.key === keyName(target) && (e?.semitones ?? this.liveTransposes.get(songId) ?? 0) === mark.semitones;
     const p = this.shepherdMatch!.plan;
     return { key: keyName(target), set, plan: [p.serviceType, p.title].filter(Boolean).join(': ') };
   }
 
   /**
-   * Give the songs in Shepherd's plan for this set Shepherd's keys (see decideKey in shepherd.ts:
-   * only keys new to Ablecon; a key changed by hand afterwards stays). Waits while Live plays. The
-   * cued song is moved in Live straight away, as Apply does; the others when they're cued.
+   * Work out which songs in Shepherd's plan for this set aren't in Shepherd's key (see decideKey in
+   * shepherd.ts: only keys new to Ablecon; a key changed by hand or kept afterwards stays), and ask about
+   * them on the page. Nothing is changed until someone says yes (answerShepherd). Waits while Live plays.
+   * `reask`: also ask about keys that were kept or changed by hand.
    */
-  applyShepherd(match: PlanMatch | null): Promise<void> {
+  applyShepherd(match: PlanMatch | null, reask = false): Promise<void> {
     this.shepherdMatch = match;
+    if (reask) this.shepherdReask = true;
     return this.run(async () => {
-      if (!match) {
-        this.shepherdWaiting = false;
-        this.emit('state');
-        return;
-      }
-      if (this.position.playing) {
-        this.shepherdWaiting = true;
+      this.keyProposals = [];
+      if (!match || this.position.playing) {
+        this.shepherdWaiting = !!match;
         this.emit('state');
         return;
       }
       this.shepherdWaiting = false;
       let file = this.file;
-      const changed: string[] = [];
       for (const e of file.entries) {
         const planned = match.matches.get(e.songId);
         const song = this.songs.find((s) => s.id === e.songId);
@@ -1333,22 +1334,62 @@ export class Controller extends EventEmitter<ControllerEvents> {
         const heard = this.heardKey(song.id);
         const live = e.semitones == null ? this.liveTransposes.get(song.id) ?? 0 : 0;
         const original = heard?.confirmed ? heard.key : live ? null : song.key;
-        const d = decideKey({ id: song.id, original, semitones: e.semitones, mark: e.shepherd ?? null, liveTranspose: live }, planned.key);
-        if (d.do !== 'set') continue;
-        file = setlist.setShepherdKey(file, song.id, d.semitones, d.mark);
-        this.keyStatus.delete(song.id);
-        this.pendingKeys.delete(song.id);
-        changed.push(song.id);
+        const mark = this.shepherdReask ? null : e.shepherd ?? null;
+        const d = decideKey({ id: song.id, original, semitones: e.semitones, mark, liveTranspose: live }, planned.key);
+        if (d.do !== 'set' || !original) continue;
+        const now = e.semitones ?? live;
+        if (d.mark.semitones === now) {
+          // Already in Shepherd's key: nothing to ask, only remembered.
+          file = setlist.setShepherdKey(file, song.id, e.semitones, { ...d.mark, asked: true });
+          continue;
+        }
+        this.keyProposals.push({
+          songId: song.id, name: song.name, recorded: keyName(original), heard: !!heard?.confirmed,
+          now: keyName(transposeKey(original, now)), nowSemitones: now,
+          to: d.mark.key, semitones: d.mark.semitones,
+          locator: song.key ? keyName(song.key) : null,
+          locatorAgrees: live !== 0 && song.key?.pitch === parseKey(planned.key)?.pitch,
+        });
       }
-      if (!changed.length) {
-        this.emit('state');
-        return;
+      if (file !== this.file) await this.save(file);
+      this.emit('state');
+    });
+  }
+
+  /**
+   * The answer to keyProposals: change these songs to Shepherd's keys, keep the others as they are (not
+   * asked again until Shepherd's key changes, or with Check Shepherd For Keys). A song is only changed by
+   * what the page showed (`semitones`). The cued song moves in Live now, the others when they're cued.
+   */
+  answerShepherd(change: Array<{ songId: string; semitones: number }>, keep: string[]): Promise<void> {
+    return this.run(async () => {
+      if (this.position.playing) throw new Error('Live is playing: answer about the keys when it has stopped');
+      let file = this.file;
+      const changed: KeyProposal[] = [];
+      const answered = new Set<string>();
+      for (const p of this.keyProposals) {
+        const yes = change.find((c) => c.songId === p.songId);
+        if (!yes && !keep.includes(p.songId)) continue;
+        if (yes && yes.semitones !== p.semitones) throw new Error(`The key for "${p.name}" was just worked out again: look at it once more`);
+        const mark = { key: p.to, from: p.recorded, semitones: p.semitones, asked: true as const };
+        const current = file.entries.find((e) => e.songId === p.songId)?.semitones ?? null;
+        file = setlist.setShepherdKey(file, p.songId, yes ? p.semitones : current, mark);
+        answered.add(p.songId);
+        if (yes) changed.push(p);
+      }
+      this.keyProposals = this.keyProposals.filter((p) => !answered.has(p.songId));
+      if (!this.keyProposals.length) this.shepherdReask = false;
+      if (!answered.size) return;
+      for (const p of changed) {
+        this.keyStatus.delete(p.songId);
+        this.pendingKeys.delete(p.songId);
       }
       await this.save(file);
-      const names = changed.map((id) => `${this.song(id).name} ${this.entry(id)!.shepherd!.key}`);
-      this.notice('info', `Keys from Shepherd: ${names.join(', ')}`);
+      this.emit('state');
+      if (!changed.length) return;
+      this.notice('info', `Keys from Shepherd: ${changed.map((p) => `${p.name} ${p.to}`).join(', ')}`);
       const cued = this.cuedId ?? songAt(this.songs, this.position.beats)?.id;
-      if (cued && changed.includes(cued) && !this.position.playing) await this.applyKey(cued);
+      if (cued && changed.some((p) => p.songId === cued)) await this.applyKey(cued);
     });
   }
 

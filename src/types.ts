@@ -34,7 +34,22 @@ export interface SetlistEntry {
 export interface ShepherdMark {
   key: string; // Shepherd's key, e.g. "Bb"
   from: string; // the key the song was in then, e.g. "B"
-  semitones: number; // what Ablecon set
+  semitones: number; // the key change that gives Shepherd's key
+  asked?: true; // made since 1.23.0, when Ablecon began asking before changing a key (see dropUnasked)
+}
+
+/** A key change Shepherd's plan asks for, waiting for a yes on the page (nothing is changed before). */
+export interface KeyProposal {
+  songId: string;
+  name: string;
+  recorded: string; // the key the stems were recorded in
+  heard: boolean; // from the stems (false: from the locator's name)
+  now: string; // the key it plays in now, and the change that gives it
+  nowSemitones: number;
+  to: string; // Shepherd's key, and the change that gives it
+  semitones: number;
+  locator: string | null; // the key in the locator's name
+  locatorAgrees: boolean; // transposed in Live by hand, and the locator already names Shepherd's key
 }
 
 /** A section taken out of a song by Session Builder, remembered so it can be put back. */

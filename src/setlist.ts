@@ -108,6 +108,21 @@ export function setShepherdKey(file: SetlistFile, songId: string, semitones: num
   return updateEntry(file, songId, { semitones: validateSemitones(semitones), shepherd: mark });
 }
 
+/**
+ * Forget key changes from Shepherd that nobody said yes to for this set, so the stems stay as they are
+ * in Live: those made before Ablecon asked (1.23.0), and those kept with a song that's new to this set
+ * (`known`: the songs it had), which may be another recording or already transposed in Live. A key set by
+ * hand stays. (Christmas Eve 2026: What a Beautiful Name, at -1 in Live, would have been put back to 0.)
+ */
+export function dropUnasked(file: SetlistFile, known: Set<string>): SetlistFile {
+  return { ...file, entries: file.entries.map((e) => {
+    if (!e.shepherd || e.semitones === null || e.semitones !== e.shepherd.semitones) return e;
+    if (e.shepherd.asked && known.has(e.songId)) return e;
+    const { shepherd: _mark, ...rest } = e;
+    return { ...rest, semitones: null };
+  }) };
+}
+
 /** Remember the tempo Live plays a song at, so the set length is right even with tempo automation. */
 export function setSeenTempo(file: SetlistFile, songId: string, bpm: number): SetlistFile {
   if (!Number.isFinite(bpm) || bpm < 20 || bpm > 999) return file;

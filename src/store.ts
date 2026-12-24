@@ -153,7 +153,7 @@ function parseMark(raw: unknown): ShepherdMark | null {
   const m = raw as Partial<ShepherdMark> | null;
   if (!m || typeof m !== 'object' || typeof m.key !== 'string' || typeof m.from !== 'string') return null;
   const semitones = safe(() => validateSemitones(m.semitones));
-  return semitones === null ? null : { key: m.key, from: m.from, semitones };
+  return semitones === null ? null : { key: m.key, from: m.from, semitones, ...(m.asked === true ? { asked: true as const } : {}) };
 }
 
 /** Read either the current format or the single shared setlist from before. */

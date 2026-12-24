@@ -428,23 +428,30 @@ Paste the key and press **Save key**. Ablecon checks the key with Shepherd befor
 - **Matches songs by title,** however they're written ("You've Already Won (Ab)" = "You’ve already won";
   "Promises" = "Promises (Live)").
 - **Shows the plan in Settings,** with how many of its songs are in the set and which aren't.
-- **Sets each matched song to Shepherd's key.** The key change counts from the key the stems were
+- **Asks before changing any key** (since 1.23.0). A popup lists the songs that aren't in Shepherd's key: the
+  key each is in now, Shepherd's key, and the key the stems were recorded in. Only the ticked songs change;
+  **Keep them all** changes nothing. Esc closes it on that device without answering. Songs you keep aren't
+  asked about again until Shepherd's key for them changes, or you press **Check Shepherd For Keys**. A song
+  you transposed in Live whose locator already names Shepherd's key starts unticked: check it by ear.
+- **Works out the change for you.** The key change counts from the key the stems were
   recorded in (heard in the stems, else the locator's), the shortest way: B → Bb is −1, and a tritone
   goes down. A minor key against a major one counts as its relative major (Em = G).
 - **Songs you transposed in Live yourself:** the change still counts from the recording, so it lands
   right. Stems recorded in A at −3 in Live, with Shepherd saying G, get −2. If such a song's key wasn't
   clearly heard, Ablecon leaves it alone, because its locator could name either key.
-- **Only while Live is stopped.** If Live is playing, the keys wait until it stops.
+- **Only while Live is stopped.** If Live is playing, Ablecon asks when it stops.
+- **Never carries a key from Shepherd into another set.** A song new to a set starts as it is in Live, and
+  Ablecon asks again.
 - **Key − and + by hand step from the key the song is in at that moment,** a Transpose you made in Live
   included: stems recorded in A, moved up 2 in Live (shown as B), go to C with one +.
 - **Like a key set by hand:** the song is moved in Live when it's cued. The cued song moves straight
   away, as **Apply** does.
 - **Tags the song.** A song set from Shepherd has a **Shepherd** tag, and **Now Playing** says "from
   Shepherd".
-- **Follows changes in Shepherd.** Change a song's key in Shepherd's plan and Ablecon sets it within a
+- **Follows changes in Shepherd.** Change a song's key in Shepherd's plan and Ablecon asks about it within a
   minute, or right away with **Check Shepherd For Keys** (once Live is stopped).
 - **Leaves your own changes alone.** A key you change afterwards stays: the tag then reads
-  **Shepherd A** (dashed), meaning Shepherd has the song in A. Ablecon only sets a key again when
+  **Shepherd A** (dashed), meaning Shepherd has the song in A. Ablecon only asks again when
   Shepherd's key for that song changes. What it last set is kept with the song's tempo and key in the
   setlist file.
 - **Leaves some songs alone:** songs that aren't in the plan, and songs whose own key isn't known (no
@@ -551,7 +558,7 @@ The **Build Sundays** tab builds the month's services from Cameron's set email, 
      **Collect All**, and the stems copied into the project's MultiTracks folder (a few seconds to a few
      minutes; progress shows in the tab).
    - **Keys:** the stems stay in the key they were prepped in and the locators name that key; Ablecon
-     sets each song's key from Shepherd (see **Keys from Shepherd**). The script transposed the stems.
+     sets each song's key from Shepherd, once you say yes (see **Keys from Shepherd**). The script transposed the stems.
    - It never builds over a session that's already there.
 - **Checked:** for all four December services from Cameron's email, Ablecon found the same song folders
   they were built from and (with the script's transposing switched on) built exactly what the script

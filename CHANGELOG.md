@@ -4,6 +4,19 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.23.0
+
+- Ablecon asks before it uses a key from Shepherd. A popup lists each song with the key it's in now, the
+  key Shepherd has, and the key the stems were recorded in; only the songs you tick change. Songs you keep
+  aren't asked about again unless Shepherd's key changes or you press **Check Shepherd For Keys**. The popup
+  never shows while Live plays.
+- A song you transposed in Live whose locator already names Shepherd's key starts unticked.
+- A song already in Shepherd's key in Live isn't touched.
+- Fix: a key Ablecon had once taken from Shepherd could change a song you had already transposed in Live,
+  or another recording with the same name in another set. On Christmas Eve it would have moved What a
+  Beautiful Name from Db to D. Keys nobody said yes to are now dropped, and Live's own transposes stay.
+  Keys you set by hand in Ablecon stay as they were.
+
 ## 1.22.3
 
 - Fix: a song that's new to a set (added, swapped, or its locator renamed) is listed where it is in the
