@@ -672,7 +672,7 @@ async function main() {
     return !was || 'Settings was already open';`);
 
   // ---- keys from Shepherd ------------------------------------------------------------
-  await check('Settings connects to Shepherd with a key; the songs in its plan get its keys, tagged "Shepherd"', `
+  await check('Settings connects to Shepherd with a key; the songs in its plan get its keys; only the one it changed is tagged "Shepherd"', `
     await until(() => !position.playing);
     const hiddenBefore = $('#shepherdCheck').classList.contains('hidden');
     tap($('#settingsBtn'));
@@ -690,7 +690,7 @@ async function main() {
     await until(() => /Keys from Shepherd/.test($('#toasts').textContent)); // the note comes just after the key
     const noPopup = !document.querySelector('dialog[open]') && /Keys from Shepherd: Morning Light G → A\\. Save the set/.test($('#toasts').textContent);
     const tags0 = rowTags(0), tags1 = rowTags(1), tags2 = rowTags(2);
-    const ok = before.startsWith('Not connected') && tags0[0] === 'A' && state.rows[0].originalKey === 'A' && state.rows[0].liveTranspose === 2 && tags0.includes('Shepherd') && tags1[0] === 'Bb' && tags1.includes('Shepherd')
+    const ok = before.startsWith('Not connected') && tags0[0] === 'A' && state.rows[0].originalKey === 'A' && state.rows[0].liveTranspose === 2 && tags0.includes('Shepherd') && tags1[0] === 'Bb' && !tags1.includes('Shepherd')
       && !tags2.some((t) => t.startsWith('Shepherd')) && /Sunday Morning: Living Water, .*: 2 of 3 songs are in this Live set\. Not in the set: Doxology\./.test(status)
       && placeholder === 'shp_uich… (saved)' && !JSON.stringify(state).includes('${SHEPHERD_TEST_KEY}');
     return (ok && hiddenBefore && noPopup) || [hiddenBefore, 'no popup ' + noPopup, $('#toasts').textContent, before, tags0.join('/'), tags1.join('/'), tags2.join('/'), status, placeholder].join(' | ');`);
@@ -705,7 +705,7 @@ async function main() {
     await until(() => state.shepherd.checkedAt !== before);
     return (beside && shown && state.shepherd.state === 'ok') || 'beside Edit ' + !!beside + ', shown ' + shown + ', state ' + state.shepherd.state;`);
 
-  await check('a key changed by hand after Shepherd\'s stays, and the tag says Shepherd has another', `
+  await check('a key changed by hand after Shepherd\'s stays, without the Shepherd tag; a song it can\'t change gets a ⚠ and the reason', `
     const id = state.rows[0].songId;
     send('key', { songId: id, semitones: 3 });
     await until(() => state.rows[0].semitones === 3);
@@ -714,8 +714,10 @@ async function main() {
     await until(() => state.shepherd.checkedAt !== checked);
     await wait(100);
     const tags = rowTags(0);
-    const title = rows()[0].querySelector('.tag.shep').title;
-    return (state.rows[0].semitones === 3 && tags[0] === 'A → Bb' && tags.includes('Shepherd A') && /Shepherd has this song in A .*You changed the key here/.test(title)) || tags.join('/') + ' | ' + title;`);
+    const title = rows()[0].querySelector('.tag.key').title;
+    const stuck = songItem({ ...state.rows[2], shepherdKey: { key: 'A', set: false, moved: false, why: 'no-marker-key', plan: 'Test' } }, 2);
+    const warned = !!stuck.querySelector('.tag.warn') && !stuck.querySelector('.tag.shep') && /marker has no key/.test(stuck.querySelector('.warnlist').textContent);
+    return (state.rows[0].semitones === 3 && tags[0] === 'A → Bb' && !tags.some((t) => t.startsWith('Shepherd')) && /semitones/.test(title) && warned) || tags.join('/') + ' | ' + title + ' | warned ' + warned;`);
 
   // ---- phone width -----------------------------------------------------------------
   // (The Tracks panel is left in Outputs here, so the phone check covers the pickers too.)

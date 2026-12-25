@@ -172,7 +172,7 @@ function renderSetlist() {
 
 /** What the Shepherd tag means for one song. */
 function shepherdText(shep) {
-  if (shep.set) return `In Shepherd's key: ${shep.key} (${shep.plan}).`;
+  if (shep.set) return `Ablecon changed this song to Shepherd's key, ${shep.key} (${shep.plan}).`;
   const why = {
     'by-hand': 'You changed the key here, so it stays until Shepherd\u2019s key changes.',
     'no-marker-key': 'The song\u2019s marker has no key in it, so Ablecon can\u2019t tell how far to move it. Add the key it\u2019s in to the marker in Live, like "Song (G)".',
@@ -207,15 +207,16 @@ function renderShepherd(s) {
 function songItem(row, i) {
   const tags = [];
   const keyTag = keyLabel(row);
-  const moved = row.semitones ? `${keyText(row.semitones)} semitones. ` : '';
-  if (keyTag) tags.push(el('span', { class: 'tag key', title: moved ? `${moved}Set when the song is chosen, or with Apply.` : 'The key in the song\u2019s marker in Live' }, keyTag));
   const shep = row.missing ? null : row.shepherdKey;
-  if (shep) {
-    tags.push(el('span', { class: `tag shep${shep.set ? '' : ' off'}`, title: shepherdText(shep) }, shep.set ? 'Shepherd' : `Shepherd ${shep.key}`));
-  }
+  // Shepherd has another key and Ablecon couldn't change the song: a ⚠, with the reason in Edit mode.
+  const stuck = shep && ['no-marker-key', 'major-minor', 'failed'].includes(shep.why) ? shepherdText(shep) : null;
+  const moved = row.semitones ? `${keyText(row.semitones)} semitones. ` : '';
+  if (keyTag) tags.push(el('span', { class: 'tag key', title: moved ? `${moved}Set when the song is chosen, or with Apply.` : shep && !shep.set ? shepherdText(shep) : 'The key in the song\u2019s marker in Live' }, keyTag));
+  // "Shepherd" only on a song that was changed for Shepherd (Jeremy: not on one that was right already).
+  if (shep && shep.moved) tags.push(el('span', { class: 'tag shep', title: shepherdText(shep) }, 'Shepherd'));
   if (!row.missing) tags.push(tempoTag(row));
   if (row.key && row.key.pending) tags.push(el('span', { class: 'tag pending', title: 'Finishes when Live stops' }, 'Key waiting'));
-  if (row.key && (row.key.warnings.length || row.key.error)) tags.push(el('span', { class: 'tag warn' }, '⚠'));
+  if (stuck || (row.key && (row.key.warnings.length || row.key.error))) tags.push(el('span', { class: 'tag warn', title: stuck || '' }, '⚠'));
   if (row.missing) tags.push(el('span', { class: 'tag warn' }, 'Not in Live set'));
 
   const main = el('div', { class: 'main', onclick: () => !editing && !row.missing && send('cue', { songId: row.songId }) },
@@ -243,6 +244,7 @@ function songItem(row, i) {
       row.missing ? el('button', { class: 'small', onclick: () => send('remove', { songId: row.songId }) }, 'Remove') : null),
     row.missing ? null : el('div', { class: 'edit-row' }, keyStepper(row)),
     row.key && row.key.warnings.length ? el('ul', { class: 'warnlist' }, row.key.warnings.map((w) => el('li', {}, w))) : null,
+    stuck ? el('ul', { class: 'warnlist' }, el('li', {}, stuck)) : null,
     row.key && row.key.error ? el('div', { class: 'err' }, row.key.error) : null,
   );
 
@@ -1093,7 +1095,7 @@ function renderPosition() {
     $('#nowTempo').textContent = bpmText(position.tempo);
     const label = keyLabel(focus);
     $('#nowKey').textContent = label && focus.originalKey ? `Key ${label}` : label;
-    if (focus.shepherdKey && focus.shepherdKey.set && label) $('#nowKey').append(el('span', { class: 'keynote' }, ' · from Shepherd'));
+    if (focus.shepherdKey && focus.shepherdKey.moved && label) $('#nowKey').append(el('span', { class: 'keynote' }, ' · from Shepherd'));
     document.querySelectorAll('#sections button').forEach((b) => {
       const s = focus.sections[Number(b.dataset.i)];
       b.classList.toggle('here', Number(b.dataset.i) === secIdx);

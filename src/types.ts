@@ -108,6 +108,7 @@ export interface SetlistFile {
   swaps?: SwapRecord[]; // songs swapped for others in this set (newest last)
   removedSongs?: RemovedSong[]; // songs taken out of this set (newest last)
   handKeys?: Record<string, HandKey>; // by song id: keys changed by hand in Ablecon
+  shepherdMoved?: Record<string, string>; // by song id: the key Ablecon moved it to because Shepherd said so
   markersChecked?: true; // markers from before 1.24.0 were looked at (see markerNamesRecording)
 }
 

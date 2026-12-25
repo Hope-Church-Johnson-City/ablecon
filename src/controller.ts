@@ -1336,7 +1336,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
    * Shepherd's key for a song in the plan for this set, and whether the song is in it now: null when
    * the song isn't in the plan (or Shepherd has no key for it).
    */
-  private shepherdKeyOf(songId: string): { key: string; set: boolean; why: string | null; plan: string } | null {
+  private shepherdKeyOf(songId: string): { key: string; set: boolean; moved: boolean; why: string | null; plan: string } | null {
     const found = this.shepherdMatch?.matches.get(songId);
     const target = parseKey(found?.key);
     if (!found || !target) return null;
@@ -1344,7 +1344,10 @@ export class Controller extends EventEmitter<ControllerEvents> {
     const set = d.do === 'keep' && d.why === 'same';
     const why = set ? null : d.do === 'keep' ? d.why : this.shepherdWaiting ? 'waiting' : this.shepherdFailed.has(songId) ? 'failed' : null;
     const p = this.shepherdMatch!.plan;
-    return { key: keyName(target), set, why, plan: [p.serviceType, p.title].filter(Boolean).join(': ') };
+    // Moved there for Shepherd (not built in that key): the only songs the page tags "Shepherd".
+    const now = this.keyOf(songId);
+    const moved = set && !!now && this.file.shepherdMoved?.[songId] === keyName(now);
+    return { key: keyName(target), set, moved, why, plan: [p.serviceType, p.title].filter(Boolean).join(': ') };
   }
 
   /** The key a song plays in: its marker's, plus a change that isn't in Live yet. */
@@ -1411,6 +1414,8 @@ export class Controller extends EventEmitter<ControllerEvents> {
           this.shepherdFailed.set(song.id, key);
           await this.save(before);
         } else {
+          const now = this.keyOf(song.id);
+          if (now) await this.save({ ...this.file, shepherdMoved: { ...this.file.shepherdMoved, [song.id]: keyName(now) } });
           changed.set(song.id, `${song.name} ${was} → ${key}`);
         }
       }

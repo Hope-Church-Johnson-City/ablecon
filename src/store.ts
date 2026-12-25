@@ -28,6 +28,7 @@ export interface StoredSet {
   keys?: Record<string, { semitones: number; applied?: number }>; // key changes not in Live yet, or (Pitch devices) set at every cue
   removedSongs?: RemovedSong[]; // songs taken out of this set (Session Builder)
   handKeys?: Record<string, HandKey>; // keys changed by hand in Ablecon
+  shepherdMoved?: Record<string, string>; // songs moved to Shepherd's key, and that key
   markersChecked?: true;
 }
 
@@ -92,6 +93,7 @@ export function activeSetlist(store: StoreFile, index: number): SetlistFile {
   if (removedSongs?.length) file.removedSongs = removedSongs;
   const set = index >= 0 ? store.sets[index] : undefined;
   if (set?.handKeys && Object.keys(set.handKeys).length) file.handKeys = set.handKeys;
+  if (set?.shepherdMoved) file.shepherdMoved = set.shepherdMoved;
   if (set?.markersChecked) file.markersChecked = true;
   return withSongSettings(file, store);
 }
@@ -137,6 +139,7 @@ export function commit(store: StoreFile, index: number, file: SetlistFile, now =
   if (file.swaps?.length) entry.swaps = file.swaps;
   if (file.removedSongs?.length) entry.removedSongs = file.removedSongs;
   if (file.handKeys && Object.keys(file.handKeys).length) entry.handKeys = file.handKeys;
+  if (file.shepherdMoved) entry.shepherdMoved = file.shepherdMoved;
   if (file.markersChecked) entry.markersChecked = true;
   const keys = file.entries.filter((e) => e.semitones !== null).map((e) => [e.songId, { semitones: e.semitones!, ...(e.applied !== undefined ? { applied: e.applied } : {}) }]);
   if (keys.length) entry.keys = Object.fromEntries(keys);
@@ -229,6 +232,10 @@ export function parseStore(text: string): StoreFile {
         if (semitones !== null) keys[id] = { semitones, ...(applied !== null ? { applied } : {}) };
       }
       if (Object.keys(keys).length) set.keys = keys;
+    }
+    if (raw.shepherdMoved && typeof raw.shepherdMoved === 'object') {
+      const ok = Object.entries(raw.shepherdMoved).filter(([, k]) => typeof k === 'string');
+      if (ok.length) set.shepherdMoved = Object.fromEntries(ok);
     }
     if (raw.handKeys && typeof raw.handKeys === 'object') {
       const ok = Object.entries(raw.handKeys).filter(([, h]) => !!h && typeof h === 'object' && typeof h.to === 'string' && (h.key === null || typeof h.key === 'string'));

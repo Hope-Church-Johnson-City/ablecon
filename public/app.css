@@ -226,7 +226,6 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .settings fieldset.shepherd legend { color: var(--muted); font-size: 14px; padding: 0 4px; }
 .settings fieldset.shepherd .hint { margin: 0; }
 .tag.shep { border-color: var(--loop); color: var(--loop); }
-.tag.shep.off { border-style: dashed; opacity: 0.8; }
 
 .work-progress { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-btn); background: var(--panel2); }
 .work-progress .wp-title { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }

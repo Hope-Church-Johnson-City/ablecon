@@ -13,7 +13,8 @@ Deck setup, and a MAJOR version changes something you'll need to redo or reinsta
   popup from 1.23.0 is gone.
 - **The marker is renamed with every key change** (from Shepherd or with - and +), so the set itself always
   says what key each song is in, on any computer. **Save the set in Live to keep the change.**
-- A song whose marker has no key isn't moved: its Shepherd tag says to add one.
+- The **Shepherd** tag shows only on songs Ablecon changed to Shepherd's key, not on songs already in it.
+- A song whose marker has no key isn't moved: it gets a ⚠, and Edit says to add the key.
 - A marker with two keys, like `Joy to the World (B-Db)`, is read as a song that starts in B and ends in Db;
   both move together. (Before, the brackets were taken as part of the name.)
 - A section you put back in Session Builder comes back in the key the song is in now.

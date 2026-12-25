@@ -418,17 +418,18 @@ Paste the key and press **Save key**. Ablecon checks the key with Shepherd befor
   difference, the shortest way (B → Bb is −1), and its marker is renamed. All the songs that differ are done
   at once, not only the cued one, and a note lists them ("First G → A"). Save the set in Live to keep it.
 - **Only while Live is stopped.** If Live is playing, or Oh CRAP! has it stopped, it waits.
-- **Never guesses.** A song whose marker has no key is left alone; hover over its Shepherd tag to see why. So
+- **Never guesses.** A song whose marker has no key is left alone, with a ⚠ tag; **Edit** says why. So
   is one that's major in one place and minor in the other, unless they're the same notes (Em = G) or the
   same root (A and Am, taken as a missing m).
 - **Follows changes in Shepherd** within a minute, or right away with **Check Shepherd For Keys**.
 - **Leaves changes you make in Ablecon alone.** A key you change with − / + stays until Shepherd's key for
-  that song changes; the tag then reads **Shepherd A** (dashed). That's remembered on that computer only: to
+  that song changes; it has no Shepherd tag. That's remembered on that computer only: to
   have a different key everywhere, change it in Shepherd.
 - **A key changed in Live itself** (clips and marker) is moved back to Shepherd's, so change it in Shepherd or
   with − / +.
-- **Tags the song.** A song in Shepherd's key has a **Shepherd** tag, and **Now Playing** says "from
-  Shepherd".
+- **Tags only the songs it changed.** A song Ablecon moved to Shepherd's key has a **Shepherd** tag, and **Now
+  Playing** says "from Shepherd". A song that was in the right key already has no tag. (Each computer tags the
+  changes it made itself.)
 - **If a song can't be changed,** it's put back as it was and a message says why. **Check Shepherd For Keys**
   tries again.
 - **Keeps working if Shepherd can't be reached:** Settings says so, and the last plan read keeps being

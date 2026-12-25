@@ -198,13 +198,15 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
     replaced 1.23.0's popup):** `decideKey(marker, hand, shepherdKey)`; every differing song is moved from
     where it is (`newTranspose`: the octave nearest the recording), cued song last, others `clipsOnly`. Only
     while stopped and Oh CRAP! idle (`shepherdWaiting`). Nothing guessed: no key in the marker, or major
-    against minor (not relative/same root) → left alone, the tag says why. A failed song isn't retried every
+    against minor (not relative/same root) → left alone, a ⚠ says why. A failed song isn't retried every
     minute (`shepherdFailed`); **Check Shepherd now** retries.
+  - **Shepherd tag** only on songs Ablecon moved for Shepherd (Jeremy, 1.24.0): `shepherdMoved` per stored set, row
+    `shepherdKey.moved`. Not on songs already right. Couldn't be moved (`why`) → ⚠ with the reason in Edit.
   - **Changes by hand:** `handKeys` per stored set (`{key, to}`): stays until Shepherd's key changes. Known on
     that Mac only; a key changed in Live itself is moved back to Shepherd's.
   - **Tests:** `test/shepherd.test.ts` (stand-in Shepherd) and two page checks. Checked read-only
-    against the real Shepherd (Jeremy's key) and his Live set, which isn't in any plan, so no plan
-    was matched.
+    against the real Shepherd (Jeremy's key) and, 1.24.0, on a copy of his Christmas Eve set in real
+    Live 12.4.17 (all 6 matched; two songs moved by a pretend plan and back, markers and clips identical).
 - Session Builder (`src/alsedit.ts`, `src/arrange.ts`, controller `separate`, page `#builderBtn`/
   `#builder`; 1.11.0): Separate two songs that run together. Live's API can't move arrangement
   automation (tempo included) or insert time, so the **saved .als** is edited: every arrangement clip

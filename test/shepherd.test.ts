@@ -310,7 +310,7 @@ test("Shepherd's key is another: the song moves from where it is, and its marker
   try {
     await controller.applyShepherd(match('G', 'Bb'));
     assert.equal(applies(), 0, 'both as Shepherd has them: nothing touched');
-    assert.deepEqual(row('Second').shepherdKey, { key: 'Bb', set: true, why: null, plan: 'Sunday Morning: Genesis 46-47' });
+    assert.deepEqual(row('Second').shepherdKey, { key: 'Bb', set: true, moved: false, why: null, plan: 'Sunday Morning: Genesis 46-47' });
 
     await controller.applyShepherd(match('A', 'B'));
     assert.deepEqual(inLive(), ['*First (A) 2', '*Second (B) -2'], 'at once, both songs, without being cued');
@@ -318,7 +318,7 @@ test("Shepherd's key is another: the song moves from where it is, and its marker
     assert.equal(row('First').originalKey, 'A');
     assert.equal(row('First').playedKey, 'A');
     assert.equal(row('First').semitones, null, 'done: nothing left to remember');
-    assert.equal(row('Second').shepherdKey!.set, true);
+    assert.deepEqual(['First', 'Second'].map((n) => row(n).shepherdKey!.moved), [true, true], 'changed for Shepherd: tagged');
     assert.ok(notices.some((n) => n === 'Keys from Shepherd: First G → A, Second Bb → B. Save the set in Live to keep them.'), notices.join(' | '));
 
     // Asked every minute, read again, cued: never moved twice.
@@ -349,6 +349,12 @@ test('the set carries its own keys: copied to another computer, or opened again 
   assert.equal(b.applies(), 0, 'nothing to do there');
   b.done();
   // Not saved: Live opens it as it was, on the first computer.
+  // The set as saved, opened again on the first computer: still marked as changed for Shepherd.
+  const d = await setup(structuredClone(a.fake.set), a.dir);
+  await d.controller.applyShepherd(d.match('A', 'B'));
+  assert.equal(d.applies(), 0);
+  assert.equal(d.row('First').shepherdKey!.moved, true);
+  d.done();
   const c = await setup(stemSet([0, -3]), a.dir);
   await c.controller.applyShepherd(c.match('A', 'B'));
   assert.deepEqual(c.inLive(), ['*First (A) 2', '*Second (B) -2'], 'moved again, once');
@@ -367,7 +373,8 @@ test('a key changed by hand moves the marker too, and stays until Shepherd chang
     assert.deepEqual(inLive(), ['*First (G) 0', '*Second (Ab) -5']);
     await controller.applyShepherd(match('G', 'Bb'), true);
     assert.deepEqual(inLive(), ['*First (G) 0', '*Second (Ab) -5'], 'a change by hand stays');
-    assert.deepEqual([row('Second').shepherdKey!.set, row('Second').shepherdKey!.why], [false, 'by-hand']);
+    assert.deepEqual([row('Second').shepherdKey!.set, row('Second').shepherdKey!.moved, row('Second').shepherdKey!.why], [false, false, 'by-hand']);
+    assert.equal(row('First').shepherdKey!.moved, false, 'right already: no tag');
     await controller.applyShepherd(match('G', 'B'));
     assert.deepEqual(inLive(), ['*First (G) 0', '*Second (B) -2'], "Shepherd's key changed: it wins again");
 
