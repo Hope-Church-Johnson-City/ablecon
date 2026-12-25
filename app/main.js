@@ -41,6 +41,13 @@ async function migrateSetlist() {
   }
 }
 
+// Something unexpected in one place must not stop the rest during a service (Electron would show a box
+// that freezes everything until it's clicked). It's written down instead.
+process.on('uncaughtException', (err) => {
+  console.error(err);
+  fs.appendFile(path.join(app.getPath('userData'), 'errors.log'), `${new Date().toISOString()} ${err?.stack ?? err}\n`).catch(() => {});
+});
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -96,7 +103,7 @@ function showWindow() {
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
-    return;
+    return win;
   }
   win = new BrowserWindow({
     width: 1200,
@@ -122,12 +129,21 @@ function showWindow() {
     return { action: 'deny' };
   });
   win.on('closed', () => (win = null));
+  return win;
+}
+
+/**
+ * Every question goes on Ablecon's own window. On its own, a macOS message box stops the whole app until it's
+ * clicked: phones, the Stream Deck, section jumps and song ends would all stop with it.
+ */
+function ask(options) {
+  return dialog.showMessageBox(showWindow(), options);
 }
 
 // ---- Remote Script install --------------------------------------------------
 
 async function offerScriptInstall() {
-  const { response } = await dialog.showMessageBox({
+  const { response } = await ask({
     type: 'question',
     message: 'Install the Ablecon Remote Script into Ableton Live?',
     detail: 'Ablecon talks to Live through a small script that lives in your Live User Library. You can do this later from the File menu.',
@@ -140,7 +156,7 @@ async function offerScriptInstall() {
 
 async function chooseUserLibrary() {
   if (existsSync(DEFAULT_USER_LIBRARY)) return DEFAULT_USER_LIBRARY;
-  const { canceled, filePaths } = await dialog.showOpenDialog({
+  const { canceled, filePaths } = await dialog.showOpenDialog(showWindow(), {
     title: 'Choose your Live User Library folder',
     message: 'Live’s User Library was not in ~/Music/Ableton. Choose the folder called “User Library” (Live shows its location in Settings → Library).',
     properties: ['openDirectory'],
@@ -154,7 +170,7 @@ async function installScript() {
     if (!userLibrary) return;
     const target = installedScript(userLibrary);
     if (existsSync(target)) {
-      const { response } = await dialog.showMessageBox({
+      const { response } = await ask({
         type: 'question',
         message: 'Replace the installed Ablecon Remote Script?',
         detail: target,
@@ -177,7 +193,7 @@ async function installScript() {
       await shell.trashItem(legacy);
       removedOld = true;
     }
-    await dialog.showMessageBox({
+    await ask({
       type: 'info',
       message: 'Remote Script installed',
       detail:
@@ -186,7 +202,7 @@ async function installScript() {
         '\n\nInstalled to:\n' + target,
     });
   } catch (err) {
-    dialog.showErrorBox('Could not install the Remote Script', String(err && err.message ? err.message : err));
+    ask({ type: 'warning', message: 'Could not install the Remote Script', detail: String(err && err.message ? err.message : err) });
   }
 }
 
@@ -194,7 +210,7 @@ async function installScript() {
 async function offerScriptUpdate() {
   const [installed, bundled] = await Promise.all([updater.scriptVersionAt(installedScript()), updater.scriptVersionAt(bundledScript())]);
   if (!installed || !bundled || !updater.isNewer(bundled, installed)) return;
-  const { response } = await dialog.showMessageBox({
+  const { response } = await ask({
     type: 'question',
     message: `Update the Remote Script in Ableton Live to ${bundled}?`,
     detail: `This version of Ablecon comes with Remote Script ${bundled}; Live has ${installed}. After installing it, restart Live (not during a service).`,
@@ -272,7 +288,7 @@ async function keepCompanionSetUp({ interactive = false, addButtons = false } = 
   // Asked from the menu on a Companion without the button page (its Ablecon connection was there
   // before, so its own buttons were kept): offer to add the page.
   if (!error && !addButtons && result?.state === 'ok' && !result.buttonPage && bundledButtons()) {
-    const { response } = await dialog.showMessageBox({
+    const { response } = await ask({
       type: 'question',
       message: `Companion is set up (Ablecon module ${result.version})`,
       detail: 'Companion has no page called "Ablecon". Add the Ablecon Stream Deck buttons (15 keys: songs 1 to 10, Play, Stop, Next song, Next section) as a new page? Your other pages stay as they are.',
@@ -296,7 +312,7 @@ function showCompanionResult(result, error) {
   const [message, detail] = error
     ? ["Couldn't set up Companion", `${error.message ?? error}\n\nDetails are in ${companionLog()}.`]
     : messages[result.state];
-  dialog.showMessageBox({ type: error ? 'warning' : 'info', message, detail });
+  ask({ type: error ? 'warning' : 'info', message, detail });
 }
 
 // ---- updates -------------------------------------------------------------------
@@ -321,19 +337,19 @@ async function checkForUpdates({ offer, interactive = false }) {
     availableUpdate = found;
     server.setUpdate(found);
     buildMenu();
-    if (found && updateFeed) return installUpdate(found, { ask: false });
-    if (found && (offer || interactive)) return offerUpdate(found);
+    if (found && updateFeed) return await installUpdate(found, { confirm: false });
+    if (found && (offer || interactive)) return await offerUpdate(found);
     if (!found && interactive) {
-      await dialog.showMessageBox({ type: 'info', message: 'Ablecon is up to date', detail: `You have Ablecon ${app.getVersion()}, the newest version.` });
+      await ask({ type: 'info', message: 'Ablecon is up to date', detail: `You have Ablecon ${app.getVersion()}, the newest version.` });
     }
   } catch (err) {
     logUpdate(`check failed: ${err && err.message ? err.message : err}`);
-    if (interactive) dialog.showErrorBox('Could not check for updates', String(err && err.message ? err.message : err));
+    if (interactive) ask({ type: 'warning', message: 'Could not check for updates', detail: String(err && err.message ? err.message : err) });
   }
 }
 
 async function offerUpdate(info) {
-  const { response } = await dialog.showMessageBox({
+  const { response } = await ask({
     type: 'info',
     message: `Ablecon ${info.version} is available`,
     detail: `You have ${app.getVersion()}.\n\n${info.notes}\n\nUpdating quits and reopens Ablecon (phones and tablets reconnect by themselves). It won't install while Live is playing.`,
@@ -341,7 +357,7 @@ async function offerUpdate(info) {
     defaultId: 0,
     cancelId: 2,
   });
-  if (response === 0) return installUpdate(info, { ask: true });
+  if (response === 0) return await installUpdate(info, { confirm: true });
   if (response === 1) shell.openExternal(info.url);
 }
 
@@ -363,13 +379,14 @@ function setProgress(fraction) {
   if (win && !win.isDestroyed()) win.setProgressBar(fraction);
 }
 
-async function installUpdate(info, { ask }) {
+/** `confirm`: ask once more before quitting (not `ask`, which is the function that shows a question). */
+async function installUpdate(info, { confirm }) {
   if (updating) return;
   const fail = async (message, detail) => {
     logUpdate(`${message}: ${detail}`);
     setProgress(-1);
     updating = false;
-    const { response } = await dialog.showMessageBox({ type: 'warning', message, detail, buttons: ['Open Release Page', 'OK'], defaultId: 1, cancelId: 1 });
+    const { response } = await ask({ type: 'warning', message, detail, buttons: ['Open Release Page', 'OK'], defaultId: 1, cancelId: 1 });
     if (response === 0) shell.openExternal(info.url);
   };
   const blocked = updater.blockedReason(server.controller);
@@ -408,8 +425,8 @@ async function installUpdate(info, { ask }) {
   // Live may have started while it downloaded.
   const nowBlocked = updater.blockedReason(server.controller);
   if (nowBlocked) return fail(`Ablecon ${info.version} wasn't installed`, `${nowBlocked} (It's downloaded; choose Update again when Live stops.)`);
-  if (ask) {
-    const { response } = await dialog.showMessageBox({
+  if (confirm) {
+    const { response } = await ask({
       type: 'question',
       message: `Install Ablecon ${info.version} now?`,
       detail: 'Ablecon will quit and open again in a few seconds. Phones and tablets reconnect by themselves.',
@@ -423,10 +440,18 @@ async function installUpdate(info, { ask }) {
       updating = false;
       return;
     }
+    // Live may have started while the question was on screen.
+    const lastBlocked = updater.blockedReason(server.controller);
+    if (lastBlocked) return fail(`Ablecon ${info.version} wasn't installed`, `${lastBlocked} (It's downloaded; choose Update again when Live stops.)`);
   }
   const script = path.join(work, 'swap.sh');
-  await fs.writeFile(script, updater.SWAP_SCRIPT, { mode: 0o755 });
-  const log = openSync(updateLog(), 'a');
+  let log;
+  try {
+    await fs.writeFile(script, updater.SWAP_SCRIPT, { mode: 0o755 });
+    log = openSync(updateLog(), 'a');
+  } catch (err) {
+    return fail(`Ablecon ${info.version} wasn't installed`, String(err && err.message ? err.message : err));
+  }
   const previous = path.join(app.getPath('userData'), 'previous-version');
   logUpdate('quitting so the new version can be put in place');
   spawn('/bin/sh', [script, String(process.pid), bundle, staged, previous], { detached: true, stdio: ['ignore', log, log] }).unref();
@@ -437,7 +462,7 @@ async function installUpdate(info, { ask }) {
 
 async function showAddresses() {
   const urls = server.urls;
-  const { response } = await dialog.showMessageBox({
+  const { response } = await ask({
     type: 'info',
     message: 'Open Ablecon on a phone, tablet or laptop',
     detail: `Connect the device to the same network as this Mac, then open:\n\n${urls.join('\n')}`,
@@ -515,7 +540,7 @@ function buildMenu() {
 async function showPreviousVersion() {
   const previous = path.join(app.getPath('userData'), 'previous-version', 'Ablecon.app');
   if (existsSync(previous)) return shell.showItemInFolder(previous);
-  await dialog.showMessageBox({
+  await ask({
     type: 'info',
     message: 'No previous version kept yet',
     detail: 'After an update, the version before it is kept here so it can be put back: quit Ablecon, drag it into Applications and replace the newer one.',

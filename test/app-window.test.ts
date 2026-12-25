@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -17,6 +18,15 @@ test('the app window hides its title bar and tells the page it is the Mac app', 
   assert.match(main, /shell\.openExternal\(`http:\/\/127\.0\.0\.1:\$\{server\.port\}\/`\)/, '"Open in Browser" stays a normal page');
   const html = await readFile(path.join(root, 'public/index.html'), 'utf8');
   assert.match(html, /get\('app'\) === 'mac'/, 'the page switches its top bar before it draws');
+});
+
+test("no question can freeze Ablecon: each one goes on its window, and an update asks about Live again after the click", async () => {
+  const main = await readFile(path.join(root, 'app/main.js'), 'utf8');
+  // Without a window, macOS stops the whole app (server included) until the box is clicked.
+  assert.deepEqual([...main.matchAll(/dialog\.show(?:MessageBox|OpenDialog)\((?!showWindow\(\), )/g)], []);
+  assert.equal([...main.matchAll(/dialog\.showErrorBox\(/g)].length, 1, 'only when Ablecon could not start at all');
+  assert.match(main, /process\.on\('uncaughtException'/);
+  assert.match(main, /if \(response !== 0\) \{[^}]*\}\s*\/\/[^\n]*\n\s*const lastBlocked = updater\.blockedReason/);
 });
 
 test('⌘, opens Settings in the Mac app, as in any Mac app', async () => {
@@ -34,4 +44,40 @@ test('Session Builder opens from the Edit menu, which keeps the usual editing it
   for (const role of ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll']) assert.ok(edit.includes(`{ role: '${role}' }`), role);
   assert.match(await readFile(path.join(root, 'public/app.js'), 'utf8'), /window\.openSessionBuilder = openSessionBuilder;/);
   assert.doesNotMatch(await readFile(path.join(root, 'public/index.html'), 'utf8'), /id="builderBtn"/);
+});
+
+/** Runs main.js's own update code with a stand-in for the Mac: what was asked, what was logged, did it quit. */
+async function update(over: Record<string, unknown> = {}, response = 0) {
+  const src = await readFile(path.join(root, 'app/main.js'), 'utf8');
+  const cut = (from: string, to: string) => { const a = src.indexOf(from); const b = src.indexOf(to, a); assert.ok(a >= 0 && b > a, from); return src.slice(a, b); };
+  const asked: string[] = [];
+  const log: string[] = [];
+  let quit = false;
+  const nothing = async () => {};
+  const ctx = vm.createContext({
+    process: { arch: 'arm64', pid: 1 }, path, promisify: () => async () => ({ stdout: '9.9.9' }), execFile: null, fsConstants: {}, openSync: () => 1,
+    fs: { rm: nothing, mkdir: nothing, access: nothing, writeFile: nothing }, spawn: () => ({ unref() {} }), shell: { openExternal() {} },
+    app: { getVersion: () => '1.0.0', getPath: () => '/nowhere', isPackaged: true, quit: () => (quit = true) },
+    dialog: { showMessageBox: async (_w: unknown, o: { message: string }) => { asked.push(o.message); return { response }; } }, showWindow: () => ({}),
+    server: { controller: {}, setUpdate() {} }, buildMenu() {}, win: null, updating: false, availableUpdate: null, updateFeed: undefined, updateLog: () => '', logUpdate: (m: string) => log.push(m),
+    updater: { checkForUpdate: async () => ({ version: '9.9.9', notes: '', url: 'u', dmgName: 'd' }), blockedReason: () => null, appBundleFromExe: () => '/Applications/Ablecon.app', downloadVerified: async () => '/nowhere/x.dmg', SWAP_SCRIPT: '', ...over },
+  });
+  vm.runInContext(cut('function ask(options)', '// ---- Remote Script install') + cut('async function checkForUpdates', '// ---- other devices'), ctx);
+  await vm.runInContext('checkForUpdates({ offer: true })', ctx);
+  return { asked, log, quit, updating: ctx.updating as boolean };
+}
+
+test('Update Now installs: it asks once more, then quits for the new version', async () => {
+  const r = await update();
+  assert.deepEqual(r.asked, ['Ablecon 9.9.9 is available', 'Install Ablecon 9.9.9 now?']);
+  assert.ok(r.quit);
+});
+
+test("an update that can't be installed says so, and can be tried again", async () => {
+  for (const over of [{ downloadVerified: async () => { throw new Error('no network'); } }, { blockedReason: () => 'Live is playing.' }]) {
+    const r = await update(over);
+    assert.deepEqual(r.asked, ['Ablecon 9.9.9 is available', "Ablecon 9.9.9 wasn't installed"]);
+    assert.equal(r.quit, false);
+    assert.equal(r.updating, false);
+  }
 });

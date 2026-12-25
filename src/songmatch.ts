@@ -32,7 +32,7 @@ export async function downloads(root: string): Promise<Download[]> {
         continue;
       }
       const parts = path.relative(songs, d).split(path.sep);
-      const files = (await fs.readdir(d)).filter((f) => f.endsWith('.als') && f !== 'MultiTrack.als');
+      const files = (await fs.readdir(d)).filter((f) => f.endsWith('.als') && !f.startsWith('.') && f !== 'MultiTrack.als');
       const timed = await Promise.all(files.map(async (f) => ({ f: path.join(d, f), t: (await fs.stat(path.join(d, f))).mtimeMs })));
       out.push({
         dir: d,
@@ -53,6 +53,18 @@ export interface Match {
   session: string | null;
   sure: boolean; // the link's song and album (or artist) agree
   why: string;
+}
+
+/**
+ * Is the download this very song? Its folder's song part (what comes before the album) must be the
+ * link's song or the email's title, not just start with it or have it as the album: "Worthy" isn't
+ * "Worthy Of More", and "Psalm 23" isn't "Psalm 46". What's in brackets doesn't have to agree.
+ */
+function sameSong(song: Pick<EmailSong, 'title' | 'link'>, d: Download): boolean {
+  const forms = (s: string) => [norm(s), norm(s.replace(/\([^)]*\)/g, ' '))].filter(Boolean);
+  const names = new Set([song.title, ...(song.link ? [song.link.song, song.link.song.replace(/ 1$/, '')] : [])].flatMap(forms));
+  const parts = d.folder.replace(/-([A-G][b#]?m?)-[\d.]+bpm$/, '').split('-');
+  return parts.some((_, i) => forms(parts.slice(0, i + 1).join('-')).some((f) => names.has(f)));
 }
 
 /** The download (and prepped session) for an email song. */
@@ -81,7 +93,7 @@ export function matchSong(song: Pick<EmailSong, 'title' | 'link'>, all: Download
   const best = scored[0];
   if (!best) return { download: null, session: null, sure: false, why: 'no download on the drive matches this song' };
   const tie = scored.filter((x) => x.s === best.s && x.d.sessions.length > 0);
-  const sure = best.s >= 6 && tie.length <= 1;
+  const sure = best.s >= 6 && tie.length <= 1 && sameSong(song, best.d);
   const why = !best.d.sessions.length ? `${best.d.folder} isn't prepped yet`
     : tie.length > 1 ? `more than one download fits: ${tie.map((x) => x.d.folder).join(', ')}`
       : !sure ? `the link doesn't quite match ${best.d.folder}` : '';

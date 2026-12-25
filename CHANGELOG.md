@@ -4,6 +4,44 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.26.0
+
+- **Choose how each song goes into the next.** Press **Edit**: there's a button between each two songs. Tap it and pick from the menu: **■ Stop** stops at the end
+  and gets the next song ready; **→ AutoLink** goes straight into the next song with no gap. It's remembered for each set
+  and doesn't change the set in Live.
+- **Settings → When a song ends → Go straight into the next song** now has no gap either.
+
+## 1.25.1
+
+- **Fixed: your messages in the assistant were cut off** once the chat got longer than the panel.
+- **Fixed: scrolling in the assistant sometimes scrolled the page behind it.**
+
+Then every part of Ablecon was gone through for bugs. Fixed:
+
+- **Playing:** Play pressed right after tapping a section starts at that section. Opening another set after a stop
+  no longer mutes stems in it. A song started from the gap before it always gets its own tempo. If Live stops answering while tempos are read, the playhead goes back where it was.
+- **The page:** a tap is never lost because the page redrew at that moment; holding Space no longer starts and
+  stops Live over and over, and Space in Settings or Session Builder never plays Live; song names stay readable in
+  narrower windows; messages show on top of Settings and Session Builder; typing in Swap's search isn't interrupted,
+  Enter there no longer presses another button, and its list is read again after a problem or a newly prepped song.
+- **Changing the set:** nothing is written if the set was saved in Live, or Live started playing, while Ablecon was
+  working. If two saved copies are just alike, Ablecon asks you to save instead of picking one. If Live doesn't open
+  the changed set, Ablecon says so, and the change can still be undone.
+- **Moving the last song up** (or the one before it down) no longer makes its tempo slide all through the song.
+- **Join and a smaller gap** no longer turn the tempo step or a fade at a song's end into a slow glide. **Put back
+  and Swap back** also bring back tempo glides, time signature changes and automation, and the song before keeps its
+  tempo. Sections taken out side by side go back in the right order. Songs with **&** in the name keep their locator.
+  A project copied from another computer can be changed there. A last song without a STOP isn't moved up.
+- **Build Sundays:** more ways of writing the dates are read, and lines it can't read are pointed out. Stems whose
+  names differ only in capitals no longer replace each other. A copy that was cut short shows **Finish copying**.
+- **Prep songs:** a session is saved whole or not at all, never over another file.
+- **The setlist file** is always written whole, with a copy kept next to it; a damaged file is put aside and the copy used.
+- **Safety:** other web sites open in a browser can't reach Ablecon, and a broken request can't stop it.
+- **The Mac app** always shows its questions on its window, checks again that Live is stopped after you press
+  Install, and says when an update couldn't be downloaded.
+- **Stream Deck:** its keys clear when Ablecon goes away (module 1.3.1), and a button page that couldn't be added is
+  tried again.
+
 ## 1.25.0
 
 - **An assistant, answered by Claude.** The round button in the bottom right corner opens a chat: ask it to prep

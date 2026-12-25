@@ -209,3 +209,20 @@ test('an old Remote Script or unreadable audio just means no waveform', async ()
   assert.equal(waves.get('a'), null);
   assert.equal(noAudio.get('a'), null);
 });
+
+test('a stem that arrives later (still being copied) is drawn when it is there', async () => {
+  const live = { connected: true, call: async <T>(): Promise<T> => ({ tracks: [track('Bass', [clip()]), track('Keys', [{ ...clip(), file: '/b.wav' }])] }) as T };
+  let there = false;
+  const cache = { get: async (f: string) => (f === '/a.wav' || there ? env(Array(80).fill(0.5)) : Promise.reject(new Error('missing'))) };
+  let ready = 0;
+  const waves = new Waveforms(live, cache, () => ready++);
+  const look = async () => { waves.update([{ id: 'a', start: 0, end: 16, bpm: 120 }], 'Sections'); await new Promise((r) => setTimeout(r, 20)); };
+  await look();
+  const first = waves.versions().a;
+  await look();
+  assert.equal(ready, 1, 'still missing: nothing new to draw');
+  there = true;
+  await look();
+  assert.equal(ready, 2);
+  assert.notEqual(waves.versions().a, first);
+});

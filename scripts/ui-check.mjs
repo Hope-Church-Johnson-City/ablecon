@@ -1024,6 +1024,31 @@ async function main() {
     const ok = $('.ask-you').textContent === "What's in this set?" && said.querySelectorAll('.li').length === 2
       && [...said.querySelectorAll('b')].map((b) => b.textContent).join() === 'Morning Light' && /<b>not bold/.test(said.textContent) && $('#askText').value === '';
     return ok || said.innerHTML;`);
+  await check('a long chat scrolls: no message is squashed, and the page behind never scrolls with it', `
+    const real = assistant;
+    const long = 'Take the second chorus out of Morning Light and then put it back again, please.';
+    assistant = { ...real, items: Array.from({ length: 24 }, (_, i) => (i % 3 === 2
+      ? { who: 'change', text: long, detail: long, state: 'done', id: 900 + i } : { who: i % 3 ? 'claude' : 'you', text: long })) };
+    renderAssistant();
+    const log = $('#askLog');
+    const cut = [...log.children].filter((n) => n.scrollHeight > n.clientHeight + 2).length;
+    const wheel = (target, deltaY) => { const e = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true }); target.dispatchEvent(e); return e.defaultPrevented; };
+    const inside = log.children[5];
+    log.scrollTop = 200;
+    const middle = [wheel(inside, 50), wheel(inside, -50)];
+    log.scrollTop = 0;
+    const top = [wheel(inside, -50), wheel(inside, 50)];
+    log.scrollTop = log.scrollHeight;
+    const end = [wheel(inside, 50), wheel(inside, -50)];
+    const around = [wheel($('#ask h2'), 50), wheel($('#askText'), 50)];
+    const kept = log.children[3];
+    renderAssistant();
+    const same = log.children[3] === kept;
+    const scrolls = log.scrollHeight > log.clientHeight;
+    assistant = real;
+    renderAssistant();
+    const got = JSON.stringify([cut, scrolls, middle, top, end, around, same]);
+    return got === '[0,true,[false,false],[true,false],[true,false],[true,true],true]' || got;`);
   await check('the assistant asks before a change: nothing until Yes, and Space on the button never plays Live', `
     const id = state.rows.find((r) => r.name === 'Morning Light').songId;
     const was = rowById(id).tempo;
@@ -1046,6 +1071,161 @@ async function main() {
     await until(() => !assistant.items.length);
     tap($('#askClose'));
     return (before && !space.defaultPrevented && !position.playing && /Play "Morning Light" at 93 BPM/.test(text) && fits && $('#ask').classList.contains('hidden')) || [before, space.defaultPrevented, position.playing, text, fits].join(' / ');`);
+
+  // ---- found in the review before 1.25.1 ----------------------------------------------------
+  await check('a button pressed while Live reports something keeps its click: nothing is redrawn under the finger', `
+    const press = (n, type) => n.dispatchEvent(new PointerEvent(type, { bubbles: true, buttons: type === 'pointerdown' ? 1 : 0 }));
+    const btn = $('#sections button');
+    press(btn, 'pointerdown');
+    render(); renderPosition();
+    const kept = btn.isConnected;
+    press(btn, 'pointerup');
+    await until(() => !btn.isConnected); // drawn again once it's let go
+    $('[data-tmode="lvl"]').click();
+    const range = $('[data-vol-range="-1"]');
+    press(range, 'pointerdown');
+    range.focus();
+    render();
+    const fader = range.isConnected;
+    press(range, 'pointerup');
+    await until(() => document.activeElement !== range);
+    $('[data-tmode="mix"]').click();
+    return (kept && fader) || [kept, fader].join(' / ');`);
+  await check('Space held down starts or stops Live once; in a dialog it never does', `
+    const real = send; const sent = [];
+    send = (a) => sent.push(a);
+    const key = (repeat) => document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true, repeat }));
+    try {
+      key(false); key(true); key(true);
+      openSettings();
+      key(false);
+    } finally { send = real; $('#settings').close(); }
+    return sent.length === 1 || sent.join(', ');`);
+  await check('Session Builder: buttons that can\'t be used stay off, Enter presses nothing, typing keeps its place, messages show on top', `
+    openSessionBuilder();
+    $('[data-btab="set"]').click();
+    renderPosition();
+    const up = $('#builderList .bsong .bbtns button');
+    const off = up.disabled;
+    const id = state.rows[0].songId;
+    openSwaps.add(id);
+    renderBuilder();
+    const box = $('#builderList .bswap input');
+    box.focus();
+    render(); render();
+    const focus = document.activeElement === box && box.isConnected;
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    box.dispatchEvent(enter);
+    const open = $('#builder').open && enter.defaultPrevented;
+    toast('On top');
+    const t = $('#toasts').lastChild.getBoundingClientRect();
+    const top = $('#toasts').matches(':popover-open') && t.height > 0 && t.bottom <= innerHeight && t.left >= 0 && t.right <= innerWidth;
+    const still = getComputedStyle(document.documentElement).overflowY === 'hidden';
+    openSwaps.delete(id);
+    box.blur();
+    $('#builder').close();
+    return (off && focus && open && top && still && !openSwaps.size) || [off, focus, open, top, still].join(' / ');`);
+  await check('the box for messages is never seen while it is empty, before or after showing over a dialog; a message sits at the bottom', `
+    const box = $('#toasts');
+    const kept = [...box.children];
+    const seen = () => { const r = box.getBoundingClientRect(); const c = getComputedStyle(box); return [r.height, c.borderTopWidth, c.paddingTop, c.backgroundColor].join(' '); };
+    const nothing = '0 0px 0px rgba(0, 0, 0, 0)';
+    box.replaceChildren();
+    if (box.matches(':popover-open')) box.hidePopover();
+    const closed = seen();
+    toast('Hello');
+    const r = box.lastChild.getBoundingClientRect();
+    const low = innerHeight - r.bottom;
+    const middle = Math.abs((r.left + r.right) / 2 - innerWidth / 2);
+    box.replaceChildren();
+    box.showPopover();
+    const shown = seen();
+    box.hidePopover();
+    box.append(...kept);
+    return (closed === nothing && shown === nothing && Math.abs(low - 20) < 2 && middle < 2) || [closed, shown, low, middle].join(' / ');`);
+  await check('Edit: between two songs, a button says how one goes into the next, with what it means; in every look it fits; not outside Edit', `
+    const items = () => $$('#setlist .trans');
+    const problems = [];
+    if (editing) tap($('#editBtn'));
+    if (items().length) problems.push('shown outside Edit');
+    tap($('#editBtn'));
+    if (items().length !== 2) problems.push('rows: ' + items().length);
+    if (items()[0].textContent !== '■StopStops at the end and gets the next song ready.') problems.push(items()[0].textContent);
+    const flow = items()[1].querySelector('button');
+    if (!flow.disabled || !/Runs togetherThese two run together/.test(items()[1].textContent)) problems.push('joined songs');
+    const look = document.documentElement.dataset.look;
+    for (const l of ['live', 'stage', 'blackout', 'daylight', 'sanctuary', 'compact']) {
+      document.documentElement.dataset.look = l;
+      const box = $('#setlist').getBoundingClientRect();
+      for (const li of items()) {
+        const btn = li.querySelector('button'), r = li.getBoundingClientRect(), b = btn.getBoundingClientRect();
+        if (r.top < li.previousElementSibling.getBoundingClientRect().bottom - 0.5 || r.bottom > li.nextElementSibling.getBoundingClientRect().top + 0.5) problems.push(l + ': over a song');
+        if ([...li.querySelectorAll('*')].some((x) => x.getBoundingClientRect().right > box.right + 0.5)) problems.push(l + ': outside the list');
+        if (btn.querySelector('.tname').getBoundingClientRect().right > b.right) problems.push(l + ': name sticks out');
+      }
+    }
+    if (look) document.documentElement.dataset.look = look; else delete document.documentElement.dataset.look;
+    tap($('#editBtn'));
+    return problems.length === 0 || problems.join(' / ');`);
+  await check('a tap on that button opens a menu; nothing changes until Stop or AutoLink is picked; a tap elsewhere only closes it', `
+    const badge = (i) => $$('#setlist .trans')[i].querySelector('button');
+    const menu = () => $('.trans-menu');
+    const problems = [];
+    const cued = state.cuedId;
+    if (!editing) tap($('#editBtn'));
+    tap(badge(0));
+    const m = menu().getBoundingClientRect(), b = badge(0).getBoundingClientRect();
+    if (m.left < 0 || m.right > innerWidth || m.top < 0 || m.bottom > innerHeight || (m.top < b.bottom && m.bottom > b.top)) problems.push('badly placed');
+    const names = () => [...menu().querySelectorAll('button')].map((x) => x.querySelector('span:nth-child(2)').firstChild.textContent + (x.getAttribute('aria-checked') === 'true' ? '*' : '')).join();
+    if (names() !== 'Stop*,AutoLink') problems.push('choices: ' + names());
+    render(); // Live reports all the time: the menu stays
+    if (!menu() || state.rows[0].transition !== 'stop') problems.push('closed or changed by itself');
+    tap($$('#setlist .song')[2].querySelector('.main')); // elsewhere: closes, and chooses no song
+    if (menu()) problems.push('still open');
+    tap(badge(0));
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    if (menu()) problems.push('Escape');
+    tap(badge(0));
+    const colours = [...menu().querySelectorAll('button')].map((x) => getComputedStyle(x.children[1]).color);
+    if (colours[0] !== colours[1]) problems.push('one choice looks switched off');
+    tap(menu().querySelector('.to-link'));
+    if (menu()) problems.push('open after a choice');
+    await until(() => state.rows[0].transition === 'link' && $('#setlist .trans').classList.contains('to-link'));
+    tap(badge(0));
+    if (names() !== 'Stop,AutoLink*') problems.push('tick: ' + names());
+    tap(menu().querySelector('.to-stop'));
+    await until(() => state.rows[0].transition === 'stop' && $('#setlist .trans').classList.contains('to-stop'));
+    tap(badge(1)); // two that run together: nothing to pick
+    if (menu()) problems.push('joined songs');
+    tap(badge(0));
+    tap(badge(0));
+    if (menu()) problems.push('a second tap on the button');
+    tap(badge(0));
+    tap($('#editBtn'));
+    if (menu() || $('#setlist .trans')) problems.push('open after Done');
+    if (state.cuedId !== cued) problems.push('a song was chosen');
+    return problems.length === 0 || problems.join(' / ');`);
+  await check('the prepped songs are looked for again after they couldn\'t be read', `
+    const real = sessionsList;
+    const row = state.rows[0];
+    forgetSwapChoices();
+    sessionsList = async () => { throw new Error('the drive isn\\'t there'); };
+    try {
+      const first = swapPanel(row);
+      await until(() => /drive/.test(first.textContent));
+      sessionsList = real;
+      const second = swapPanel(row);
+      await until(() => /prepped songs$/.test(second.querySelector('.hint').textContent));
+      return second !== first || 'the same panel, still with the error';
+    } finally { sessionsList = real; forgetSwapChoices(); }`);
+  for (const width of [880, 1000, 1090]) {
+    win.setContentSize(width, 900);
+    await check(`song names stay readable in a window ${width} wide`, `
+      await until(() => Math.abs(innerWidth - ${width}) < 3);
+      const bad = rows().filter((r) => r.querySelector('.name').getBoundingClientRect().width < 120 || r.scrollWidth > r.clientWidth + 1);
+      return bad.length === 0 || bad.map((r) => r.querySelector('.name').getBoundingClientRect().width + 'px').join(', ');`);
+  }
+  win.setContentSize(1280, 900);
 
   await check('the Sections area has no Next section button (removed in 1.10.0)', `
     return (!$('#nextSectionBtn') && !$$('.sections button, .stage button').some((b) => /^Next section/.test(b.textContent))) || 'a Next section button is still there';`);

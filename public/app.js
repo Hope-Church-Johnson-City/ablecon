@@ -104,7 +104,13 @@ function setLink(on, text) {
 
 function toast(text, level = 'info') {
   const t = el('div', { class: `toast ${level}` }, text);
-  $('#toasts').append(t);
+  const box = $('#toasts');
+  box.append(t);
+  // Over an open dialog (Settings, Session Builder) too: the last thing shown on the top layer is on top.
+  if (box.showPopover && document.querySelector('dialog[open]')) {
+    if (box.matches(':popover-open')) box.hidePopover();
+    box.showPopover();
+  }
   setTimeout(() => t.remove(), level === 'error' ? 6000 : 3500);
 }
 
@@ -127,8 +133,43 @@ function focusRow() {
 
 // ---- rendering -----------------------------------------------------------------
 
+// While a finger or the mouse button is down nothing is rebuilt: a button swapped for a new one between
+// press and release never gets its click, and a fader would be let go. Drawn again right after.
+let pressed = false;
+let renderHeld = false;
+let pressTimer = null;
+function letGo() {
+  clearTimeout(pressTimer);
+  pressed = false;
+  if (renderHeld) { renderHeld = false; render(); }
+}
+const letGoIn = (ms) => { clearTimeout(pressTimer); pressTimer = setTimeout(letGo, ms); };
+const PRESS_MAX_MS = 2000; // if the release is never reported
+document.addEventListener('pointerdown', () => { pressed = true; letGoIn(PRESS_MAX_MS); }, true);
+document.addEventListener('pointermove', (e) => { if (pressed) letGoIn(e.buttons ? PRESS_MAX_MS : 0); }, true);
+document.addEventListener('input', () => { if (pressed) letGoIn(PRESS_MAX_MS); }, true); // a fader being dragged
+for (const type of ['pointerup', 'pointercancel']) {
+  document.addEventListener(type, () => {
+    letGoIn(60); // the click comes just after
+    // A fader pressed but not moved keeps the focus, and with it the whole panel waiting.
+    if (document.activeElement && document.activeElement.matches('input[type="range"]')) { const f = document.activeElement; setTimeout(() => f.blur(), 0); }
+  }, true);
+}
+document.addEventListener('click', () => { if (pressed) letGoIn(0); }, true);
+window.addEventListener('blur', () => letGoIn(0));
+/** Draws again in a moment (after the click that took the focus away). */
+const renderSoon = () => setTimeout(() => { if (pressed) renderHeld = true; else render(); }, 0);
+
 function render() {
   if (!state) return;
+  if (pressed) {
+    renderHeld = true;
+    setLink(state.connected, state.connected ? `Live ${state.liveVersion || ''}`.trim() : 'Live not found');
+    renderProgress(state.builderProgress);
+    updateLevelReadings();
+    renderPosition();
+    return;
+  }
   setLink(state.connected, state.connected ? `Live ${state.liveVersion || ''}`.trim() : 'Live not found');
   const warn = $('#scriptWarn');
   warn.classList.toggle('hidden', !(state.connected && state.scriptOutdated));
@@ -171,8 +212,98 @@ function renderSetlist() {
     list.append(el('li', { class: 'hint' }, state.connected ? 'No songs found. Name a locator like "*Song Title" to start one.' : 'Waiting for Live…'));
     return;
   }
-  state.rows.forEach((row, i) => list.append(songItem(row, i)));
+  const last = state.rows.findLastIndex((r) => !r.missing);
+  state.rows.forEach((row, i) => {
+    list.append(songItem(row, i));
+    if (editing && !row.missing && i < last) list.append(transitionItem(row));
+  });
+  placeTransMenu(); // still open while the list is drawn again
 }
+
+const TRANSITIONS = {
+  stop: { icon: '■', name: 'Stop', text: 'Stops at the end and gets the next song ready.' },
+  link: { icon: '→', name: 'AutoLink', text: 'Goes straight into the next song, with no gap.' },
+  flow: { icon: '→', name: 'Runs together', text: 'These two run together in Live. To stop between them, use Separate in Session Builder.' },
+  continue: { icon: '→', name: 'Keeps playing', text: 'Live plays on past the STOP (Settings: When a song ends).' },
+};
+const transitionIcon = (t) => el('span', { class: 'ticon', 'aria-hidden': 'true' }, t.icon);
+
+/**
+ * Between two songs: how the first goes into the second, and what that means. A tap opens a menu to
+ * choose. In Edit mode only, and as a button with its text (Jeremy, after trying round icons on the line).
+ */
+function transitionItem(row) {
+  const t = TRANSITIONS[row.transition] || TRANSITIONS.stop;
+  const joined = row.transition === 'flow';
+  return el('li', { class: `trans to-${row.transition}`, 'data-after': row.songId },
+    el('button', {
+      type: 'button', class: 'small', disabled: joined, 'aria-haspopup': joined ? null : 'menu',
+      'aria-label': `After ${row.name}: ${t.name}`,
+      onclick: () => (transMenu && transMenu.songId === row.songId ? closeTransMenu() : openTransMenu(row)),
+    }, transitionIcon(t), el('span', { class: 'tname' }, t.name)),
+    el('span', { class: 'ttext' }, t.text));
+}
+
+let transMenu = null; // the open menu: { songId, box }
+const transBadge = (songId) => [...document.querySelectorAll('#setlist .trans')].find((li) => li.dataset.after === songId)?.querySelector('button');
+
+/** The menu under that button: Stop or AutoLink, the present one ticked. Nothing changes until one is picked. */
+function openTransMenu(row) {
+  closeTransMenu();
+  const box = el('div', { class: 'trans-menu', role: 'menu', 'aria-label': `After ${row.name}` },
+    ['stop', 'link'].map((k) => el('button', {
+      type: 'button', class: `to-${k}`, role: 'menuitemradio', 'aria-checked': String(row.transition === k),
+      onclick: () => {
+        closeTransMenu(true);
+        send('transition', { songId: row.songId, transition: k });
+      },
+    }, transitionIcon(TRANSITIONS[k]), el('span', {}, TRANSITIONS[k].name, el('small', {}, TRANSITIONS[k].text)), el('span', { class: 'tick', 'aria-hidden': 'true' }, row.transition === k ? '✓' : ''))));
+  document.body.append(box);
+  transMenu = { songId: row.songId, box };
+  placeTransMenu();
+  (box.querySelector('[aria-checked="true"]') || box.querySelector('button'))?.focus({ preventScroll: true });
+}
+
+/** Under its button, or above it when there's no room; closed when the button is gone (Done, another set). */
+function placeTransMenu() {
+  if (!transMenu) return;
+  const badge = transBadge(transMenu.songId);
+  if (!badge) { closeTransMenu(); return; }
+  const b = badge.getBoundingClientRect();
+  const { box } = transMenu;
+  const m = box.getBoundingClientRect();
+  const top = b.bottom + 8 + m.height <= innerHeight - 8 ? b.bottom + 8 : Math.max(8, b.top - 8 - m.height);
+  box.style.top = `${top}px`;
+  box.style.left = `${Math.max(8, Math.min(b.left, innerWidth - m.width - 8))}px`;
+}
+
+function closeTransMenu(focusIcon = false) {
+  if (!transMenu) return;
+  const { songId, box } = transMenu;
+  transMenu = null;
+  box.remove();
+  if (focusIcon) transBadge(songId)?.focus({ preventScroll: true });
+}
+
+// A tap anywhere else closes the menu. Play, Stop, Oh CRAP! and the rest still do their job with that same
+// tap; only a song in the setlist isn't chosen by it.
+document.addEventListener('click', (e) => {
+  if (!transMenu || transMenu.box.contains(e.target) || e.target.closest?.('.trans button')) return;
+  closeTransMenu();
+  if (e.target.closest?.('#setlist .song')) { e.stopPropagation(); e.preventDefault(); }
+}, true);
+document.addEventListener('keydown', (e) => {
+  if (!transMenu) return;
+  if (e.key === 'Escape') { closeTransMenu(true); e.preventDefault(); return; }
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const all = [...transMenu.box.querySelectorAll('button')];
+  if (!all.length) return;
+  const i = all.indexOf(document.activeElement);
+  all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length].focus();
+  e.preventDefault();
+}, true);
+window.addEventListener('scroll', placeTransMenu, { passive: true });
+window.addEventListener('resize', placeTransMenu);
 
 /** What the Shepherd tag means for one song. */
 function shepherdText(shep) {
@@ -243,7 +374,8 @@ function songItem(row, i) {
           type: 'number', inputmode: 'decimal', min: 20, max: 999, step: 'any', placeholder: 'as set',
           value: row.tempo ?? '',
           onchange: (e) => send('tempo', { songId: row.songId, tempo: e.target.value }),
-          onblur: () => renderDeferred && setTimeout(renderSetlist, 0),
+          onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
+          onblur: () => renderDeferred && renderSoon(),
         })),
       row.missing ? el('button', { class: 'small', onclick: () => send('remove', { songId: row.songId }) }, 'Remove') : null),
     row.missing ? null : el('div', { class: 'edit-row' }, keyStepper(row)),
@@ -304,9 +436,16 @@ function swapPanel(row) {
   if (swapChoices) show();
   else {
     status.textContent = 'Finding the prepped songs…';
-    sessionsList().then((r) => { swapChoices = r.sessions; show(); }).catch((e) => { status.textContent = e.message; });
+    // Not found (the drive not plugged in, say): looked for again the next time Swap is opened.
+    sessionsList().then((r) => { swapChoices = r.sessions; show(); }).catch((e) => { status.textContent = e.message; swapPanels.delete(row.songId); });
   }
   return li;
+}
+
+/** The prepped songs may have changed (one prepped, another folder): Swap reads the list again. */
+function forgetSwapChoices() {
+  swapChoices = null;
+  swapPanels.clear();
 }
 
 function swapSong(row, s) {
@@ -335,16 +474,22 @@ function forgetSwap(row, r) {
   }
 }
 
+let builderDeferred = false;
+$('#builderList').addEventListener('focusout', () => { if (builderDeferred) renderSoon(); });
 function renderBuilder() {
   const list = $('#builderList');
   if (!$('#builder').open || !state) return;
+  // Not while typing in a song's Swap search or choosing in a list: it would lose the focus.
+  const active = document.activeElement;
+  if (active && active.matches('input, select') && list.contains(active)) { builderDeferred = true; return; }
+  builderDeferred = false;
   const songs = state.rows.filter((r) => !r.missing && r.start !== null).sort((a, b) => a.start - b.start);
   const items = [];
   const last = songs.length - 1;
   // A song stands alone (can be moved or taken out) with a STOP before and after it.
   const alone = (i) => (i === 0 || !songs[i].joinedTo) && (i === last || !songs[i + 1].joinedTo);
   const btn = (label, title, onclick, disabled = false) =>
-    el('button', { class: 'small', title, disabled: disabled || position.playing, onclick }, label);
+    el('button', { class: 'small', title, disabled: disabled || position.playing, 'data-off': disabled ? '1' : null, onclick }, label);
   songs.forEach((row, i) => {
     if (i > 0) {
       if (row.joinedTo) {
@@ -374,7 +519,7 @@ function renderBuilder() {
           onclick: () => { if (openSwaps.has(row.songId)) openSwaps.delete(row.songId); else openSwaps.add(row.songId); renderBuilder(); } }, 'Swap'))));
     // (type="button": Session Builder stays open while you work on a song's sections)
     const sbtn = (label, title, onclick, disabled = false) =>
-      el('button', { type: 'button', class: 'small', title, disabled: disabled || position.playing, onclick }, label);
+      el('button', { type: 'button', class: 'small', title, disabled: disabled || position.playing, 'data-off': disabled ? '1' : null, onclick }, label);
     if (row.swappedFrom) {
       const r = row.swappedFrom;
       items.push(el('li', { class: 'bswapped' },
@@ -408,7 +553,7 @@ function sectionRows(row, btn) {
   const label = (s, i) => `${i + 1}. ${s.name}`;
   const out = row.sections.map((s, i) => {
     const where = el('select', { 'aria-label': `Add another ${s.name} after…`, disabled: position.playing,
-      onchange: () => { const v = where.value; where.value = ''; if (v !== '') repeatSection(row, i, Number(v)); } },
+      onchange: () => { const v = where.value; where.value = ''; where.blur(); if (v !== '') repeatSection(row, i, Number(v)); } },
     el('option', { value: '' }, 'Add again after…'),
     ...row.sections.map((t, j) => el('option', { value: String(j) }, label(t, j))));
     return el('div', { class: 'bsec' },
@@ -1073,11 +1218,13 @@ function renderPanic() {
 
 function renderPosition() {
   if (!state) return;
-  document.querySelectorAll('#builderList button').forEach((b) => { b.disabled = position.playing; }); // only while stopped
+  document.querySelectorAll('#builderList button').forEach((b) => { b.disabled = position.playing || b.dataset.off === '1'; }); // only while stopped
   const here = rowAt(position.beats);
   const focus = focusRow();
-  if ((focus ? focus.songId : null) !== sectionsFor) renderSections();
-  if (currentGroupName() !== tracksRenderedFor) renderTracks();
+  if ((focus ? focus.songId : null) !== sectionsFor || currentGroupName() !== tracksRenderedFor) {
+    if (pressed) renderHeld = true;
+    else { if ((focus ? focus.songId : null) !== sectionsFor) renderSections(); if (currentGroupName() !== tracksRenderedFor) renderTracks(); }
+  }
 
   const playBtn = $('#playBtn');
   playBtn.classList.toggle('active', position.playing);
@@ -1102,6 +1249,7 @@ function renderPosition() {
     if (focus.shepherdKey && focus.shepherdKey.moved && label) $('#nowKey').append(el('span', { class: 'keynote' }, ' · from Shepherd'));
     document.querySelectorAll('#sections button').forEach((b) => {
       const s = focus.sections[Number(b.dataset.i)];
+      if (!s || sectionsFor !== focus.songId) return; // drawn again in a moment
       b.classList.toggle('here', Number(b.dataset.i) === secIdx);
       const looping = position.loop.enabled && Math.abs(position.loop.start - s.start) < 1e-3 && Math.abs(position.loop.length - (s.end - s.start)) < 1e-3;
       b.classList.toggle('looping', looping);
@@ -1123,13 +1271,13 @@ function renderPosition() {
     const flow = here.stopAtEnd ? null : playable().find((r) => Math.abs(r.start - here.end) < 1e-6) || null;
     if (state.cuedId && state.cuedId !== here.songId) {
       upNext = rowById(state.cuedId);
-      how = flow && flow.songId === state.cuedId ? ' · plays straight on' : here.stopAtEnd ? ' · after the STOP' : ' · jumps there at the end of this song';
+      how = flow && flow.songId === state.cuedId ? ' · plays straight on' : here.transition === 'link' ? ' · AutoLink, no gap' : here.stopAtEnd ? ' · after the STOP' : ' · jumps there at the end of this song';
     } else if (flow) {
       upNext = flow;
       how = ' · plays straight on';
     } else {
       upNext = nextAfter(here.songId);
-      how = here.stopAtEnd ? ' · after the STOP' : '';
+      how = here.transition === 'link' ? ' · AutoLink, no gap' : here.stopAtEnd ? ' · after the STOP' : '';
     }
   }
   $('#upNext').replaceChildren(...(upNext ? ['Up next: ', el('strong', {}, upNext.name), how] : []));
@@ -1159,7 +1307,7 @@ document.querySelectorAll('.tracks-mode button').forEach((b) => {
     renderTracks();
   };
 });
-$('.mixer').addEventListener('focusout', () => setTimeout(() => { if (tracksDeferred) renderTracks(); }, 0));
+$('.mixer').addEventListener('focusout', () => { if (tracksDeferred) renderSoon(); });
 $('#masterOut').onchange = (e) => {
   const [type, channel] = e.target.value.split(OUT_SEP);
   send('setOutput', { track: -1, name: 'Master', type, channel: channel || null });
@@ -1325,6 +1473,7 @@ async function saveSong(w, name) {
       ...reportList('Check:', r.check, 'check'),
     );
     toast(`Prepped ${r.name}`);
+    forgetSwapChoices();
     loadPrep();
   } catch (e) {
     toast(e.message, 'error');
@@ -1384,8 +1533,8 @@ function serviceBox(sv) {
     el('option', { value: 'flow', selected: s.after === 'flow' }, 'runs into the next')));
   const problems = sv.songs.filter((s) => s.problem);
   const status = el('span', { class: 'sstatus' });
-  const btn = el('button', { type: 'button', class: 'small', disabled: sv.exists || problems.length > 0, onclick: () => startBuild(sv, selects, status, btn) },
-    sv.exists ? 'Already built' : 'Build');
+  const btn = el('button', { type: 'button', class: 'small', disabled: sv.exists ? !sv.unfinished : problems.length > 0, onclick: () => startBuild(sv, selects, status, btn) },
+    sv.unfinished ? 'Finish copying' : sv.exists ? 'Already built' : 'Build');
   return el('div', { class: 'sunday', 'data-name': sv.name },
     el('h3', {}, el('span', {}, `${sv.name}`), btn),
     ...(sv.warnings || []).map((w) => el('span', { class: 'bad' }, `${w}.`)),
@@ -1396,13 +1545,14 @@ function serviceBox(sv) {
         : ''),
       s.problem ? el('span', { class: 'bad' }, s.problem) : null,
       s.flag ? el('span', { class: 'flag' }, `Do by hand: ${s.flag}`) : null)),
-    sv.exists ? el('span', { class: 'hint' }, `${sv.name} is already in Sessions & Temps; Ablecon never builds over it.`) : null,
+    sv.unfinished ? el('span', { class: 'bad' }, `${sv.name} is built, but copying was cut short: ${sv.unfinished} stem${sv.unfinished === 1 ? ' isn’t' : 's aren’t'} in it yet. Finish copying before you use it.`)
+      : sv.exists ? el('span', { class: 'hint' }, `${sv.name} is already in Sessions & Temps; Ablecon never builds over it.`) : null,
     status);
 }
 
 async function startBuild(sv, selects, status, btn) {
   const warn = (sv.warnings || []).length ? `${sv.warnings.join('.\n')}.\n\nBuild it anyway?\n\n` : '';
-  if (!window.confirm(`${warn}Build ${sv.name} in Sessions & Temps and copy its stems in? It takes a few minutes; Ablecon keeps working meanwhile.`)) return;
+  if (!window.confirm(sv.unfinished ? `Copy the ${sv.unfinished} missing stem${sv.unfinished === 1 ? '' : 's'} into ${sv.name}? The session itself isn’t changed.` : `${warn}Build ${sv.name} in Sessions & Temps and copy its stems in? It takes a few minutes; Ablecon keeps working meanwhile.`)) return;
   btn.disabled = true;
   try {
     await sundayCall('/build', { email: sundayEmailText, name: sv.name, after: selects.map((s) => s.value) });
@@ -1437,6 +1587,7 @@ async function startBuild(sv, selects, status, btn) {
 $('#prepRootSave').onclick = async () => {
   try {
     await prepCall('/config', { root: $('#prepRoot').value });
+    forgetSwapChoices();
     loadPrep();
   } catch (e) {
     toast(e.message, 'error');
@@ -1497,7 +1648,13 @@ function renderAssistant() {
       ASK_FIRST.map((q) => el('button', { type: 'button', class: 'small ghost', onclick: () => send('assistantSend', { text: q }) }, q))));
   }
   if (a.activity) rows.push(el('div', { class: 'ask-doing' }, `${a.activity}…`));
-  log.replaceChildren(...rows);
+  // Only what changed is drawn again, so a scroll or selection in the chat isn't interrupted.
+  rows.forEach((row, i) => {
+    const there = log.children[i];
+    if (!there) log.append(row);
+    else if (there.outerHTML !== row.outerHTML || row.querySelector('button')) there.replaceWith(row);
+  });
+  while (log.children.length > rows.length) log.lastChild.remove();
   if (atEnd) log.scrollTop = log.scrollHeight;
   $('#askSend').textContent = a.busy ? 'Stop' : 'Send';
   $('#askSend').disabled = !a.configured;
@@ -1535,6 +1692,15 @@ $('#ask').addEventListener('keydown', (e) => {
     if (assistant && !assistant.busy) $('#askForm').requestSubmit();
   }
 });
+// Scrolling over the chat never moves the page behind it: not at the chat's ends, nor over its header or typing box.
+$('#ask').addEventListener('wheel', (e) => {
+  if (e.ctrlKey) return; // pinch to zoom
+  for (let n = e.target; n && n !== $('#ask'); n = n.parentElement) {
+    const scrolls = n.scrollHeight > n.clientHeight && /auto|scroll/.test(getComputedStyle(n).overflowY);
+    if (scrolls && (e.deltaY < 0 ? n.scrollTop > 0 : n.scrollTop + n.clientHeight < n.scrollHeight - 1)) return;
+  }
+  e.preventDefault();
+}, { passive: false });
 $('#claudeSave').onclick = () => {
   const apiKey = $('#claudeKey').value.trim();
   if (!apiKey) return;
@@ -1547,7 +1713,19 @@ $('#claudeForget').onclick = () => send('assistantKey', { apiKey: null });
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === ',') { e.preventDefault(); openSettings(); return; }
   if (e.target.matches('input, select, textarea')) return;
-  if (e.code === 'Space') { e.preventDefault(); send(position.playing ? 'stop' : 'play'); }
+  if (document.querySelector('dialog[open]')) return; // Space presses the dialog's own button
+  if (e.code === 'Space') { e.preventDefault(); if (e.repeat) return; send(position.playing ? 'stop' : 'play'); }
 });
+
+// Enter in a dialog's text box: saves what was typed, and never presses the dialog's first button for you.
+for (const dialog of document.querySelectorAll('dialog')) {
+  dialog.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing || !e.target.matches('input')) return;
+    e.preventDefault();
+    const save = { shepherdKey: '#shepherdSave', claudeKey: '#claudeSave', prepRoot: '#prepRootSave' }[e.target.id];
+    if (save) $(save).click();
+    else if (e.target.type !== 'search') e.target.blur();
+  });
+}
 
 connect();

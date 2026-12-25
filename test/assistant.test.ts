@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { WebSocket } from 'ws';
-import type { AssistantView } from '../src/assistant.ts';
+import { Assistant, type AssistantView } from '../src/assistant.ts';
 import { assistantTools } from '../src/assistanttools.ts';
 import { restoreOpenSet, rewriteOpenSet } from '../src/arrange.ts';
 import { readArrangement } from '../src/alsedit.ts';
@@ -215,6 +215,46 @@ test('a reply that was declined or cut off runs none of its tools', async () => 
   } finally { await t.done(); }
 });
 
+test('when another model takes over part-way, what the first one began is neither run nor sent back', async () => {
+  const t = await setup();
+  try {
+    const fallback = { type: 'fallback', from: { model: 'a' }, to: { model: 'b' }, trigger: { type: 'refusal', category: null } };
+    t.claude.replies.push({ blocks: [{ type: 'tool_use', id: 'old1', name: 'set_key', input: {} }, fallback, { type: 'text', text: 'Which song?' }] });
+    t.say('change a key');
+    await t.waitDone();
+    t.claude.replies.push({ text: 'Fine.' });
+    t.say('never mind');
+    await until('the second answer', () => t.view().items.some((i) => i.text === 'Fine.'));
+    await t.waitDone();
+    assert.ok(!t.view().items.some((i) => i.who === 'error'), 'the chat goes on');
+    assert.ok(!JSON.stringify(t.claude.requests.at(-1).messages).includes('old1'));
+  } finally { await t.done(); }
+});
+
+test('Stop pressed just after Yes: the change is not made', async () => {
+  const claude = await startFakeClaude();
+  let ran = 0;
+  let asked = 0;
+  claude.replies.push({ tools: [['x', {}]] });
+  const a = new Assistant({
+    keyFile: path.join(await mkdtemp(path.join(os.tmpdir(), 'ablecon-stop-')), 'c.json'), envKey: CLAUDE_TEST_KEY, baseUrl: claude.url, onChange: () => {},
+    tools: () => [{
+      name: 'x', description: 'x', label: 'x', input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+      propose: async () => { if (asked++) await new Promise((r) => setTimeout(r, 150)); return { title: 't', detail: 'd', run: async () => { ran++; return 'ok'; } }; },
+    }],
+  });
+  try {
+    await a.start();
+    const talk = a.send('go');
+    await until('the question', () => a.view().items.some((i) => i.state === 'asking'));
+    a.answer(a.view().items.at(-1)!.id!, true);
+    await new Promise((r) => setTimeout(r, 30));
+    a.stop();
+    await talk;
+    assert.equal(ran, 0);
+  } finally { await claude.close(); }
+});
+
 test('the key is checked, kept in a file only this user can read, and never sent to a page', async () => {
   const t = await setup({ key: null });
   try {
@@ -248,13 +288,8 @@ test('only pages on this Mac get the assistant: not phones, and not other web si
   const t = await setup();
   try {
     const other = new WebSocket(`ws://127.0.0.1:${t.server.port}/ws`, { origin: 'https://somewhere.example' });
-    const got: Array<{ type: string; view?: unknown; ok?: boolean }> = [];
-    other.on('message', (d) => got.push(JSON.parse(String(d))));
-    await new Promise((r) => other.once('open', r));
-    other.send(JSON.stringify({ action: 'assistantWatch' }));
-    for (const action of ['assistantSend', 'assistantAnswer', 'assistantKey']) other.send(JSON.stringify({ action, text: 'hi', apiKey: null }));
-    await until('the refusals', () => got.filter((m) => m.type === 'result' && m.ok === false).length === 3);
-    assert.equal(got.find((m) => m.type === 'assistant')!.view, null);
+    // Since 1.25.1 another site isn't let in at all (it could play and stop Live), so it gets nothing here.
+    assert.match(await new Promise<string>((r) => { other.once('error', (e) => r(e.message)); other.once('open', () => r('let in')); }), /401|403/);
     assert.equal(t.claude.requests.length, 0);
     assert.ok(t.view().configured);
     other.terminate();

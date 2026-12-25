@@ -285,3 +285,29 @@ test('a section put back after its song changed key comes back in the key the so
   const same = sectionXml(removed, { do: 'putBack', from: 48, to: 80, at: 48 }, SONGS, before).xml;
   assert.deepEqual(new Set(pitches(same).map((p) => p.split(':')[1])), new Set(['-1']));
 });
+
+test('a song with & in its name: its locator is known, never lost or copied', () => {
+  const amp = set().replaceAll('Way (G)', 'Way &amp; Truth (G)');
+  const names = ['Way & Truth (G)', 'Next (A)'];
+  const at0 = (xml: string) => readArrangement(xml).locators.filter((l) => l.name.startsWith('Way')).map((l) => l.time);
+  assert.deepEqual(at0(sectionXml(amp, { do: 'remove', from: 0, to: 16 }, names).xml), [0]);
+  assert.deepEqual(at0(sectionXml(amp, { do: 'repeat', from: 0, to: 16, at: 16 }, names).xml), [0]);
+  assert.throws(() => sectionXml(amp, { do: 'remove', from: 0, to: 16 }, ['Another (G)']), /couldn't find the song's locator/);
+});
+
+test('cut clips: fades stay at the clip\'s own ends, a loop\'s run-up stays where it was, copied locators get Ids of their own', () => {
+  const fades = '<Fades><FadeInLength Value="2" /><FadeOutLength Value="8" /><IsDefaultFadeIn Value="false" /><IsDefaultFadeOut Value="false" /></Fades>';
+  const xml = set().replace(/(<Name Value="Keys" \/>)/, `$1${fades}`)
+    .replace(/(<CurrentEnd Value="48" \/>[\s\S]*?<StartRelative Value=")0/, '$1-4');
+  const out = sectionXml(xml, { do: 'remove', from: 40, to: 80 }, ['Way (G)', 'Next (A)']).xml;
+  const keys = [...out.matchAll(/<AudioClip [\s\S]*?<\/AudioClip>/g)].map((m) => m[0]).filter((c) => c.includes('<Name Value="Keys" />'));
+  assert.deepEqual(keys.map((c) => [/FadeInLength Value="([^"]*)/.exec(c)![1], /FadeOutLength Value="([^"]*)/.exec(c)![1]]), [['2', '0'], ['0', '8']]);
+  const verse = [...out.matchAll(/<MidiClip [\s\S]*?<\/MidiClip>/g)].map((m) => m[0]).find((c) => c.includes('<Name Value="Verse" />'))!;
+  assert.match(verse, /<StartRelative Value="-4" \/>/, 'only its end was cut');
+  let n = 0;
+  const own = set().replace(/<Locator Id="0">/g, () => `<Locator Id="${n++}">`);
+  const twice = sectionXml(own, { do: 'repeat', from: 80, to: 96, at: 96 }, ['Way (G)', 'Next (A)']).xml;
+  const locatorIds = [...twice.matchAll(/<Locator Id="(\d+)">/g)].map((m) => m[1]);
+  assert.equal(locatorIds.length, n + 1);
+  assert.equal(new Set(locatorIds).size, locatorIds.length);
+});

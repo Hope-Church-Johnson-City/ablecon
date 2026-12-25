@@ -9,7 +9,7 @@
 
 import { promises as fs } from 'node:fs';
 import { DEFAULT_SETTINGS, parseRemoved, parseRemovedSong, parseSwap, parseSetlistFile, setSettings, validateSemitones, validateTempo } from './setlist.ts';
-import type { HandKey, OutputPreset, RemovedSection, RemovedSong, SwapRecord, SetlistEntry, SetlistFile, SetlistSettings, ShepherdMark, Song } from './types.ts';
+import type { HandKey, OutputPreset, RemovedSection, RemovedSong, SwapRecord, SetlistEntry, SetlistFile, SetlistSettings, ShepherdMark, Song, Transition } from './types.ts';
 
 export interface SongSettings {
   name: string;
@@ -29,6 +29,7 @@ export interface StoredSet {
   removedSongs?: RemovedSong[]; // songs taken out of this set (Session Builder)
   handKeys?: Record<string, HandKey>; // keys changed by hand in Ablecon
   shepherdMoved?: Record<string, string>; // songs moved to Shepherd's key, and that key
+  transitions?: Record<string, Transition>; // what songs do at their STOP in this set
   markersChecked?: true;
 }
 
@@ -94,6 +95,7 @@ export function activeSetlist(store: StoreFile, index: number): SetlistFile {
   const set = index >= 0 ? store.sets[index] : undefined;
   if (set?.handKeys && Object.keys(set.handKeys).length) file.handKeys = set.handKeys;
   if (set?.shepherdMoved) file.shepherdMoved = set.shepherdMoved;
+  if (set?.transitions) file.transitions = set.transitions;
   if (set?.markersChecked) file.markersChecked = true;
   return withSongSettings(file, store);
 }
@@ -140,6 +142,7 @@ export function commit(store: StoreFile, index: number, file: SetlistFile, now =
   if (file.removedSongs?.length) entry.removedSongs = file.removedSongs;
   if (file.handKeys && Object.keys(file.handKeys).length) entry.handKeys = file.handKeys;
   if (file.shepherdMoved) entry.shepherdMoved = file.shepherdMoved;
+  if (file.transitions && Object.keys(file.transitions).length) entry.transitions = file.transitions;
   if (file.markersChecked) entry.markersChecked = true;
   const keys = file.entries.filter((e) => e.semitones !== null).map((e) => [e.songId, { semitones: e.semitones!, ...(e.applied !== undefined ? { applied: e.applied } : {}) }]);
   if (keys.length) entry.keys = Object.fromEntries(keys);
@@ -224,6 +227,10 @@ export function parseStore(text: string): StoreFile {
       if (swaps.length) set.swaps = swaps;
     }
     if (raw.markersChecked === true) set.markersChecked = true;
+    if (raw.transitions && typeof raw.transitions === 'object') {
+      const ok = Object.entries(raw.transitions).filter(([, t]) => t === 'stop' || t === 'link');
+      if (ok.length) set.transitions = Object.fromEntries(ok);
+    }
     if (raw.keys && typeof raw.keys === 'object') {
       const keys: NonNullable<StoredSet['keys']> = {};
       for (const [id, k] of Object.entries(raw.keys)) {
@@ -297,17 +304,52 @@ export function migrateKeys(store: StoreFile): StoreFile {
   return { ...store, songs, keysByMarker: true };
 }
 
-export async function loadStore(path: string): Promise<StoreFile> {
+/** The setlist file as it was when Ablecon last opened it without trouble. */
+export const backupOf = (path: string) => `${path}.backup`;
+
+/**
+ * Reads the setlist file. A damaged one must not keep Ablecon from opening before a service: it's kept
+ * under another name, the copy from the last good start is used (or an empty one), and `warn` says so.
+ */
+export async function loadStore(path: string, warn: (text: string) => void = () => {}): Promise<StoreFile> {
+  let text: string;
   try {
-    return parseStore(await fs.readFile(path, 'utf8'));
+    text = await fs.readFile(path, 'utf8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return emptyStore();
     throw new Error(`could not read setlist ${path}: ${(err as Error).message}`);
   }
+  try {
+    const store = parseStore(text);
+    await fs.writeFile(backupOf(path), text, 'utf8').catch(() => {});
+    return store;
+  } catch (err) {
+    // From a newer Ablecon: not damaged, and not to be replaced.
+    if (Number(safe(() => (JSON.parse(text) as { version?: unknown }).version)) > 2) throw new Error(`could not read setlist ${path}: ${(err as Error).message}`);
+    const aside = `${path}.damaged-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+    await fs.copyFile(path, aside);
+    const good = await fs.readFile(backupOf(path), 'utf8').then(parseStore).catch(() => null);
+    warn(good
+      ? 'Ablecon\'s setlist file was damaged, so it opened the copy from its last good start. Check your song order, tempos and keys.'
+      : 'Ablecon\'s setlist file was damaged, so it started with a new one. Check your song order, tempos and keys.');
+    // Written back at once: Ablecon may be closed again before anything else saves it.
+    if (good) await saveStore(path, good);
+    else await fs.rm(path, { force: true });
+    return good ?? emptyStore();
+  }
 }
 
-export async function saveStore(path: string, store: StoreFile): Promise<void> {
-  const tmp = `${path}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(store, null, 2) + '\n', 'utf8');
-  await fs.rename(tmp, path);
+const saving = new Map<string, Promise<void>>();
+
+/** Saves one at a time and in order: two at once would write over each other's half-written file. */
+export function saveStore(path: string, store: StoreFile): Promise<void> {
+  const text = JSON.stringify(store, null, 2) + '\n';
+  const write = async () => {
+    const tmp = `${path}.tmp`;
+    await fs.writeFile(tmp, text, 'utf8');
+    await fs.rename(tmp, path);
+  };
+  const next = (saving.get(path) ?? Promise.resolve()).then(write, write);
+  saving.set(path, next.catch(() => {}));
+  return next;
 }

@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { colorFor, OFF_RE, prepSession, pyRound, wavInfo } from '../src/songprep.ts';
-import { parseFolder, prepSong, previewPrep, suggestName, waitingSongs } from '../src/prepsongs.ts';
+import { parseFolder, prepSong, previewPrep, suggestName, waitingSongs, saveNew } from '../src/prepsongs.ts';
 import { parseXml, pyG, pyRepr, serializeXml } from '../src/xmltree.ts';
 import { difference, drive, hasPython, referenceSet, slow44, songs, wav } from './multitracks-fixtures.ts';
 
@@ -212,4 +212,15 @@ test('prepping reports its steps for the progress bar, measuring the levels as i
   assert.deepEqual(names, ['Building the song session', 'Measuring the levels', 'Copying the click sounds', 'Setting the levels, Collect All and saving']);
   assert.ok(steps.filter(([t]) => t === 'Measuring the levels').length > 2, 'the measuring moves along');
   assert.ok(steps.every(([, f]) => f >= 0 && f <= 1));
+});
+
+test('a session is saved whole or not at all, and macOS\'s "._" files aren\'t sessions', async () => {
+  const d = await drive(songs);
+  const dir = d.dirs['Fast-Album-A-128.00bpm'];
+  await writeFile(path.join(dir, '._MultiTrack.als'), 'x');
+  assert.ok((await waitingSongs(d.root)).some((w) => w.dir === dir), 'still waiting');
+  const file = path.join(dir, 'Whole.als');
+  await mkdir(`${file}.part`); // the save fails before it's whole
+  await assert.rejects(saveNew(file, '<Ableton/>'));
+  assert.equal(existsSync(file), false);
 });

@@ -612,7 +612,7 @@ export function assistantTools(d: ToolDeps): AssistantTool[] {
         const { services } = await findEmail();
         const sv = services.find((s) => s.name === name);
         if (!sv) throw new Error('That service isn\'t in the email');
-        if (sv.exists) throw new Error(`"${sv.name}" is already built. Ablecon never builds over a session.`);
+        if (sv.exists) throw new Error(sv.unfinished ? `"${sv.name}" is built, but ${sv.unfinished} of its stems weren't copied. Press Finish copying in Session Builder's Build Sundays.` : `"${sv.name}" is already built. Ablecon never builds over a session.`);
         const stuck = sv.songs.filter((s) => s.problem);
         if (stuck.length) throw new Error(`It can't be built yet: ${stuck.map((s) => `${s.title}: ${s.problem}`).join('; ')}`);
         let after: Array<'stop' | 'flow'> | undefined;

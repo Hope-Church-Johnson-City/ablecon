@@ -347,8 +347,9 @@ export async function buildSunday(S: SetList, opts: BuildOptions = {}): Promise<
       const ext = path.extname(src);
       const base = path.basename(src, ext);
       dst = base + ext;
-      const taken = new Set(used.values());
-      for (let k = 1; taken.has(dst); k++) dst = `${base}-${k}${ext}`;
+      // "Drums.wav" and "drums.wav" are the same file on a Mac's disk (the script missed that).
+      const taken = new Set([...used.values()].map((n) => n.toLowerCase()));
+      for (let k = 1; taken.has(dst.toLowerCase()); k++) dst = `${base}-${k}${ext}`;
       used.set(src, dst);
       copies.push([src, dst]);
     }

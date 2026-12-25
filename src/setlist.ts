@@ -3,7 +3,8 @@
 
 import { promises as fs } from 'node:fs';
 import { keyLabel, transposeKey } from './keys.ts';
-import type { EndOfSong, SetlistEntry, SetlistFile, SetlistSettings, HandKey, Song, RemovedSection, SwapRecord, RemovedSong, SongPlace } from './types.ts';
+import { songIdFor } from './locators.ts';
+import type { EndOfSong, SetlistEntry, SetlistFile, SetlistSettings, HandKey, Song, RemovedSection, SwapRecord, RemovedSong, SongPlace, Transition } from './types.ts';
 
 export const DEFAULT_SETTINGS: SetlistSettings = { endOfSong: 'stop', noKeyTag: '[nokey], click, guide', sectionsTrack: 'Sections', jumpBars: 2 };
 const JUMP_BARS = [1, 2, 4];
@@ -119,6 +120,24 @@ export function setHandKey(file: SetlistFile, songId: string, hand: HandKey | nu
   const handKeys = hand ? { ...others, [songId]: hand } : others;
   const { handKeys: _all, ...rest } = file;
   return Object.keys(handKeys).length ? { ...rest, handKeys } : rest;
+}
+
+/** Choose what happens at a song's STOP in this set. */
+export function setTransition(file: SetlistFile, songId: string, transition: unknown): SetlistFile {
+  if (transition !== 'stop' && transition !== 'link') throw new Error('a song can end with Stop or AutoLink');
+  return { ...updateEntry(file, songId, {}), transitions: { ...(file.transitions ?? {}), [songId]: transition } };
+}
+
+/** The song swapped in for another goes into the next one the same way. */
+export function keepTransition(file: SetlistFile, songId: string, newName: string): SetlistFile {
+  const own = file.transitions?.[songId];
+  return own ? { ...file, transitions: { ...file.transitions, [songIdFor(newName, 1)]: own } } : file;
+}
+
+/** What a song does at its STOP: its own choice, else the one for every song (Settings: When a song ends). */
+export function endOfSongFor(file: SetlistFile, songId: string): EndOfSong {
+  const own: Transition | undefined = file.transitions?.[songId];
+  return own === 'link' ? 'next' : own === 'stop' ? 'stop' : file.settings.endOfSong;
 }
 
 /** Remember the tempo Live plays a song at, so the set length is right even with tempo automation. */

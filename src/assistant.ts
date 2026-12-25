@@ -185,13 +185,14 @@ export class Assistant {
         this.opts.onChange();
       });
       const reply = await stream.finalMessage();
-      const uses = reply.content.filter((b): b is ToolUse => b.type === 'tool_use');
+      const content = kept(reply.content);
+      const uses = content.filter((b): b is ToolUse => b.type === 'tool_use');
       if (reply.stop_reason === 'pause_turn') {
-        messages.push({ role: 'assistant', content: reply.content });
+        messages.push({ role: 'assistant', content });
         continue;
       }
       if (reply.stop_reason === 'tool_use' && uses.length) {
-        messages.push({ role: 'assistant', content: reply.content });
+        messages.push({ role: 'assistant', content });
         const results: ToolResult[] = [];
         for (const use of uses) results.push(await this.use(use, items, signal)); // one at a time, every one answered
         messages.push({ role: 'user', content: results });
@@ -199,7 +200,7 @@ export class Assistant {
         continue;
       }
       if (reply.stop_reason === 'end_turn' || reply.stop_reason === 'stop_sequence') {
-        if (reply.content.length) messages.push({ role: 'assistant', content: reply.content });
+        if (content.length) messages.push({ role: 'assistant', content });
         return;
       }
       // Cut off or declined: that reply isn't kept, and none of its tools run.
@@ -234,6 +235,10 @@ export class Assistant {
       // The set may have changed while the question was up: it must still be the very same change.
       const now: Proposal = await tool.propose!(input);
       if (now.title !== proposal.title || now.detail !== proposal.detail) throw new Error('The set changed while the question was on screen, so nothing was done. Look at it again.');
+      if (signal.aborted) {
+        shown.state = 'no';
+        return reply('The person pressed Stop. Not done.', true);
+      }
       const done = await now.run();
       shown.state = 'done';
       return reply(done);
@@ -254,6 +259,15 @@ export class Assistant {
       this.doing(null);
     });
   }
+}
+
+/**
+ * When a safety check stops one model part-way and another takes over, the reply still holds what the first
+ * one began. Its tool calls and thinking are withdrawn: they aren't run, and Claude refuses them sent back.
+ */
+function kept<T extends { type: string }>(content: T[]): T[] {
+  const cut = content.map((b) => b.type).lastIndexOf('fallback');
+  return content.filter((b, i) => i >= cut || !['thinking', 'redacted_thinking', 'tool_use'].includes(b.type));
 }
 
 /** What went wrong with Claude, in plain words. */

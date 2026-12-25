@@ -1,5 +1,5 @@
 // A stand-in for Anthropic's API: GET /v1/models/<id> and streamed POST /v1/messages. Each request takes
-// the next reply from `replies`: { text } and/or { tools: [[name, input]] }, or { status, error }.
+// the next reply from `replies`: { text } and/or { tools: [[name, input]] }, { blocks }, or { status, error }.
 // Like the real API it refuses a wrong key, and a tool call left without its result.
 import http from 'node:http';
 
@@ -32,7 +32,8 @@ export async function startFakeClaude() {
       for (const delta of deltas) send('content_block_delta', { index, delta });
       send('content_block_stop', { index: index++ });
     };
-    block({ type: 'thinking', thinking: '', signature: '' }, { type: 'signature_delta', signature: `sig${n}` });
+    for (const b of reply.blocks ?? []) block(b); // blocks as they are
+    if (!reply.blocks) block({ type: 'thinking', thinking: '', signature: '' }, { type: 'signature_delta', signature: `sig${n}` });
     if (reply.text) block({ type: 'text', text: '' }, ...reply.text.match(/[^]{1,12}/g).map((text) => ({ type: 'text_delta', text })));
     if (reply.hang) return; // still answering, until the page presses Stop
     for (const [name, input] of reply.tools ?? []) block({ type: 'tool_use', id: `toolu_${n}_${index}`, name, input: {} }, { type: 'input_json_delta', partial_json: JSON.stringify(input) });

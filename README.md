@@ -306,6 +306,13 @@ Ablecon only ever stops at a `STOP` (or `--`) marker. Every other boundary is pl
     to the next song in the setlist (or the one you queued), with its tempo and key applied.
   - **Go straight into the next song:** jumps to that song and keeps playing. Its tempo is set at the jump.
   - **Keep playing the arrangement:** Ablecon does nothing at STOP markers; Live plays on as normal.
+- **A song's own ending:** press **Edit**. A button between two songs shows how the first goes into the second.
+  Tap it and pick from the menu. **■ Stop** stops at the STOP and gets
+  the next song ready; **→ AutoLink** goes straight into the next song in the setlist (or the one you queued), its
+  first beat right where the STOP is. It's kept for that Live set, wins over the setting above, and never
+  changes the set itself. Live is asked for the jump up to 16 beats ahead, so it's on time; the next song's own tempo,
+  if you gave it one, follows about a tenth of a second later. **Runs together** means the two songs have
+  no STOP between them and always run together (**Separate** in Session Builder puts one in). Looping a song's last section holds AutoLink back until the loop is off.
 
 Under the transport buttons, **Up next** shows what follows the current song and how: "plays straight
 on" or "after the STOP".
@@ -473,11 +480,14 @@ How it works, and the one thing to do first:
    set, so Ablecon changes the saved file. It finds the file by comparing every saved set on this Mac
    with what's open in Live: the same locators, the same clips in the same places, the same Transpose.
    A key change since the last save counts as not saved. If nothing matches exactly, for example
-   because of changes not saved yet, it says so and changes nothing.
+   because of changes not saved yet, it says so and changes nothing. If two saved copies are just alike, it
+   asks you to save the set again, so it knows which one is open.
 2. Ablecon copies the set into the project's **Backup** folder (named the way Live names its backups,
    e.g. `Sunday 12 06 26 [2026-11-30 181832].als`), writes the separated set, and asks Live to open it.
    Live opens it again by itself; nothing that wasn't saved survives, which is why step 1 matters.
-3. Only while Live is stopped.
+3. Only while Live is stopped. If Live starts playing, or you save the set, while Ablecon is working, nothing is
+   changed. If Live doesn't open the changed set by itself, Ablecon says so: open it yourself, and don't save
+   the one that's still open.
 
 Checked on a copy of Jeremy's Dec 6 set (He Who Is To Come / All Hail King Jesus): STOP at 1336, the
 rest 20 beats later, the tempo lane moved with it, and Live reopened the set by itself.
@@ -541,6 +551,8 @@ set**, crossed out, with **Put back** and **Forget**.
   same locators.
 
 ### Session Builder: Build Sundays
+
+If copying the stems was cut short (Ablecon quit, the drive unplugged), the service shows **Finish copying**.
 
 The **Build Sundays** tab builds the month's services from Cameron's set email, as `build_sunday.py` and
 `copy_stems.py` in **Claude Tools** did.
@@ -725,7 +737,8 @@ along to every later set that has King Of Kings.
 
 ### Where the setlist is saved
 
-- In the Mac app: `~/Library/Application Support/Ablecon/ablecon-setlist.json`
+- In the Mac app: `~/Library/Application Support/Ablecon/ablecon-setlist.json` (a copy, `.backup`, is kept next to
+  it; if the file is ever damaged, it's put aside as `.damaged-…` and the copy is used)
   (**File → Show Setlist File in Finder**).
 - When running from source with `npm start`: `ablecon-setlist.json` in the project folder, next to the
   server. Set `ABLECON_SETLIST=/path/to/file.json` to use another file, for example one per Live set.

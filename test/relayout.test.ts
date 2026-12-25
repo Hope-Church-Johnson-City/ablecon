@@ -259,3 +259,55 @@ test('a set written several elements to a line (as Build Sundays writes it, befo
     for (let beat = 0; beat < 420; beat += 2) assert.equal(t1(beat), t0(beat), `${change.do}: tempo at ${beat}`);
   }
 });
+
+test('Join and a smaller gap: a song made shorter keeps its own tempo and faders to its new end', () => {
+  // C's tempo steps in 2 beats before C, in the part that goes; B's stem fades out after its music ends.
+  const faded = set().replace('<Time Value="150" />', '<Time Value="150" />').replace(/(<PointeeId Value="55" \/>[\s\S]*?<Events>)[\s\S]*?(<\/Events>)/, (_, a, b) => `${a}
+								<FloatEvent Id="0" Time="-63072000" Value="1" />
+								<FloatEvent Id="1" Time="198" Value="1" />
+								<FloatEvent Id="2" Time="204" Value="0" />
+							${b}`);
+  const glide = (xml: string, pointee: number) => {
+    const lane = new RegExp(`<PointeeId Value="${pointee}" />[\\s\\S]*?</Events>`).exec(xml)![0];
+    const ev = [...lane.matchAll(/Time="([^"]+)" Value="([^"]+)"/g)].map((m) => [Number(m[1]), Number(m[2])]);
+    return (t: number) => {
+      const a = ev.filter(([x]) => x <= t).at(-1)!;
+      const b = ev.find(([x]) => x > t) ?? a;
+      return b[0] === a[0] ? a[1] : a[1] + ((b[1] - a[1]) * (t - a[0])) / (b[0] - a[0]);
+    };
+  };
+  const joined = changeXml(faded, songs, { do: 'join', song: 2 }).xml; // C now at 196
+  const t = glide(joined, 8);
+  assert.deepEqual([t(120), t(160), t(195.9), t(197), t(270)], [70, 70, 70, 80, 80]);
+  assert.deepEqual([glide(joined, 55)(120), glide(joined, 55)(195)], [1, 1], 'no slow fade through the whole song');
+  const gap = glide(changeXml(faded, songs, { do: 'gap', song: 2, beats: -4 }).xml, 8);
+  assert.deepEqual([gap(120), gap(200), gap(213)], [70, 70, 80]);
+});
+
+test('Move: a last song without a STOP is not moved up, where it would play into the next', () => {
+  const open = songs.map((s, i) => (i === 3 ? { ...s, stopAtEnd: false } : i === 2 ? { ...s, stopAtEnd: true } : s));
+  assert.throws(() => changeXml(set(), open, { do: 'move', song: 3, by: -1 }), /"D" is the last song and has no STOP after it/);
+  assert.throws(() => changeXml(set(), open, { do: 'move', song: 2, by: 1 }), /"D" is the last song and has no STOP after it/);
+});
+
+test('Move: the last song, no longer last, keeps its own tempo all through (no glide to the next song\'s)', () => {
+  // As Live plays it: between two points the value glides.
+  const played = (xml: string, t: number) => {
+    const lane = /<PointeeId Value="8" \/>[\s\S]*?<\/Events>/.exec(xml)![0];
+    const ev = [...lane.matchAll(/Time="([^"]+)" Value="([^"]+)"/g)].map((m) => [Number(m[1]), Number(m[2])]);
+    const i = ev.findLastIndex(([et]) => et <= t + 1e-9);
+    const [a, b] = [ev[i], ev[i + 1]];
+    return b ? a[1] + ((b[1] - a[1]) * (t - a[0])) / (b[0] - a[0]) : a[1];
+  };
+  // A, B, then only C, which stands alone at the end.
+  const three = [songs[0], songs[1], { name: 'C', start: 216, end: 400, stopAtEnd: true }];
+  const xml = set().replace('[300, 80], [300, 90]', '').replace(/\s*<FloatEvent Id="\d+" Time="300" Value="(?:80|90)" \/>/g, '');
+  for (const change of [{ do: 'move', song: 2, by: -1 }, { do: 'move', song: 1, by: 1 }] as const) {
+    const { xml: out, report } = changeXml(xml, three, change);
+    const c = report.starts.find((s) => s.name === 'C')!.to!;
+    const b = report.starts.find((s) => s.name === 'B')!.to!;
+    assert.ok(c < b);
+    assert.deepEqual([c, c + 92, b - 0.01].map((t) => Math.round(played(out, t) * 100) / 100), [80, 80, 80], 'C');
+    assert.deepEqual([b, b + 50].map((t) => played(out, t)), [70, 70], 'B');
+  }
+});

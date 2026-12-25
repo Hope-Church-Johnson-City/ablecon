@@ -108,6 +108,19 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 .list-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .list-btns { display: flex; gap: 8px; }
 .setlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+/* Between two songs in Edit mode: how one goes into the next, a button and what it means. */
+.trans { display: flex; align-items: center; gap: 10px; padding: 2px 12px; }
+.trans button { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; width: 10.5em; white-space: nowrap; }
+.ticon { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); font-size: 11px; line-height: 1; }
+.to-stop .ticon { color: var(--halt); }
+.to-link .ticon, .to-flow .ticon, .to-continue .ticon { color: var(--go); border-color: var(--go); }
+.trans .ttext { flex: 1 1 0; min-width: 0; font-size: 13px; color: var(--muted); }
+/* The menu that button opens. */
+.trans-menu { position: fixed; z-index: 30; width: min(300px, calc(100vw - 16px)); padding: 6px; background: var(--panel); border: 1px solid var(--muted); border-radius: var(--radius); box-shadow: 0 8px 28px rgb(0 0 0 / 0.45); }
+.trans-menu button { display: grid; grid-template-columns: 24px 1fr 18px; align-items: center; gap: 2px 10px; width: 100%; padding: 10px; border-color: transparent; background: transparent; text-align: left; }
+.trans-menu button:hover, .trans-menu button:focus-visible { background: var(--panel2); }
+.trans-menu small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+.trans-menu .tick { color: var(--accent); }
 .song { background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r-btn); }
 .song.cued { border-color: var(--accent); }
 .song.current { border-color: var(--go); }
@@ -123,12 +136,12 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 .now .meta .keynote { color: var(--muted); font-size: 0.9em; }
 .song .tag.tempo { min-width: 5.6em; text-align: center; }
 .song .dur { min-width: 2.6em; text-align: right; }
-@media (max-width: 600px) {
+@media (max-width: 600px), (min-width: 861px) and (max-width: 1100px) {
   .song .main { flex-wrap: wrap; }
   .song .num { order: 0; }
   .song .name { order: 1; flex: 1 1 calc(100% - 110px); }
   .song .row-spacer { order: 2; }
-  .song .tags { order: 3; margin-left: 32px; }
+  .song .tags { order: 3; margin-left: 32px; flex: 0 1 auto; flex-wrap: wrap; min-width: 0; max-width: calc(100% - 32px - 4em); }
   .song .dur { order: 4; margin-left: auto; }
 }
 /* Fixed height: a tag's text changing (e.g. "G" → "G → G#", the arrow is a taller glyph) must not
@@ -145,7 +158,7 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
    where it was (the negative margin takes back the gap before it). On a phone it keeps its whole size:
    there the tags have their own line, and the first line keeps its old layout. */
 .song .row-spacer { display: inline-block; visibility: hidden; width: 0; overflow: hidden; margin-left: -10px; padding: 6px 0; border: 1px solid transparent; border-left: 0; border-right: 0; font: inherit; }
-@media (max-width: 600px) {
+@media (max-width: 600px), (min-width: 861px) and (max-width: 1100px) {
   .song .row-spacer { width: auto; overflow: visible; margin-left: 0; padding: 6px 10px; border: 1px solid transparent; }
 }
 .editing .song .row-spacer { display: none; }
@@ -168,7 +181,7 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 #levelsFilter { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
 .builder-list .bswap { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 8px 34px; }
 .builder-list .bswap input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
-.builder-list .swaplist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
+.builder-list .swaplist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; overscroll-behavior: contain; }
 .builder-list .swaplist li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r-btn); }
 .builder-list .swaplist .sname { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .builder-list .swaplist .sname small { display: block; color: var(--muted); font-size: 12px; }
@@ -215,6 +228,8 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 .warnings ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
 
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); width: min(460px, calc(100vw - 32px)); }
+dialog { overscroll-behavior: contain; }
+html:has(dialog[open]) { overflow: hidden; } /* the page behind stays put */
 dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .settings { display: flex; flex-direction: column; gap: 12px; }
 .settings label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--muted); }
@@ -233,7 +248,9 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .work-progress progress { grid-column: 1 / -1; width: 100%; height: 8px; accent-color: var(--accent); }
 .work-progress.floating { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); width: min(520px, calc(100vw - 32px)); z-index: 11; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25); }
 .work-progress.floating.behind { display: none; }
-.toasts { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 10; width: min(520px, calc(100vw - 32px)); }
+.toasts { position: fixed; inset: auto auto 20px 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 10; width: min(520px, calc(100vw - 32px));
+  /* It's a popover (to show over dialogs), shown or not: without the browser's own box for one, which is a line across the page when empty. */
+  margin: 0; border: 0; padding: 0; background: none; color: inherit; overflow: visible; }
 .toast { background: var(--panel2); border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: 8px; padding: 10px 12px; font-size: 14px; }
 .toast.warn { border-left-color: var(--accent); }
 .toast.error { border-left-color: var(--halt); }
@@ -290,8 +307,10 @@ html.has-ask body { padding-bottom: 84px; } /* room to scroll everything clear o
 .ask-btn.waiting::after { content: ''; position: absolute; top: 0; right: 0; width: 14px; height: 14px; border-radius: 50%; background: var(--halt); border: 2px solid var(--bg); }
 .ask { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgb(0 0 0 / 0.3); z-index: 8; -webkit-app-region: no-drag; }
 .ask header { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+@media (max-width: 500px) { html[data-app="mac"]:not(.fullscreen) .ask header { padding-left: 84px; } } /* clear of the traffic lights */
 .ask header h2 { flex: 1 1 auto; }
-.ask-log { flex: 1 1 auto; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.ask-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px; display: flex; flex-direction: column; gap: 12px; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.ask-log > * { flex-shrink: 0; } /* a long chat scrolls; nothing in it is squashed to fit */
 .ask-log p { margin: 0 0 6px; }
 .ask-log .li { display: flex; gap: 8px; }
 .ask-log .mark { flex: 0 0 auto; color: var(--muted); }
@@ -306,5 +325,5 @@ html.has-ask body { padding-bottom: 84px; } /* room to scroll everything clear o
 .ask-error { padding: 8px 12px; border-left: 4px solid var(--halt); background: var(--panel2); }
 .ask-hello { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .ask form { display: flex; gap: 8px; padding: 10px 14px 0; border-top: 1px solid var(--line); }
-.ask textarea { flex: 1 1 auto; min-width: 0; resize: none; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-btn); padding: 8px 10px; }
+.ask textarea { overscroll-behavior: contain; flex: 1 1 auto; min-width: 0; resize: none; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-btn); padding: 8px 10px; }
 .ask > .hint { margin: 6px 14px 10px; font-size: 12px; }

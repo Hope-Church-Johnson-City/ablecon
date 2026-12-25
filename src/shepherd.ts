@@ -352,6 +352,7 @@ export class ShepherdSync {
     }
     await saveKey(this.opts.keyFile, key);
     this.apiKey = key;
+    while (this.busy) await this.busy.catch(() => {}); // a check with the key before: its answer doesn't count
     this.plans = [];
     this.details.clear();
     this.match = null;

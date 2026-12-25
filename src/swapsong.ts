@@ -184,14 +184,85 @@ function copyBlock(source: { xml: string; songs: SongSpan[]; index: number; titl
     tempo.push([at, before ? before[1] : ev[0][1]]);
     for (const [t, v] of ev) if (t > b.start + eps && t < bNext - eps) tempo.push([t + off, v]);
   }
-  return { tracks: copied, group: nameOf(copied[0]), locs, tempo };
+  const points = bt ? blockPoints(bt, b.start, bNext, at) : [];
+  // Did the tempo glide into the song (in the gap before it) rather than step? From where, then.
+  const last = bt?.children.filter((x) => timeOf(x) < b.start - eps).at(-1);
+  const stepped = !!bt && bt.children.some((x) => Math.abs(timeOf(x) - b.start) < eps) && laneValue(bt.children, b.start, 'before') !== laneValue(bt.children, b.start, 'after');
+  const into = last && !stepped ? { from: b.start - timeOf(last), value: attr(last, 'Value')! } : null;
+  return { tracks: copied, group: nameOf(copied[0]), locs, tempo, ramp: hasRamp(points) ? points : null, into };
+}
+
+type Side = 'before' | 'after';
+const timeOf = (x: XmlElement) => Number(attr(x, 'Time'));
+/** An automation lane's value (as written) at `t`: at a step, the one before or after it. */
+function laneValue(points: XmlElement[], t: number, side: Side): string | null {
+  const here = points.filter((x) => Math.abs(timeOf(x) - t) < eps);
+  if (here.length) return attr(side === 'before' ? here[0] : here[here.length - 1], 'Value')!;
+  const before = points.filter((x) => timeOf(x) < t).at(-1);
+  const next = points.find((x) => timeOf(x) > t);
+  if (!before || !next || before.tag !== 'FloatEvent') return attr((before ?? next)!, 'Value') ?? null;
+  const [a, b] = [Number(attr(before, 'Value')), Number(attr(next, 'Value'))];
+  return a === b ? attr(before, 'Value')! : pyG(a + ((b - a) * (t - timeOf(before))) / (timeOf(next) - timeOf(before)), 9);
+}
+/** A lane's own points from `from` to `to`, with its value at both ends, moved to start at `at`. */
+function blockPoints(events: XmlElement, from: number, to: number, at: number): XmlElement[] {
+  const all = events.children;
+  if (!all.length) return [];
+  const point = (t: number, v: string) => el(all[0].tag, { Id: '0', Time: fnum(t), Value: v });
+  const own = all.filter((x) => timeOf(x) > from + eps && timeOf(x) < to - eps).map((x) => {
+    const c = clone(x);
+    setAttr(c, 'Time', fnum(timeOf(x) + at - from));
+    return c;
+  });
+  return [point(at, laneValue(all, from, 'after')!), ...own, ...(to === Infinity ? [] : [point(at + to - from, laneValue(all, to, 'before')!)])];
+}
+/** Does the value glide anywhere (rather than step)? */
+const hasRamp = (points: XmlElement[]) => points.some((x, i) => i > 0 && timeOf(x) > timeOf(points[i - 1]) + eps && attr(x, 'Value') !== attr(points[i - 1], 'Value'));
+
+/** Puts points into a lane between `start` and `end`: after what ends at `start`, before what begins at `end`. */
+function putPoints(events: XmlElement, start: number, end: number, points: XmlElement[]) {
+  let id = Math.max(0, ...events.children.map((x) => Number(attr(x, 'Id')))) + 1;
+  for (const p of points) setAttr(p, 'Id', String(id++));
+  const keep = events.children.filter((x) => !(timeOf(x) > start + eps && timeOf(x) < end - eps));
+  const all = [...keep.map((x) => ({ x, t: timeOf(x), o: Math.abs(timeOf(x) - end) < eps ? 2 : 0 })), ...points.map((x, i) => ({ x, t: timeOf(x), o: 1 + i / 1e6 }))];
+  all.sort((a, b) => a.t - b.t || a.o - b.o);
+  events.children = all.map((a) => a.x);
+}
+
+/**
+ * Whatever else was automated during a song that comes back from the set as it was: the time signature and
+ * the rest of the main track, and the shared tracks' (Sections, click, guide). The songs around it keep theirs.
+ */
+function carryAutomation(root: XmlElement, source: { xml: string; songs: SongSpan[]; index: number }, start: number, end: number) {
+  const broot = parseXml(source.xml);
+  const b = source.songs[source.index];
+  const bNext = source.songs[source.index + 1]?.start ?? Infinity;
+  const lanes = (r: XmlElement) => {
+    const main = find(r, 'LiveSet/MainTrack') ?? find(r, 'LiveSet/MasterTrack');
+    const from = [main, ...SHARED.map((s) => find(r, 'LiveSet/Tracks')!.children.find((x) => nameOf(x) === s && SEQ[x.tag]))];
+    const tempo = tempoEnvelope(r).events; // (written by writeTempo)
+    return new Map(from.flatMap((t) => (t ? [...iter(t, 'AutomationEnvelope')] : [])).map((e) => [value(e, 'EnvelopeTarget/PointeeId'), find(e, 'Automation/Events')] as const)
+      .filter((x): x is [string, XmlElement] => !!x[1]?.children.length && x[1] !== tempo));
+  };
+  const now = lanes(root);
+  for (const [id, was] of lanes(broot)) {
+    const events = now.get(id);
+    if (!events) continue;
+    const points = blockPoints(was, b.start, bNext, start);
+    const before = laneValue(events.children, start, 'before')!;
+    const after = end === Infinity ? null : laneValue(events.children, end, 'after');
+    if (points.every((p) => attr(p, 'Value') === before) && (after === null || after === before)) continue;
+    const edge = (t: number, v: string) => el(events.children[0].tag, { Id: '0', Time: fnum(t), Value: v });
+    const has = (t: number) => events.children.some((x) => Math.abs(timeOf(x) - t) < eps);
+    putPoints(events, start, end, [...(has(start) ? [] : [edge(start, before)]), ...points, ...(after === null || has(end) ? [] : [edge(end, after)])]);
+  }
 }
 
 /**
  * The song's tempo from `start` to `end` (builder style: a step at each change), between the songs
  * before and after, which keep theirs. `first`: it's the first song, so the set starts at its tempo.
  */
-function writeTempo(root: XmlElement, start: number, end: number, tempo: Array<[number, number]>, first: boolean) {
+function writeTempo(root: XmlElement, start: number, end: number, tempo: Array<[number, number]>, first: boolean, ramp: XmlElement[] | null = null, into: { from: number; value: string } | null = null) {
   const { mx, events } = tempoEnvelope(root);
   if (!events || !tempo.length) return;
   const inside = (t: number) => t > start + eps && t < end - eps;
@@ -208,12 +279,22 @@ function writeTempo(root: XmlElement, start: number, end: number, tempo: Array<[
     cur = v;
   }
   if (end !== Infinity) points.push(mk(end, cur));
+  // The songs around it hold their tempo right up to it, and from its end: without a point there Live
+  // would glide from the tempo before to this song's.
+  const has = (t: number) => events.children.some((x) => Math.abs(Number(attr(x, 'Time')) - t) < eps);
+  const prev = events.children.filter((x) => timeOf(x) < start - eps).at(-1);
+  const glides = !!into && !!prev && Math.abs(start - timeOf(prev) - into.from) < 1e-3 && attr(prev, 'Value') === into.value; // as it was then
+  const lead = first || glides || has(start) ? null : mk(start, Number(laneValue(events.children, start, 'before')));
+  const tail = end === Infinity || has(end) ? null : mk(end, Number(laneValue(events.children, end, 'after')));
+  if (ramp) points.splice(0, points.length, ...ramp.map((x) => (setAttr(x, 'Id', String(id++)), x))); // it glides: exactly its own points
   if (first) {
     // The first song: the set's starting tempo is this song's.
     const before = keep.find((x) => Number(attr(x, 'Time')) < start - eps);
     if (before) setAttr(before, 'Value', pyG(tempo[0][1], 9));
     setValue(mx, 'Tempo/Manual', pyG(tempo[0][1]));
   }
+  if (lead) points.unshift(lead);
+  if (tail) points.push(tail);
   // After the points at the song's start (the song before's end), and before those at the next start.
   const all = [...keep.map((x) => ({ x, t: Number(attr(x, 'Time')), o: Math.abs(Number(attr(x, 'Time')) - end) < eps ? 2 : 0 })),
     ...points.map((x, i) => ({ x, t: Number(attr(x, 'Time')), o: 1 + i / 1e6 }))];
@@ -330,6 +411,8 @@ export async function swapXml(xml: string, songs: SongSpan[], k: number, source:
   for (const s of SHARED) clipIds[s] = Math.max(-1, ...clipsOf(shared[s]).map((c) => Number(attr(c, 'Id')))) + 1;
   const added: XmlElement[] = [];
   const locs: Array<[number, string]> = [];
+  let ramp: XmlElement[] | null = null;
+  let into: { from: number; value: string } | null = null;
   let tempo: Array<[number, number]> = []; // points in the new block (builder style: [time, value] steps)
   const copies: Array<[string, string]> = [];
   let newTitle: string;
@@ -340,7 +423,7 @@ export async function swapXml(xml: string, songs: SongSpan[], k: number, source:
     const mtDir = path.join(opts.project, 'MultiTracks');
     const onDisk = new Set(existsSync(mtDir) ? await fs.readdir(mtDir) : []);
     const taken = new Map(opts.taken ?? []);
-    const names = new Set([...onDisk, ...taken.values()]);
+    const names = new Set([...onDisk, ...taken.values()].map((n) => n.toLowerCase())); // a Mac's disk ignores capitals
     const retarget = (c: XmlElement, sdir: string) => {
       const fr = find(c, 'SampleRef/FileRef')!;
       const src = path.normalize(path.join(sdir, value(fr, 'RelativePath')));
@@ -349,9 +432,9 @@ export async function swapXml(xml: string, songs: SongSpan[], k: number, source:
         const ext = path.extname(src);
         const base = path.basename(src, ext);
         dst = base + ext;
-        for (let i = 1; names.has(dst); i++) dst = `${base}-${i}${ext}`;
+        for (let i = 1; names.has(dst.toLowerCase()); i++) dst = `${base}-${i}${ext}`;
         taken.set(src, dst);
-        names.add(dst);
+        names.add(dst.toLowerCase());
         copies.push([src, dst]);
       }
       setValue(fr, 'RelativePath', `MultiTracks/${dst}`);
@@ -377,6 +460,8 @@ export async function swapXml(xml: string, songs: SongSpan[], k: number, source:
     added.push(...block.tracks);
     locs.push(...block.locs);
     tempo = block.tempo;
+    ramp = block.ramp;
+    into = block.into;
   }
 
   // The new tracks where the old song's were.
@@ -389,7 +474,8 @@ export async function swapXml(xml: string, songs: SongSpan[], k: number, source:
   setValue(ls, 'NextPointeeId', String(nextp));
 
   // ---- tempo (the songs before and after keep theirs) and locators
-  writeTempo(root, S[k], newNext ?? Infinity, tempo, k === 0);
+  writeTempo(root, S[k], newNext ?? Infinity, tempo, k === 0, ramp, into);
+  if (source.from === 'backup') carryAutomation(root, source, S[k], newNext ?? Infinity);
   writeLocators(ls, locs);
 
   return {
@@ -439,7 +525,9 @@ export function checkSwap(before: string, plan: SwapPlan, songs: SongSpan[], k: 
       if (!fr) continue;
       const rel = value(fr, 'RelativePath');
       const p = find(fr, 'Path') ? value(fr, 'Path') : '';
-      const file = p || path.join(project, rel);
+      // In a project copied from another computer the full path is the old one; Live then looks in the project.
+      const inside = path.join(project, rel);
+      const file = p && !existsSync(p) && !willCopy.has(p) && rel && existsSync(inside) ? inside : p || inside;
       if (!existsSync(file) && !willCopy.has(file)) fail(`"${nameOf(t)}" uses ${path.basename(file)}, which isn't there`);
     }
   }
@@ -462,12 +550,16 @@ export function insertXml(xml: string, songs: SongSpan[], source: { xml: string;
   let length: number;
   let ni: number; // the first song that moves (n: none)
   if (bNext) {
-    ni = songs.findIndex((s) => s.name === bNext.name);
+    // The same song can be in a set twice (a reprise): then the one that still has the same song before it.
+    const all = songs.flatMap((s, i) => (s.name === bNext.name ? [i] : []));
+    const same = all.filter((i) => (bPrev ? songs[i - 1]?.name === bPrev.name : i === 0));
+    if (all.length > 1 && same.length !== 1) throw new Error(`"${bNext.name}", the song that came after "${b.name}", is in the set more than once, so Ablecon can't tell where it goes`);
+    ni = same[0] ?? all[0] ?? -1;
     if (ni < 0) throw new Error(`"${bNext.name}", the song that came after "${b.name}", isn't in the set any more, so Ablecon can't tell where it goes`);
     at = S[ni];
     length = bNext.start - b.start;
   } else {
-    const pi = bPrev ? songs.findIndex((s) => s.name === bPrev.name) : -1;
+    const pi = bPrev ? songs.findLastIndex((s) => s.name === bPrev.name) : -1; // (a reprise: the last one)
     if (pi < 0) throw new Error(`"${bPrev?.name ?? '?'}", the song before "${b.name}", isn't in the set any more, so Ablecon can't tell where it goes`);
     if (pi !== n - 1) throw new Error(`"${b.name}" was the last song, and "${bPrev.name}" isn't the last song any more`);
     at = songs[pi].end + (b.start - bPrev.end);
@@ -515,7 +607,8 @@ export function insertXml(xml: string, songs: SongSpan[], source: { xml: string;
     ev.children.sort((x, y) => num(x, 'CurrentStart') - num(y, 'CurrentStart'));
   }
   setValue(ls, 'NextPointeeId', String(nextp));
-  writeTempo(root, at, at + length, block.tempo, ni === 0);
+  writeTempo(root, at, at + length, block.tempo, ni === 0, block.ramp, block.into);
+  carryAutomation(root, source, at, at + length);
   writeLocators(ls, block.locs);
   return { xml: serializeXml(root), copies: [], oldTitle: '', newTitle: block.group, newSong: source.title, start: at, length, shift: length === Infinity ? 0 : length, starts, report: [] };
 }

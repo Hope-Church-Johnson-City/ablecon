@@ -170,3 +170,22 @@ export function flowsInto<T extends Pick<Song, 'start' | 'end' | 'stopAtEnd'>>(s
   if (song.stopAtEnd) return null;
   return songs.find((s) => Math.abs(s.start - song.end) < 1e-6) ?? null;
 }
+
+// ---- AutoLink ----------------------------------------------------------------
+
+/** A jump waiting in Live: at a song's STOP (`at`; the song starts at `from`), to the next song's start. */
+export interface Link {
+  from: number;
+  at: number;
+  to: number;
+  next: string; // the next song's id
+}
+
+/** How many beats before a STOP Live is asked for the jump. */
+export const LINK_AHEAD = 16;
+
+/** Did Live make the jump? It lands a moment before the next song's start, so its first beat is on time. */
+export function linkArrived(link: Link, prev: Pick<Position, 'beats'>, now: Pick<Position, 'beats' | 'playing'>): boolean {
+  if (!now.playing || now.beats < link.to - 1.5 || now.beats >= link.to + 8) return false;
+  return !(now.beats >= link.from && now.beats < link.at && now.beats >= prev.beats); // still playing the song before
+}

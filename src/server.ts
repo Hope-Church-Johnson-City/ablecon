@@ -75,6 +75,14 @@ export function onThisMac(req: http.IncomingMessage): boolean {
   return req.headers.origin === undefined || req.headers.origin === `http://${host}`;
 }
 
+/**
+ * Does this request come from Ablecon's own page (or from something that isn't a web page, such as the
+ * Stream Deck)? Any web site open in a browser on this network could otherwise play, stop or change Live.
+ */
+export function ownPage(req: http.IncomingMessage): boolean {
+  return req.headers.origin === undefined || req.headers.origin === `http://${req.headers.host}`;
+}
+
 type Command = { id?: number; action: string; [key: string]: unknown };
 
 function mode(v: unknown): 'on' | 'off' | 'toggle' {
@@ -91,6 +99,7 @@ async function dispatch(c: Controller, cmd: Command, shepherd: ShepherdSync): Pr
     case 'start': return c.start(id, cmd.section === undefined ? undefined : n(cmd.section));
     case 'section': return c.jumpToSection(id, n(cmd.section));
     case 'loop': return c.toggleLoop(id, n(cmd.section));
+    case 'transition': return c.setTransition(id, cmd.transition);
     case 'loopOff': return c.loopOff();
     case 'nextSection': return c.nextSection();
     case 'cancelJump': return c.cancelJump();
@@ -174,8 +183,19 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   });
   const publicDir = path.resolve(opts.publicDir);
 
-  const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url ?? '/', 'http://x');
+  const server = http.createServer((req, res) => {
+    // A request Ablecon can't make sense of gets an answer, and never reaches the rest of the app.
+    answer(req, res).catch(() => {
+      if (!res.headersSent) res.writeHead(400, { 'content-type': 'text/plain' });
+      res.end('Bad request');
+    });
+  });
+  async function answer(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const url = new URL(`http://x${req.url ?? '/'}`);
+    if (req.method !== 'GET' && req.method !== 'HEAD' && !ownPage(req)) {
+      res.writeHead(403).end();
+      return;
+    }
     if (url.pathname === '/api/state') {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       res.end(JSON.stringify(snapshot()));
@@ -221,7 +241,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     } catch {
       res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
     }
-  });
+  }
 
   // ---- Session Builder's Prep Songs (src/prepsongs.ts) ----
   const prepConfigFile = configFile(opts.setlistPath);
@@ -240,7 +260,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
   const readBody = (req: http.IncomingMessage) => new Promise<Record<string, unknown>>((resolve) => {
     let data = '';
-    req.on('data', (d) => { if (data.length < 100_000) data += d; });
+    req.setEncoding('utf8'); // a letter such as é may arrive in two pieces
+    req.on('data', (d) => { if (data.length < 2_000_000) data += d; });
     req.on('end', () => { try { resolve(JSON.parse(data || '{}')); } catch { resolve({}); } });
   });
   /** Only songs Ablecon listed as waiting can be prepped. */
@@ -394,7 +415,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     }
   }
 
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const wss = new WebSocketServer({ server, path: '/ws', verifyClient: ({ req }: { req: http.IncomingMessage }) => ownPage(req) });
+  wss.on('error', () => {}); // the server's own errors, such as the port being in use: told by listen below
   const broadcast = (msg: unknown) => {
     const text = JSON.stringify(msg);
     for (const client of wss.clients) if (client.readyState === WebSocket.OPEN) client.send(text);
@@ -406,6 +428,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   wss.on('connection', (ws, req) => {
     const local = onThisMac(req);
     ws.on('close', () => watching.delete(ws));
+    ws.on('error', () => {}); // a broken message closes that connection, nothing more
+    if (controller.startWarning) ws.send(JSON.stringify({ type: 'notice', notice: { level: 'warn', text: controller.startWarning } }));
     ws.send(JSON.stringify({ type: 'state', state: snapshot() }));
     ws.on('message', async (data) => {
       let cmd: Command;
@@ -414,6 +438,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       } catch {
         return;
       }
+      if (!cmd || typeof cmd !== 'object') return;
       try {
         if (String(cmd.action).startsWith('assistant')) await assistantCommand(ws, local, cmd);
         else await dispatch(controller, cmd, shepherd);

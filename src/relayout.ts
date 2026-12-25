@@ -14,6 +14,7 @@
 
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { attrNum, fmt, tags, type Num, type Tag } from './alsedit.ts';
+import { decode } from './xmltree.ts';
 
 const eps = 1e-6;
 const STOP = /^(stop|--)$/i;
@@ -145,7 +146,8 @@ export function parse(xml: string): Parsed {
     }
     if (parentIs('LiveSet', 'Tracks') && /Track$/.test(tag.name)) track++;
     if (tag.name === 'EffectiveName' && parentIs('Name') && stack.length >= 2 && /Track$/.test(stack[stack.length - 2].name)) {
-      trackName = /Value="([^"]*)"/.exec(tag.attrs)?.[1] ?? trackName;
+      const name = /Value="([^"]*)"/.exec(tag.attrs)?.[1];
+      if (name !== undefined) trackName = decode(name);
     }
     if (tag.name === 'Events' && !tag.selfClosing && !clip && !inside('ClipSlot') && !inside('GroovePool')
       && (parentIs('ArrangerAutomation') || parentIs('ClipAutomation'))) {
@@ -165,7 +167,7 @@ export function parse(xml: string): Parsed {
     } else if (locator && parentIs('Locator') && tag.name === 'Time') {
       locator.time = attrNum(xml, tag, 'Value')?.value ?? NaN;
     } else if (locator && parentIs('Locator') && tag.name === 'Name') {
-      locator.name = /Value="([^"]*)"/.exec(tag.attrs)?.[1] ?? '';
+      locator.name = decode(/Value="([^"]*)"/.exec(tag.attrs)?.[1] ?? '');
     }
     if (tag.name === 'Events' && !tag.selfClosing && parentIs('AutomationEnvelope', 'Automation') && inside('AutomationEnvelopes')
       && !inside('AudioClip') && !inside('MidiClip')) {
@@ -243,6 +245,8 @@ export function planChange(songs: SongSpan[], change: Change, musicEnd: number[]
       if (j < 0 || j >= n) throw new Error(`${name(k)} is already the ${change.by < 0 ? 'first' : 'last'} song`);
       if (!alone(k)) throw notAlone(k);
       if (!alone(j)) throw notAlone(j);
+      // Moved up, the last song would play straight into the one behind it.
+      if (Math.max(k, j) === n - 1 && !songs[n - 1].stopAtEnd) throw new Error(`${name(n - 1)} is the last song and has no STOP after it: add a locator called STOP where it ends, save the set in Live, and try again`);
       [order[k], order[j]] = [order[j], order[k]];
       break;
     }
@@ -387,14 +391,26 @@ export function relayoutXml(
     // of the song before and its last the start of this one.
     const owner = new Map<EventPart, number>();
     for (const e of ev) owner.set(e, blockOf(e.time));
+    const cutShort = (b: number) => !!place[b] && place[b]!.length < S[b + 1] - S[b] - eps;
     const added: Array<{ block: number; end: boolean; value: number; kind: string }> = [];
     for (let b = 0; b < n; b++) {
       const at = ev.filter((e) => Math.abs(e.time - S[b]) < eps);
       if (b > 0 && at.length >= 2) at.slice(0, -1).forEach((e) => owner.set(e, b - 1));
-      const endValue = valueAt(S[b], 'before');
+      // A song made shorter (a join, a smaller gap) ends with the value it has at its new end: what came
+      // in the part cut off, such as the next song's tempo or a fade-out, goes with that part.
+      const newEnd = b > 0 && cutShort(b - 1) ? S[b - 1] + place[b - 1]!.length : null;
+      const endValue = valueAt(newEnd ?? S[b], 'before');
       const startValue = valueAt(S[b], 'after');
-      if (b > 0 && at.length < 2 && endValue !== null) added.push({ block: b - 1, end: true, value: endValue, kind: ev[0].kind });
+      if (b > 0 && (at.length < 2 || newEnd !== null) && endValue !== null) added.push({ block: b - 1, end: true, value: endValue, kind: ev[0].kind });
       if (!at.length && startValue !== null) added.push({ block: b, end: false, value: startValue, kind: ev[0].kind });
+    }
+    // The last song, when others now come after it: it keeps its last value to its new end. Without a point
+    // there, Live glides from its last point to the next song's first one, all through the song.
+    const last = place[n - 1];
+    if (last && Number.isFinite(last.length)) {
+      const end = S[n - 1] + last.length;
+      const value = valueAt(end, 'before');
+      if (value !== null && !ev.some((e) => Math.abs(e.time - end) < eps)) added.push({ block: n - 1, end: true, value, kind: ev[0].kind });
     }
     const out: Array<{ time: number; pos: number; seq: number; text: string }> = [];
     const pos = (b: number) => (b < 0 ? -1 : place[b] ? place[b]!.start : Infinity);
@@ -402,7 +418,8 @@ export function relayoutXml(
       const b = owner.get(e)!;
       const endOf = b >= 0 && place[b] && Math.abs(e.time - S[b + 1]) < eps; // a point that ends its block
       let t = map(b, e.time);
-      if (endOf && place[b]) t = place[b]!.start + place[b]!.length; // a song made shorter keeps its end
+      if (endOf && cutShort(b)) t = null;
+      else if (endOf && place[b]) t = place[b]!.start + place[b]!.length; // a song made shorter keeps its end
       if (t === null || !Number.isFinite(t)) {
         pointsRemoved++;
         continue;
