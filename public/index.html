@@ -164,6 +164,18 @@
         </div>
         <p class="hint" id="shepherdStatus"></p>
       </fieldset>
+      <fieldset class="shepherd hidden" id="claudeSet">
+        <legend>Assistant</legend>
+        <p class="hint">The chat in the bottom right corner is answered by Claude. It needs an Anthropic API key, from <b>platform.claude.com</b> (Settings → API keys). That account pays for what the chat uses; it's separate from a Claude plan. The key stays on this Mac.</p>
+        <label>Claude key
+          <input id="claudeKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
+        </label>
+        <div class="row-btns">
+          <button type="button" id="claudeForget" class="ghost">Forget the key</button>
+          <button type="button" id="claudeSave">Save key</button>
+        </div>
+        <p class="hint" id="claudeStatus"></p>
+      </fieldset>
       <div class="row-btns">
         <button type="button" id="rescanBtn" class="ghost">Re-read locators</button>
         <button value="close">Done</button>
@@ -208,6 +220,23 @@
       </div>
     </form>
   </dialog>
+
+  <button id="askBtn" class="ask-btn hidden" title="Ask Ablecon's assistant" aria-label="Ask Ablecon's assistant" aria-expanded="false">
+    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H10l-4 4v-4H4z"/><path d="M8.5 9.5v2M12 8v5M15.5 9.5v2"/></svg>
+  </button>
+  <aside id="ask" class="ask hidden" aria-label="Ablecon's assistant">
+    <header>
+      <h2>Assistant</h2>
+      <button type="button" id="askNew" class="ghost small">New chat</button>
+      <button type="button" id="askClose" class="ghost small" aria-label="Close the assistant">✕</button>
+    </header>
+    <div id="askLog" class="ask-log" role="log" aria-live="polite"></div>
+    <form id="askForm">
+      <textarea id="askText" rows="2" placeholder="Ask, or paste a set email…" aria-label="Message"></textarea>
+      <button id="askSend">Send</button>
+    </form>
+    <p class="hint">It can make mistakes. It always asks before changing anything.</p>
+  </aside>
 
   <div id="workProgress" class="work-progress floating hidden" role="status" aria-live="polite"><span class="wp-title"></span><span class="wp-step"></span><progress max="1"></progress></div>
   <div id="toasts" class="toasts" aria-live="polite"></div>

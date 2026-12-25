@@ -482,6 +482,32 @@ How it works, and the one thing to do first:
 Checked on a copy of Jeremy's Dec 6 set (He Who Is To Come / All Hail King Jesus): STOP at 1336, the
 rest 20 beats later, the tempo lane moved with it, and Live reopened the set by itself.
 
+### The assistant
+
+The round button in the bottom right corner opens a chat with an assistant, answered by Claude. Ask in
+your own words: "What's in this set?", "Prep the new songs", "Put Joy to the World in A", "Take the second
+chorus out of Emmanuel", or paste the set email and ask for the Sundays to be built.
+
+- **It asks before every change.** The chat shows exactly what will be done, with **No** and **Yes, do it**.
+  Nothing happens until **Yes**. Ablecon writes that description itself, and checks again after **Yes** that
+  it's still the same change.
+- **What it can do:** look at the open set and the MultiTracks drive; prep songs; build Sundays; change keys
+  and tempos; move, remove, put back, join and separate songs; change the gaps; take out, repeat and put back
+  sections; swap songs and swap them back. It uses the same code as **Edit** and **Session Builder**, with the
+  same checks and backups, and never saves over a session.
+- **What it can't do:** play or stop Live, use Oh CRAP!, change anything while Live plays, or touch files any
+  other way.
+- **Only on the Mac Ablecon runs on.** Phones and other computers don't get the button.
+- **The chat isn't kept:** **New chat**, or quitting Ablecon, clears it.
+
+**To set it up:** Settings (⌘,) → **Assistant**. It needs an Anthropic API key, made at platform.claude.com
+(Settings → API keys). That account is separate from a Claude plan (Pro, Max or Team) and pays for what the
+chat uses; a monthly spend limit can be set there. Ablecon checks the key, then keeps it in `claude.json` next
+to the setlist, on that Mac only (owner-only file); the page only ever gets its last four characters.
+**Forget the key** removes it. What you type, and what the assistant looks up to answer (song names,
+sections, file names, a pasted email), goes to Anthropic; no audio does. The model is Claude Opus 5.6; if one of
+Anthropic's safety checks stops an answer by mistake, another Claude model answers instead.
+
 ### Session Builder: the progress bar
 
 Whatever Session Builder is doing shows on a progress bar: the job ("Swapping "Angels" for "Living
@@ -930,6 +956,8 @@ src/setlist.ts         Setlist order, tempo, key, durations, JSON file
 src/planning.ts        Tempo/key planning, what is safe to change while playing, end-of-song logic
 src/liveClient.ts      Talks to the Remote Script (requests, chunked replies, position pushes)
 src/osc.ts             OSC 1.0 message encoder/decoder
+src/assistant.ts       The assistant: the chat with Claude (key, conversation, Yes/No before a change)
+src/assistanttools.ts  What the assistant can look up and change
 src/waveform.ts        Song waveforms: reads stems (afconvert), lines them up with warp markers, mixes them
 public/                Control page (plain HTML/CSS/JS, no build step)
 remote_script/Ablecon/  The Remote Script that runs inside Live
@@ -1012,6 +1040,7 @@ be heard; the page asks you to update the script when that happens.
 
 Still to check in Live 11 and 12:
 
+- The assistant: tested against a stand-in Claude and the fake Live, not yet with the real Claude or a real set.
 - Changing clip transpose and device parameters, and section loops (tempo and playhead changes work).
 - How cleanly a **Next section** jump sounds in a real set (the timing logic is tested against the fakes).
 - Setting `Clip.pitch_coarse`, and that the Pitch MIDI effect reports `class_name` `"MidiPitcher"` with a

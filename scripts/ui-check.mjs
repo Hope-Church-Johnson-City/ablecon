@@ -15,6 +15,7 @@ import { gzipSync } from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { CLAUDE_TEST_KEY, startFakeClaude } from '../test/fake-claude.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const results = [];
@@ -22,6 +23,7 @@ const consoleErrors = [];
 let fake = null;
 let server = null;
 let shepherd = null;
+let claude = null;
 
 /**
  * A stand-in for Shepherd's Integration API (/api/v1, Bearer key, scope services:read): one Sunday
@@ -129,9 +131,11 @@ async function main() {
 <MainSequencer><Sample><ArrangerAutomation><Events><AudioClip Id="0" Time="0"><Disabled Value="false" /><SampleRef><FileRef><RelativePath Value="MultiTracks/Keys.wav" /></FileRef></SampleRef><SampleVolume Value="1" /></AudioClip></Events></ArrangerAutomation></Sample></MainSequencer></DeviceChain></AudioTrack></Tracks></LiveSet></Ableton>`));
   await writeFile(path.join(dir, 'songprep.json'), JSON.stringify({ root: prepRoot, reference: 'reference.als' }));
   shepherd = await startFakeShepherd();
+  claude = await startFakeClaude();
   server = await startServer({
     port: 0, host: '127.0.0.1', livePort, setlistPath: path.join(dir, 'setlist.json'), publicDir: path.join(root, 'public'), log: () => {},
     shepherdUrl: `http://127.0.0.1:${shepherd.address().port}`, shepherdKey: null,
+    claudeUrl: claude.url, claudeKey: null,
   });
   server.controller.scanSettleMs = 40;
   server.controller.panicFadeMs = 400; // PANIC's 2-bar fade, shortened for the checks
@@ -994,6 +998,55 @@ async function main() {
     return ok || [shown, inside, gone, during].join(' | ');`);
 
 
+  // ---- the assistant (src/assistant.ts), answered by a stand-in Claude --------------------------
+  claude.replies.push(
+    { tools: [['get_set', {}]] }, { text: 'Three songs:\n1. **Morning Light**\n2. River Wide\n\n<b>not bold</b>' },
+    { tools: [['change_tempo', { song: server.controller.songs[0].id, bpm: 93 }]] }, { text: 'Set to 93.' },
+  );
+  await check('the assistant: a corner button opens the chat; it asks for a key, saved in Settings', `
+    await until(() => assistant);
+    const shut = $('#ask').classList.contains('hidden') && !$('#askBtn').classList.contains('hidden');
+    tap($('#askBtn'));
+    const asks = /needs a Claude key/.test($('#askLog').textContent) && $('#askSend').disabled;
+    tap($('#askLog button'));
+    await until(() => $('#settings').open);
+    $('#claudeKey').value = '${CLAUDE_TEST_KEY}';
+    tap($('#claudeSave'));
+    await until(() => /Ready/.test($('#claudeStatus').textContent));
+    const hidden = $('#claudeKey').value === '' && !document.documentElement.innerHTML.includes('${CLAUDE_TEST_KEY}');
+    $('#settings').close();
+    return (shut && asks && hidden && !$('#askSend').disabled) || [shut, asks, hidden].join(' / ');`);
+  await check('the assistant answers in the chat: lists and bold shown, never as HTML', `
+    $('#askText').value = "What's in this set?";
+    $('#askText').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await until(() => !assistant.busy && $('.ask-claude'));
+    const said = $('.ask-claude');
+    const ok = $('.ask-you').textContent === "What's in this set?" && said.querySelectorAll('.li').length === 2
+      && [...said.querySelectorAll('b')].map((b) => b.textContent).join() === 'Morning Light' && /<b>not bold/.test(said.textContent) && $('#askText').value === '';
+    return ok || said.innerHTML;`);
+  await check('the assistant asks before a change: nothing until Yes, and Space on the button never plays Live', `
+    const id = state.rows.find((r) => r.name === 'Morning Light').songId;
+    const was = rowById(id).tempo;
+    $('#askText').value = 'Play Morning Light at 93';
+    tap($('#askSend'));
+    await until(() => $('.ask-change.asking'));
+    const before = rowById(id).tempo === was && was !== 93 && $('#askBtn').classList.contains('waiting');
+    const yes = $('.ask-change .yes');
+    const space = new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true });
+    yes.dispatchEvent(space);
+    const text = $('.ask-change').textContent;
+    tap(yes);
+    await until(() => !assistant.busy && $('.ask-change.done'));
+    await until(() => rowById(id).tempo === 93);
+    send('tempo', { songId: id, tempo: was });
+    await until(() => rowById(id).tempo === was);
+    const box = $('#ask').getBoundingClientRect();
+    const fits = $('#ask').scrollWidth <= $('#ask').clientWidth && box.right <= innerWidth && box.bottom <= innerHeight;
+    tap($('#askNew'));
+    await until(() => !assistant.items.length);
+    tap($('#askClose'));
+    return (before && !space.defaultPrevented && !position.playing && /Play "Morning Light" at 93 BPM/.test(text) && fits && $('#ask').classList.contains('hidden')) || [before, space.defaultPrevented, position.playing, text, fits].join(' / ');`);
+
   await check('the Sections area has no Next section button (removed in 1.10.0)', `
     return (!$('#nextSectionBtn') && !$$('.sections button, .stage button').some((b) => /^Next section/.test(b.textContent))) || 'a Next section button is still there';`);
 
@@ -1025,6 +1078,7 @@ async function finish(code) {
   } catch { /* closing anyway */ }
   if (fake) fake.kill();
   if (shepherd) shepherd.close();
+  if (claude) claude.close();
   app.exit(code);
 }
 

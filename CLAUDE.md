@@ -327,6 +327,15 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   progress; controller `withProgress`/`showProgress` (`builderProgress` in the snapshot, sent at most every
   150 ms); page `renderProgress` (`#builderProgress` in Session Builder, `#workProgress` over the page while
   it's closed). Tests: `test/arrange.test.ts`, `test/songprep.test.ts`, page check.
+- Assistant (1.25.0; Jeremy: a chat in the corner like Shep in Shepherd; `src/assistant.ts`, `src/assistanttools.ts`,
+  ws actions `assistant*`, page `#ask`): Claude (`claude-opus-5-6`, `@anthropic-ai/sdk`) with only Ablecon's own
+  tools. A tool is either `read` or `propose`; a proposal's text is written by Ablecon, runs only after Yes, and is
+  proposed again after Yes (different text = not done). Never while Live plays or Oh CRAP! is in use; no tools for
+  playback, Oh CRAP! or files. The conversation is only ever added to (thinking blocks are tied to it), and every
+  tool call gets a result, also after Stop. Key in `claude.json` (mode 600), last 4 characters to the page; an API
+  key, because Anthropic doesn't allow apps to sign in with a Claude plan. Only for pages on this Mac
+  (`onThisMac`: address, Host and Origin). `ABLECON_CLAUDE_URL`/`ABLECON_CLAUDE_KEY` for testing. Tests:
+  `test/assistant.test.ts` with `test/fake-claude.mjs`, three page checks. Not yet tried with the real Claude.
 - Section loops, six looks (per device; **Ableton** is the default), outdated Remote Script warning,
   phone layout.
 - One-click updates (`src/update.ts`, `app/main.js`): newer GitHub release found at launch and every 6 h,
