@@ -10,7 +10,6 @@ import { Controller } from './controller.ts';
 import { LiveClient } from './liveClient.ts';
 import { APP_VERSION } from './version.ts';
 import { EnvelopeCache, Waveforms } from './waveform.ts';
-import { KeyDetector } from './keydetect.ts';
 import { keyFile, ShepherdSync } from './shepherd.ts';
 import { levelSessions } from './levels.ts';
 import { setSavedSetFolders } from './arrange.ts';
@@ -88,11 +87,7 @@ async function dispatch(c: Controller, cmd: Command, shepherd: ShepherdSync): Pr
     case 'shepherdKey': return shepherd.setKey(typeof cmd.apiKey === 'string' ? cmd.apiKey : null);
     case 'shepherdRefresh':
       await shepherd.refresh();
-      return c.applyShepherd(shepherd.match, true); // asked for by hand: also about keys that were kept
-    case 'shepherdAnswer': {
-      const change = Array.isArray(cmd.change) ? (cmd.change as Array<{ songId?: unknown; semitones?: unknown }>) : [];
-      return c.answerShepherd(change.map((x) => ({ songId: String(x?.songId), semitones: Number(x?.semitones) })), Array.isArray(cmd.keep) ? cmd.keep.map(String) : []);
-    }
+      return c.applyShepherd(shepherd.match, true);
     case 'refresh': return c.refresh();
     case 'mute': return c.setMute(n(cmd.track), String(cmd.name ?? ''), Boolean(cmd.muted));
     case 'solo': return c.setSolo(n(cmd.track), String(cmd.name ?? ''), Boolean(cmd.soloed));
@@ -140,17 +135,6 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     new EnvelopeCache(opts.waveformDir ?? path.join(path.dirname(opts.setlistPath), 'ablecon-waveforms')),
     () => broadcast({ type: 'state', state: snapshot() }),
   );
-  const keys = new KeyDetector(
-    live,
-    path.join(opts.waveformDir ?? path.join(path.dirname(opts.setlistPath), 'ablecon-waveforms'), 'keys.json'),
-    () => {
-      broadcast({ type: 'state', state: snapshot() });
-      // A key heard in the stems may change how far Shepherd's key is from the song's.
-      if (controller.shepherdMatch) void controller.applyShepherd(controller.shepherdMatch).catch(() => {});
-    },
-    () => controller.position.playing,
-  );
-  controller.heardKey = (id) => keys.get(id);
   const shepherd = new ShepherdSync({
     keyFile: keyFile(opts.setlistPath),
     envKey: opts.shepherdKey ?? process.env.ABLECON_SHEPHERD_KEY ?? null,
@@ -162,7 +146,6 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   controller.shepherdStatus = () => shepherd.status;
   controller.on('songs', () => {
     void shepherd.rematch().catch(() => {});
-    keys.update(controller.songs.map((s) => ({ id: s.id, start: s.start, end: s.end })), controller.file.settings.sectionsTrack);
     const tempoOf = (id: string) => {
       const e = controller.file.entries.find((x) => x.songId === id);
       return e?.tempo ?? e?.seenTempo ?? controller.position.tempo;

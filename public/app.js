@@ -52,7 +52,8 @@ function tempoTag(row) {
 /** "G", "G → A", or "Key +2" when the song name has no key. */
 function keyLabel(row) {
   const moved = row.semitones !== null && row.semitones !== 0;
-  if (row.originalKey) return moved ? `${row.originalKey} → ${row.playedKey}` : row.originalKey;
+  // The marker's key; with a change that isn't in Live yet, the key it's going to.
+  if (row.originalKey) return row.playedKey !== row.originalKey ? `${row.originalKey} → ${row.playedKey}` : row.originalKey;
   return moved ? `Key ${keyText(row.semitones)}` : '';
 }
 
@@ -67,12 +68,10 @@ function connect() {
       state = msg.state;
       position = state.position;
       render();
-      renderKeysAsk();
     } else if (msg.type === 'position') {
       const was = position.playing;
       position = msg.position;
       renderPosition();
-      if (was !== position.playing) renderKeysAsk();
     } else if (msg.type === 'notice') {
       toast(msg.notice.text, msg.notice.level);
     } else if (msg.type === 'result' && !msg.ok) {
@@ -171,84 +170,18 @@ function renderSetlist() {
   state.rows.forEach((row, i) => list.append(songItem(row, i)));
 }
 
-/** Where the song's key comes from: heard in the stems, or the locator (and whether they agree). */
-function keySourceText(row) {
-  const c = row.keyCheck;
-  if (!c) return '';
-  const live = row.liveTranspose && (c.status === 'differs' || c.status === 'match')
-    ? ` (counting the stems' Transpose in Live, ${keyText(row.liveTranspose)})` : '';
-  return keySourceBase(c).replace(/^(Heard in the stems|Your locator's key, confirmed by the stems)/, (m) => m + live);
-}
-
-function keySourceBase(c) {
-  if (c.status === 'differs') return c.locator ? `Heard in the stems. Your locator says ${c.locator}.` : 'Heard in the stems (the locator has no key).';
-  if (c.status === 'match' && c.played) return `Heard in the stems in ${c.heard}; with the key change it plays in ${c.locator}, as your locator says.`;
-  if (c.status === 'match') return 'Your locator\'s key, confirmed by the stems.';
-  if (c.status === 'unclear') return 'The stems didn\'t make the key clear, so this is your locator\'s key.';
-  if (c.status === 'listening') return 'Listening to the stems for the key…';
-  return '';
-}
-
 /** What the Shepherd tag means for one song. */
 function shepherdText(shep) {
-  if (shep.set) return `Key from Shepherd: ${shep.key} (${shep.plan}).`;
-  return `Shepherd has this song in ${shep.key} (${shep.plan}). Not set here: you kept or changed the key, haven't answered yet, Live is playing, or the song's own key isn't known. Check Shepherd For Keys asks again.`;
+  if (shep.set) return `In Shepherd's key: ${shep.key} (${shep.plan}).`;
+  const why = {
+    'by-hand': 'You changed the key here, so it stays until Shepherd\u2019s key changes.',
+    'no-marker-key': 'The song\u2019s marker has no key in it, so Ablecon can\u2019t tell how far to move it. Add the key it\u2019s in to the marker in Live, like "Song (G)".',
+    'major-minor': 'One of the two is major and the other minor, so Ablecon can\u2019t tell how far to move it. Write the marker\u2019s key the way Shepherd does.',
+    waiting: 'Ablecon changes it when Live stops.',
+    failed: 'Ablecon couldn\u2019t change it. Check Shepherd For Keys tries again.',
+  }[shep.why] || '';
+  return `Shepherd has this song in ${shep.key} (${shep.plan}). ${why}`.trim();
 }
-
-// ---- asking before Shepherd's keys are used ----
-
-const askId = (list) => JSON.stringify(list.map((p) => [p.songId, p.to, p.semitones]));
-let askShown = ''; // the proposals in the popup
-let askLater = ''; // the ones closed without an answer on this device (Esc)
-
-/** The popup before any key from Shepherd is used: only while Live is stopped, and over no other window. */
-function renderKeysAsk() {
-  const box = $('#keysAsk');
-  const list = (state && state.keyProposals) || [];
-  const id = askId(list);
-  if (!list.length || position.playing) {
-    askShown = '';
-    if (box.open) box.close();
-    return;
-  }
-  if (id !== askShown) {
-    // Ticks already made stay when another song's key is worked out meanwhile.
-    const ticks = new Map([...document.querySelectorAll('#keysAskList input')].map((i) => [`${i.dataset.song}|${i.dataset.semitones}`, i.checked]));
-    const p = state.shepherd && state.shepherd.plan;
-    $('#keysAskPlan').textContent = `Shepherd's plan${p ? ` (${[p.serviceType, p.title].filter(Boolean).join(': ')})` : ''} has ${list.length === 1 ? 'a different key for this song' : 'different keys for these songs'}.`;
-    $('#keysAskList').replaceChildren(...list.map((s) => {
-      const was = box.open ? ticks.get(`${s.songId}|${s.semitones}`) : undefined;
-      const from = s.heard ? `Stems recorded in ${s.recorded}, as Ablecon hears them.` : `Counted from your locator's key, ${s.recorded}: Ablecon hasn't heard the key clearly in the stems.`;
-      return el('li', {}, el('label', {},
-        el('input', { type: 'checkbox', checked: was ?? !s.locatorAgrees, 'data-song': s.songId, 'data-semitones': s.semitones, onchange: askButtons }),
-        el('span', { class: 'ka-name' }, s.name),
-        el('span', { class: 'ka-keys' }, `${s.now} (${keyText(s.nowSemitones)}) → ${s.to} (${keyText(s.semitones)})`),
-        el('span', { class: 'ka-why' }, from + (s.locatorAgrees ? ` You transposed it in Live and your locator already says ${s.locator}, so check it by ear.` : ''))));
-    }));
-    askShown = id;
-    askButtons();
-  }
-  if (!box.open && id !== askLater && !document.querySelector('dialog[open]')) box.showModal();
-}
-
-function askButtons() {
-  $('#keysAskGo').disabled = !document.querySelector('#keysAskList input:checked');
-}
-
-function answerKeys(all) {
-  const boxes = [...document.querySelectorAll('#keysAskList input')];
-  const yes = all ? [] : boxes.filter((b) => b.checked);
-  send('shepherdAnswer', {
-    change: yes.map((b) => ({ songId: b.dataset.song, semitones: Number(b.dataset.semitones) })),
-    keep: boxes.filter((b) => !yes.includes(b)).map((b) => b.dataset.song),
-  });
-  askLater = askShown;
-  $('#keysAsk').close();
-}
-$('#keysAskKeep').addEventListener('click', () => answerKeys(true));
-$('#keysAskGo').addEventListener('click', () => answerKeys(false));
-$('#keysAsk').addEventListener('cancel', () => { askLater = askShown; });
-for (const d of document.querySelectorAll('dialog:not(#keysAsk)')) d.addEventListener('close', () => renderKeysAsk());
 
 /** The Shepherd part of Settings. */
 function renderShepherd(s) {
@@ -267,16 +200,15 @@ function renderShepherd(s) {
   const name = [p.serviceType, p.title].filter(Boolean).join(': ');
   let text = `${name}, ${when}: ${p.matched} of ${p.songs} songs are in this Live set.`;
   if (p.notInSet.length) text += ` Not in the set: ${p.notInSet.join(', ')}.`;
-  if (s.waiting) text += ' Ablecon asks about the keys when Live stops.';
+  if (s.waiting) text += ' Keys are set when Live stops.';
   status.textContent = text;
 }
 
 function songItem(row, i) {
   const tags = [];
   const keyTag = keyLabel(row);
-  const differs = row.keyCheck && row.keyCheck.status === 'differs';
   const moved = row.semitones ? `${keyText(row.semitones)} semitones. ` : '';
-  if (keyTag) tags.push(el('span', { class: `tag key${differs ? ' heard' : ''}`, title: (moved + keySourceText(row)) || 'Original key' }, keyTag));
+  if (keyTag) tags.push(el('span', { class: 'tag key', title: moved ? `${moved}Set when the song is chosen, or with Apply.` : 'The key in the song\u2019s marker in Live' }, keyTag));
   const shep = row.missing ? null : row.shepherdKey;
   if (shep) {
     tags.push(el('span', { class: `tag shep${shep.set ? '' : ' off'}`, title: shepherdText(shep) }, shep.set ? 'Shepherd' : `Shepherd ${shep.key}`));
@@ -1161,11 +1093,6 @@ function renderPosition() {
     $('#nowTempo').textContent = bpmText(position.tempo);
     const label = keyLabel(focus);
     $('#nowKey').textContent = label && focus.originalKey ? `Key ${label}` : label;
-    const kc = focus.keyCheck;
-    $('#nowKey').title = keySourceText(focus);
-    if (kc && kc.status === 'differs' && label) {
-      $('#nowKey').append(el('span', { class: 'keynote' }, kc.locator ? ` · locator says ${kc.locator}` : ' · heard in the stems'));
-    }
     if (focus.shepherdKey && focus.shepherdKey.set && label) $('#nowKey').append(el('span', { class: 'keynote' }, ' · from Shepherd'));
     document.querySelectorAll('#sections button').forEach((b) => {
       const s = focus.sections[Number(b.dataset.i)];
@@ -1510,7 +1437,6 @@ $('#shepherdForget').onclick = () => send('shepherdKey', { apiKey: null });
 $('#shepherdCheck').onclick = () => {
   $('#shepherdStatus').textContent = 'Asking Shepherd…';
   toast('Asking Shepherd for its keys…');
-  askLater = ''; // ask on this device again, also about keys that were kept
   send('shepherdRefresh');
 };
 

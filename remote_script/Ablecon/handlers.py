@@ -5,7 +5,7 @@ something JSON-serialisable. Nothing here imports Live modules, so the same
 code runs under the unit tests with a fake Song.
 """
 
-SCRIPT_VERSION = "1.7.0"
+SCRIPT_VERSION = "1.8.0"
 
 # Class name Live reports for its built-in "Pitch" MIDI effect.
 PITCH_DEVICE_CLASS = "MidiPitcher"
@@ -522,8 +522,26 @@ def _track_checked(song, op):
     return track
 
 
+def _rename_marker(song, op):
+    """Give a locator a new name (a song's marker, when its key changes)."""
+    time = _num(op, "time")
+    to = str(op.get("to") or "")
+    if not to.strip():
+        raise RequestError("a marker needs a name")
+    for cue in song.cue_points:
+        if abs(cue.time - time) < 1e-3 and cue.name == op.get("name"):
+            cue.name = to
+            if cue.name != to:
+                raise RequestError("Live didn't rename the marker '%s'" % op.get("name"))
+            return
+    raise RequestError("the marker '%s' was renamed or moved" % op.get("name"))
+
+
 def _apply_op(song, op):
     kind = op.get("kind")
+    if kind == "marker":
+        _rename_marker(song, op)
+        return
     track = _track_checked(song, op)
     if kind == "clip":
         clips = list(track.arrangement_clips)

@@ -244,6 +244,18 @@ class DispatcherTests(unittest.TestCase):
         self.assertEqual(self.song.tracks[5].devices[0].parameters[1].value, 2)
         self.assertEqual(self.song.tracks[3].arrangement_clips[0].pitch_coarse, 0)
 
+    def test_apply_renames_a_marker(self):
+        before = handlers.cue_signature(self.song)
+        ops = [{"kind": "marker", "time": 8, "name": "*Morning Light (G)", "to": "*Morning Light (A)"},
+               {"kind": "marker", "time": 8, "name": "*Morning Light (G)", "to": "x"},
+               {"kind": "marker", "time": 8, "name": "*Morning Light (A)", "to": " "},
+               {"kind": "marker", "name": "x", "to": "y"}]
+        self.song.cue_points[1].name = "*Morning Light (G)"
+        results = request(self.d, "apply", {"ops": ops})["result"]["results"]
+        self.assertEqual([r["ok"] for r in results], [True, False, False, False])
+        self.assertEqual(self.song.cue_points[1].name, "*Morning Light (A)")
+        self.assertNotEqual(handlers.cue_signature(self.song), before)  # Ablecon is told
+
     def test_mixer_and_mute(self):
         tracks = request(self.d, "mixer")["result"]["tracks"]
         self.assertEqual(len(tracks), 6)

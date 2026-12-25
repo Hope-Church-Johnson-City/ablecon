@@ -21,7 +21,8 @@ test('older Remote Scripts are recognised', () => {
   assert.equal(isOlderScript(EXPECTED_SCRIPT_VERSION), false);
   assert.equal(isOlderScript('1.5.0'), true, '1.5.0 has no track outputs (added in 1.6.0)');
   assert.equal(isOlderScript('1.6.0'), true, '1.6.0 has no faders (added in 1.7.0)');
-  assert.equal(isOlderScript('1.7.0'), false);
+  assert.equal(isOlderScript('1.7.0'), true, "1.7.0 can't rename markers (added in 1.8.0)");
+  assert.equal(isOlderScript('1.8.0'), false);
   assert.equal(isOlderScript('2.0.0'), false);
   assert.equal(isOlderScript(null), false, 'unknown: no warning');
 });

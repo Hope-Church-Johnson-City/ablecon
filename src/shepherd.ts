@@ -2,14 +2,15 @@
 //
 // Ablecon reads the service plans around today with its connected-app key (scope services:read; see
 // Shepherd's Settings → Connected apps and its developer guide, /docs/integration-api.md), picks the
-// plan whose songs best match the songs in the open Live set, and gives each of those songs the key
-// Shepherd has for that service. Only while Live is stopped, and only when Shepherd's key for a song
-// is new to Ablecon: a key changed by hand afterwards stays until Shepherd's key changes again.
+// plan whose songs best match the songs in the open Live set, and compares the key in each song's
+// marker (the key it plays in) with the one Shepherd has for that service. Where they differ, the song
+// moves by the difference and its marker gets the new key. Only while Live is stopped; a key changed by
+// hand in Ablecon stays until Shepherd's key changes again.
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { keyName, splitKey, type MusicalKey } from './keys.ts';
-import type { ShepherdMark } from './types.ts';
+import type { HandKey, ShepherdMark } from './types.ts';
 
 export const SHEPHERD_URL = 'https://shepherd.hopejc.org';
 /**
@@ -119,43 +120,54 @@ export function pickPlan(plans: ShepherdPlan[], songs: SetSong[], now = new Date
 
 // ---- deciding each song's key --------------------------------------------------------------
 
-export type { ShepherdMark };
-
-export interface SongKeyState {
-  id: string;
-  // The key the stems were recorded in (heard, else the locator's): Ablecon's key change sets the clips'
-  // Transpose counting from it.
-  original: MusicalKey | null;
-  semitones: number | null; // what's set now
-  mark: ShepherdMark | null;
-  liveTranspose?: number; // the clips' Transpose in Live when Ablecon has no key change for the song
+/**
+ * How far to move a song whose marker says `marker` to be in Shepherd's key. 0 when it's there: the
+ * same key, the same root with "m" left out on one side (A / Am), or a relative (Em / G). Null when one
+ * is major and the other minor any other way: that could mean two different things, so it isn't guessed.
+ */
+export function keyMove(marker: MusicalKey, shepherd: MusicalKey): number | null {
+  if (marker.minor === shepherd.minor) return semitonesBetween(marker, shepherd);
+  if (marker.pitch === shepherd.pitch || semitonesBetween(marker, shepherd) === 0) return 0;
+  return null;
 }
 
 export type KeyDecision =
-  | { id: string; do: 'set'; semitones: number | null; mark: ShepherdMark }
-  | { id: string; do: 'keep'; why: 'same' | 'by-hand' | 'no-key' | 'unknown-key' };
+  | { do: 'move'; semitones: number; key: string }
+  | { do: 'keep'; why: 'same' | 'by-hand' | 'no-key' | 'no-marker-key' | 'major-minor' };
 
 /**
- * For one song: set the key when Shepherd's key is new to Ablecon, or when Ablecon's own last
- * change was worked out from a key the song turned out not to be in (the stems were heard since).
- * A change made by hand after Ablecon's stays.
+ * For one song: `marker` is the key in its marker, which is the key it plays in. When Shepherd has
+ * another, the song moves by the difference, unless its key was changed by hand in Ablecon since
+ * Shepherd's last change. Nothing is worked out from the audio.
  */
-export function decideKey(song: SongKeyState, shepherdKey: string | null): KeyDecision {
+export function decideKey(marker: MusicalKey | null, hand: HandKey | null, shepherdKey: string | null): KeyDecision {
   const target = parseKey(shepherdKey);
-  if (!target) return { id: song.id, do: 'keep', why: 'no-key' };
-  if (!song.original) return { id: song.id, do: 'keep', why: 'unknown-key' };
-  const key = keyName(target);
-  const from = keyName(song.original);
-  const prev = song.mark;
-  if (prev && prev.key === key) {
-    if ((song.semitones ?? 0) !== prev.semitones) return { id: song.id, do: 'keep', why: 'by-hand' };
-    if (prev.from === from) return { id: song.id, do: 'keep', why: 'same' };
-  }
-  const semitones = semitonesBetween(song.original, target);
-  // Nothing to move and nothing moved (in Ablecon or in Live): leave the song alone (null), but
-  // remember Shepherd's key. Clips transposed in Live by hand are set back to the recorded key (0).
-  const value = semitones === 0 && (song.semitones ?? 0) === 0 && !song.liveTranspose ? song.semitones : semitones;
-  return { id: song.id, do: 'set', semitones: value, mark: { key, from, semitones } };
+  if (!target) return { do: 'keep', why: 'no-key' };
+  if (!marker) return { do: 'keep', why: 'no-marker-key' };
+  const semitones = keyMove(marker, target);
+  if (semitones === 0) return { do: 'keep', why: 'same' };
+  if (hand && hand.to === keyName(marker) && (hand.key === null || hand.key === keyName(target))) return { do: 'keep', why: 'by-hand' };
+  if (semitones === null) return { do: 'keep', why: 'major-minor' };
+  return { do: 'move', semitones, key: keyName(target) };
+}
+
+/**
+ * The Transpose that moves stems now at `now` by `move`: of the ones an octave apart (all the same key),
+ * the one nearest the recording, so stems never drift far from how they were made.
+ */
+export function newTranspose(now: number, move: number): number {
+  return [now + move, now + move - 12, now + move + 12]
+    .sort((a, b) => Math.abs(a) - Math.abs(b) || Math.abs(a - now) - Math.abs(b - now) || a - b)[0];
+}
+
+/**
+ * Before 1.24.0 Ablecon moved the clips and left the marker alone. Where the marker still names the key
+ * Ablecon counted from, and the clips are exactly where Ablecon put them, the marker is that much
+ * behind: the change it needs. Otherwise 0: the marker is right.
+ */
+export function markerNamesRecording(marker: MusicalKey | null, transpose: number, old: ShepherdMark | undefined): number {
+  if (!marker || !old || !old.semitones || transpose !== old.semitones) return 0;
+  return keyName(marker) === old.from ? old.semitones : 0;
 }
 
 // ---- talking to Shepherd -------------------------------------------------------------------

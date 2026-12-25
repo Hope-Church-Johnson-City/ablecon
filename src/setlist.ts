@@ -2,8 +2,8 @@
 // JSON file, separate from the Live set, so reordering never edits the set.
 
 import { promises as fs } from 'node:fs';
-import { keyName, transposeKey } from './keys.ts';
-import type { EndOfSong, SetlistEntry, SetlistFile, SetlistSettings, ShepherdMark, Song, RemovedSection, SwapRecord, RemovedSong, SongPlace } from './types.ts';
+import { keyLabel, transposeKey } from './keys.ts';
+import type { EndOfSong, SetlistEntry, SetlistFile, SetlistSettings, HandKey, Song, RemovedSection, SwapRecord, RemovedSong, SongPlace } from './types.ts';
 
 export const DEFAULT_SETTINGS: SetlistSettings = { endOfSong: 'stop', noKeyTag: '[nokey], click, guide', sectionsTrack: 'Sections', jumpBars: 2 };
 const JUMP_BARS = [1, 2, 4];
@@ -103,24 +103,22 @@ export function setSemitones(file: SetlistFile, songId: string, semitones: unkno
   return updateEntry(file, songId, { semitones: validateSemitones(semitones) });
 }
 
-/** A key set from Shepherd: the key change, and what Ablecon did (so a later change by hand stays). */
-export function setShepherdKey(file: SetlistFile, songId: string, semitones: number | null, mark: ShepherdMark): SetlistFile {
-  return updateEntry(file, songId, { semitones: validateSemitones(semitones), shepherd: mark });
+/** A key change that's in Live: over, or (songs with Pitch devices) kept, since every song sets those. */
+export function setApplied(file: SetlistFile, songId: string, applied: number | null): SetlistFile {
+  const next = updateEntry(file, songId, { semitones: applied });
+  return { ...next, entries: next.entries.map((e) => {
+    if (e.songId !== songId) return e;
+    const { applied: _was, ...rest } = e;
+    return applied === null ? rest : { ...rest, applied };
+  }) };
 }
 
-/**
- * Forget key changes from Shepherd that nobody said yes to for this set, so the stems stay as they are
- * in Live: those made before Ablecon asked (1.23.0), and those kept with a song that's new to this set
- * (`known`: the songs it had), which may be another recording or already transposed in Live. A key set by
- * hand stays. (Christmas Eve 2026: What a Beautiful Name, at -1 in Live, would have been put back to 0.)
- */
-export function dropUnasked(file: SetlistFile, known: Set<string>): SetlistFile {
-  return { ...file, entries: file.entries.map((e) => {
-    if (!e.shepherd || e.semitones === null || e.semitones !== e.shepherd.semitones) return e;
-    if (e.shepherd.asked && known.has(e.songId)) return e;
-    const { shepherd: _mark, ...rest } = e;
-    return { ...rest, semitones: null };
-  }) };
+/** Remember (or with null forget) that a song's key was changed by hand. */
+export function setHandKey(file: SetlistFile, songId: string, hand: HandKey | null): SetlistFile {
+  const { [songId]: _was, ...others } = file.handKeys ?? {};
+  const handKeys = hand ? { ...others, [songId]: hand } : others;
+  const { handKeys: _all, ...rest } = file;
+  return Object.keys(handKeys).length ? { ...rest, handKeys } : rest;
 }
 
 /** Remember the tempo Live plays a song at, so the set length is right even with tempo automation. */
@@ -221,7 +219,7 @@ export interface SetlistRow extends SetlistEntry {
   missing: boolean;
   originalKey: string | null; // e.g. "G", from the locator name
   stopAtEnd: boolean; // ends at a STOP marker (false: plays straight on into the next song)
-  playedKey: string | null; // originalKey moved by semitones, e.g. "A
+  playedKey: string | null; // originalKey once the key change waiting is in Live, e.g. "A
   start: number | null;
   end: number | null;
   sections: Song['sections'];
@@ -230,7 +228,8 @@ export interface SetlistRow extends SetlistEntry {
   swappedFrom: SwapRecord | null; // the song this one was swapped in for (Session Builder), if remembered
 }
 
-export function setlistRows(file: SetlistFile, songs: Song[], liveTempo: number): { rows: SetlistRow[]; totalSeconds: number } {
+/** `base`: the Transpose each song has in Live, which its marker's key counts already. */
+export function setlistRows(file: SetlistFile, songs: Song[], liveTempo: number, base: (songId: string) => number = () => 0): { rows: SetlistRow[]; totalSeconds: number } {
   const byId = new Map(songs.map((s) => [s.id, s]));
   let total = 0;
   const rows = file.entries.map((entry): SetlistRow => {
@@ -240,8 +239,9 @@ export function setlistRows(file: SetlistFile, songs: Song[], liveTempo: number)
     if (!song) return { ...entry, missing: true, stopAtEnd: true, originalKey: null, playedKey: null, start: null, end: null, sections: [], seconds: null, removed, swappedFrom };
     const seconds = songSeconds(song, entry.tempo ?? entry.seenTempo ?? liveTempo);
     total += seconds;
-    const originalKey = song.key ? keyName(song.key) : null;
-    const playedKey = song.key ? keyName(transposeKey(song.key, entry.semitones ?? 0)) : null;
+    const move = entry.semitones === null ? 0 : entry.semitones - base(entry.songId);
+    const originalKey = song.key ? keyLabel(song.key, song.keyEnd) : null;
+    const playedKey = song.key ? keyLabel(transposeKey(song.key, move), song.keyEnd && transposeKey(song.keyEnd, move)) : null;
     return { ...entry, missing: false, stopAtEnd: song.stopAtEnd, originalKey, playedKey, start: song.start, end: song.end, sections: song.sections, seconds, removed, swappedFrom };
   });
   return { rows, totalSeconds: total };

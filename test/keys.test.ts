@@ -26,3 +26,15 @@ test('transposes and spells keys the usual way', () => {
   assert.equal(keyName(transposeKey(splitKey('x (Em)').key!, 4)), 'G#m');
   assert.equal(keyName(transposeKey(g, 12)), 'G');
 });
+
+test('a song that changes key: both keys are read, and move together', async () => {
+  const { keyLabel, moveKeyInName } = await import('../src/keys.ts');
+  const s = splitKey('Joy to the World (Unspeakable Joy) (B-Db)');
+  assert.equal(s.title, 'Joy to the World (Unspeakable Joy)');
+  assert.equal(keyLabel(s.key!, s.keyEnd), 'B-Db');
+  assert.equal(splitKey('Song (Am - Bm)').keyEnd!.minor, true);
+  assert.equal(moveKeyInName('*Joy (Live) (B-Db)', 1), '*Joy (Live) (C-D)');
+  assert.equal(moveKeyInName('Oceans (Bm)', -2), 'Oceans (Am)');
+  assert.equal(moveKeyInName('Doxology (All Praise)', 2), null, 'no key: nothing to rename');
+  assert.equal(splitKey('Song (A-Team)').key, null);
+});

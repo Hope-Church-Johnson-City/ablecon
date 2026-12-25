@@ -14,7 +14,8 @@ export interface Section {
 export interface Song {
   id: string; // stable key used by the setlist file
   name: string; // title, without a "(G)" key suffix
-  key: { pitch: number; minor: boolean } | null; // original key written in the locator name
+  key: { pitch: number; minor: boolean } | null; // the key written in the locator name: the key the song plays in
+  keyEnd?: { pitch: number; minor: boolean }; // "(B-Db)": the key it ends in, for a song that changes key
   start: number; // beats
   end: number; // beats
   stopAtEnd: boolean; // ends at a STOP/-- marker; otherwise playback runs on into whatever follows
@@ -25,31 +26,27 @@ export interface SetlistEntry {
   songId: string;
   name: string; // last known song name, for display when the song goes missing
   tempo: number | null; // BPM, null = leave Live's tempo alone
-  semitones: number | null; // -12..12, null = leave pitch alone
+  // The Transpose the stems should have, -12..12. Null: as they are in the set, which is also how a key
+  // change ends once it's in Live (the marker names the new key), except in songs with Pitch devices.
+  semitones: number | null;
+  applied?: number; // songs with Pitch devices: the change that's in Live, which the marker's key counts
   seenTempo?: number | null; // tempo Live reported near the song's start (tempo automation), for timing
-  shepherd?: ShepherdMark; // the key Ablecon last set from Shepherd (src/shepherd.ts)
 }
 
-/** What Ablecon last did for a song because of Shepherd's key for a service. */
+/**
+ * A song's key changed by hand in Ablecon while Shepherd has another: it stays until Shepherd's key
+ * changes (see decideKey in shepherd.ts). Kept with the Live set.
+ */
+export interface HandKey {
+  key: string | null; // Shepherd's key then, e.g. "Bb" (null: there was no plan to compare with)
+  to: string; // the key chosen by hand, e.g. "A"
+}
+
+/** What versions before 1.24.0 kept with a song about Shepherd's key (see markerNamesRecording). */
 export interface ShepherdMark {
-  key: string; // Shepherd's key, e.g. "Bb"
-  from: string; // the key the song was in then, e.g. "B"
-  semitones: number; // the key change that gives Shepherd's key
-  asked?: true; // made since 1.23.0, when Ablecon began asking before changing a key (see dropUnasked)
-}
-
-/** A key change Shepherd's plan asks for, waiting for a yes on the page (nothing is changed before). */
-export interface KeyProposal {
-  songId: string;
-  name: string;
-  recorded: string; // the key the stems were recorded in
-  heard: boolean; // from the stems (false: from the locator's name)
-  now: string; // the key it plays in now, and the change that gives it
-  nowSemitones: number;
-  to: string; // Shepherd's key, and the change that gives it
+  key: string;
+  from: string; // the key the song counted from then
   semitones: number;
-  locator: string | null; // the key in the locator's name
-  locatorAgrees: boolean; // transposed in Live by hand, and the locator already names Shepherd's key
 }
 
 /** A section taken out of a song by Session Builder, remembered so it can be put back. */
@@ -110,6 +107,8 @@ export interface SetlistFile {
   removed?: Record<string, RemovedSection[]>; // by song id: sections taken out of this set's songs
   swaps?: SwapRecord[]; // songs swapped for others in this set (newest last)
   removedSongs?: RemovedSong[]; // songs taken out of this set (newest last)
+  handKeys?: Record<string, HandKey>; // by song id: keys changed by hand in Ablecon
+  markersChecked?: true; // markers from before 1.24.0 were looked at (see markerNamesRecording)
 }
 
 export interface Position {
@@ -157,6 +156,7 @@ export interface TrackInfo {
 
 export type KeyOp =
   | { kind: 'clip'; track: number; trackName: string; clip: number; start: number; pitch: number }
+  | { kind: 'marker'; time: number; name: string; to: string } // the song's marker gets the new key
   | { kind: 'param'; track: number; trackName: string; device: number; param: number; value: number };
 
 // What the Remote Script's "mixer" method reports for each track.

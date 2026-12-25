@@ -52,9 +52,10 @@ export function liveTranspose(song: Pick<Song, 'start' | 'end'>, tracks: TrackIn
 
 /**
  * Work out every change needed to put `song` in `semitones`.
- * A clip belongs to a song when it starts inside the song's range.
+ * A clip belongs to a song when it starts inside the song's range. With `from` (the Transpose the song
+ * has now), every clip moves by the difference, so one that's set apart from the others stays apart.
  */
-export function planKey(song: Pick<Song, 'start' | 'end'>, semitones: number, tracks: TrackInfo[], noKeyTag: string, sectionsTrack = ''): KeyPlan {
+export function planKey(song: Pick<Song, 'start' | 'end'>, semitones: number, tracks: TrackInfo[], noKeyTag: string, sectionsTrack = '', from: number | null = null): KeyPlan {
   const plan: KeyPlan = { semitones, clipOps: [], deviceOps: [], clipsInKey: 0, devicesInKey: 0, warnings: [] };
   const sectionsName = sectionsTrack.trim().toLowerCase();
   for (const track of tracks) {
@@ -76,10 +77,11 @@ export function planKey(song: Pick<Song, 'start' | 'end'>, semitones: number, tr
         plan.warnings.push(`"${clip.name}" on ${track.name} is not warped and can't be transposed. Turn on Warp for it.`);
         continue;
       }
-      if (clip.pitch === semitones) {
+      const pitch = from === null || typeof clip.pitch !== 'number' ? semitones : clip.pitch + semitones - from;
+      if (clip.pitch === pitch) {
         plan.clipsInKey++;
       } else {
-        plan.clipOps.push({ kind: 'clip', track: track.index, trackName: track.name, clip: clip.index, start: clip.start, pitch: semitones });
+        plan.clipOps.push({ kind: 'clip', track: track.index, trackName: track.name, clip: clip.index, start: clip.start, pitch });
       }
     }
     if (track.isMidi) {
