@@ -108,9 +108,9 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 .list-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .list-btns { display: flex; gap: 8px; }
 .setlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-/* The round icon on the line between two songs: how one goes into the next. It takes no room in the list. */
-.setlist { --icon-x: 57px; --icon-r: 13px; --cut-r: 18px; } /* the icon's middle, its size, and the cut-out around it */
-.trans { height: 0; margin: -3px 0; padding-left: calc(var(--icon-x) - var(--icon-r)); display: flex; align-items: center; position: relative; z-index: 1; pointer-events: none; }
+/* The round icon on the line between two songs: how one goes into the next (Edit mode). */
+.setlist { --icon-x: 57px; --icon-r: 13px; --cut-r: 18px; --half: 10px; } /* the icon's middle, its size, the cut-out around it, and half the space between the boxes */
+.trans { height: calc(2 * var(--half) - 12px); padding-left: calc(var(--icon-x) - var(--icon-r)); display: flex; align-items: center; position: relative; z-index: 1; pointer-events: none; }
 .trans .badge { flex: 0 0 auto; display: grid; place-items: center; position: relative; width: calc(2 * var(--icon-r)); height: calc(2 * var(--icon-r)); min-width: 0; min-height: 0; margin: 0; padding: 0; border-radius: 50%; border: 1.5px solid var(--bg); background: var(--bg); color: var(--text); pointer-events: auto; }
 .trans .badge svg { width: 17px; height: 17px; display: block; }
 .trans.to-link .badge, .trans.to-continue .badge { border-color: var(--go); color: var(--go); }
@@ -121,9 +121,9 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 .song { --edge: var(--line); position: relative; }
 .song.cued { --edge: var(--accent); }
 .song.current { --edge: var(--go); }
-.song:has(+ .trans)::after, .trans + .song::before { content: ''; position: absolute; left: calc(var(--icon-x) - var(--cut-r) - 1px); width: calc(2 * var(--cut-r)); height: calc(var(--cut-r) - 3px); pointer-events: none; }
-.song:has(+ .trans)::after { bottom: -1px; background: radial-gradient(circle at 50% calc(100% + 3px), var(--panel) calc(var(--cut-r) - 1.5px), var(--edge) calc(var(--cut-r) - 1px), var(--edge) calc(var(--cut-r) - 0.5px), transparent var(--cut-r)); }
-.trans + .song::before { top: -1px; background: radial-gradient(circle at 50% -3px, var(--panel) calc(var(--cut-r) - 1.5px), var(--edge) calc(var(--cut-r) - 1px), var(--edge) calc(var(--cut-r) - 0.5px), transparent var(--cut-r)); }
+.song:has(+ .trans)::after, .trans + .song::before { content: ''; position: absolute; left: calc(var(--icon-x) - var(--cut-r) - 1px); width: calc(2 * var(--cut-r)); height: calc(var(--cut-r) - var(--half)); pointer-events: none; }
+.song:has(+ .trans)::after { bottom: -1px; background: radial-gradient(circle at 50% calc(100% + var(--half)), var(--panel) calc(var(--cut-r) - 1.5px), var(--edge) calc(var(--cut-r) - 1px), var(--edge) calc(var(--cut-r) - 0.5px), transparent var(--cut-r)); }
+.trans + .song::before { top: -1px; background: radial-gradient(circle at 50% calc(-1 * var(--half)), var(--panel) calc(var(--cut-r) - 1.5px), var(--edge) calc(var(--cut-r) - 1px), var(--edge) calc(var(--cut-r) - 0.5px), transparent var(--cut-r)); }
 /* The menu an icon opens. */
 .trans-menu { position: fixed; z-index: 30; width: min(300px, calc(100vw - 16px)); padding: 6px; background: var(--panel); border: 1px solid var(--muted); border-radius: var(--radius); box-shadow: 0 8px 28px rgb(0 0 0 / 0.45); }
 .trans-menu button { display: grid; grid-template-columns: 24px 1fr 18px; align-items: center; gap: 2px 10px; width: 100%; padding: 10px; border-color: transparent; background: transparent; text-align: left; }

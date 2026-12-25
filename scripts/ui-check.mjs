@@ -1143,7 +1143,7 @@ async function main() {
     box.hidePopover();
     box.append(...kept);
     return (closed === nothing && shown === nothing && Math.abs(low - 20) < 2 && middle < 2) || [closed, shown, low, middle].join(' / ');`);
-  await check('a round icon on the line between two songs shows how one goes into the next, the boxes cut out around it; not in Edit; nothing is covered', `
+  await check('a round icon on the line between two songs shows how one goes into the next, the boxes cut out around it; only in Edit; nothing is covered', `
     const items = () => $$('#setlist .trans');
     const badge = (i) => items()[i].querySelector('.badge');
     const problems = [];
@@ -1168,6 +1168,8 @@ async function main() {
       }
     });
     if (editing) tap($('#editBtn'));
+    if (items().length) problems.push('shown outside Edit');
+    tap($('#editBtn'));
     if (items().length !== 2) problems.push('icons: ' + items().length);
     const look = document.documentElement.dataset.look;
     for (const l of ['live', 'stage', 'blackout', 'daylight', 'sanctuary', 'compact']) {
@@ -1176,14 +1178,13 @@ async function main() {
     }
     if (look) document.documentElement.dataset.look = look; else delete document.documentElement.dataset.look;
     tap($('#editBtn'));
-    if (items().length) problems.push('shown in Edit');
-    tap($('#editBtn'));
     return problems.length === 0 || problems.join(' / ');`);
   await check('a tap on that icon opens a menu; nothing changes until Stop or AutoLink is picked; a tap elsewhere only closes it', `
     const badge = (i) => $$('#setlist .trans')[i].querySelector('.badge');
     const menu = () => $('.trans-menu');
     const problems = [];
     const cued = state.cuedId;
+    if (!editing) tap($('#editBtn'));
     tap(badge(0));
     const m = menu().getBoundingClientRect(), b = badge(0).getBoundingClientRect();
     if (m.left < 0 || m.right > innerWidth || m.top < 0 || m.bottom > innerHeight || (m.top < b.bottom && m.bottom > b.top)) problems.push('badly placed');
@@ -1210,6 +1211,9 @@ async function main() {
     if (menu().querySelector('button') || !/run together in Live/.test(menu().textContent)) problems.push('joined songs');
     tap(badge(1));
     if (menu()) problems.push('a second tap on the icon');
+    tap(badge(0));
+    tap($('#editBtn'));
+    if (menu() || $('#setlist .trans')) problems.push('open after Done');
     if (state.cuedId !== cued) problems.push('a song was chosen');
     return problems.length === 0 || problems.join(' / ');`);
   await check('the prepped songs are looked for again after they couldn\'t be read', `

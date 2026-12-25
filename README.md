@@ -306,8 +306,8 @@ Ablecon only ever stops at a `STOP` (or `--`) marker. Every other boundary is pl
     to the next song in the setlist (or the one you queued), with its tempo and key applied.
   - **Go straight into the next song:** jumps to that song and keeps playing. Its tempo is set at the jump.
   - **Keep playing the arrangement:** Ablecon does nothing at STOP markers; Live plays on as normal.
-- **A song's own ending:** a round icon on the line between two songs shows how the first goes into the second.
-  Tap it and pick from the menu (it isn't shown in Edit). **■ Stop** stops at the STOP and gets
+- **A song's own ending:** press **Edit**. A round icon between two songs shows how the first goes into the second.
+  Tap it and pick from the menu. **■ Stop** stops at the STOP and gets
   the next song ready; **→ AutoLink** goes straight into the next song in the setlist (or the one you queued), its
   first beat right where the STOP is. It's kept for that Live set, wins over the setting above, and never
   changes the set itself. Live is asked for the jump up to 16 beats ahead, so it's on time; the next song's own tempo,

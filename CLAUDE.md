@@ -347,7 +347,7 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
 - Song transitions (1.26.0; Jeremy, from MultiTracks Playback: Stop and AutoLink first; Overlap and Crossfade would have to
   change the saved set, not built): `transitions` per stored set (`setTransition`, `endOfSongFor`: own choice, else Settings'
   `endOfSong`), command `transition`, row `transition` ('stop'/'link'/'flow'/'continue'), page `transitionItem`: round icons on
-  the line between songs like Playback's, in a cut-out of the boxes' borders, in the standard window, not in Edit; a tap opens a menu (all Jeremy). AutoLink asks
+  the line between songs like Playback's, in a cut-out of the boxes' borders, in Edit mode only; a tap opens a menu (all Jeremy, who tried them in the standard window first). AutoLink asks
   the script for `jump_at` at the STOP up to `LINK_AHEAD` beats ahead (`wantedLink`/`syncLink`, kept right on every position:
   queue, order, loop, Next section, Oh CRAP!); `landing` keeps the moment before the next song's start from counting as another
   song (its STOP would stop playback). Jump missed or an old script → the old jump at the STOP. While Oh CRAP! fades out,

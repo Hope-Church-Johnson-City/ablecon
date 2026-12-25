@@ -215,7 +215,7 @@ function renderSetlist() {
   const last = state.rows.findLastIndex((r) => !r.missing);
   state.rows.forEach((row, i) => {
     list.append(songItem(row, i));
-    if (!editing && !row.missing && i < last) list.append(transitionItem(row));
+    if (editing && !row.missing && i < last) list.append(transitionItem(row));
   });
   placeTransMenu(); // still open while the list is drawn again
 }
@@ -235,7 +235,7 @@ const transitionIcon = (t) => {
 
 /**
  * The round icon on the line between two songs (as in MultiTracks Playback): how the first goes into
- * the second. A tap opens a menu to choose. In the standard window only, not in Edit mode (Jeremy).
+ * the second. A tap opens a menu to choose. In Edit mode only (Jeremy).
  */
 function transitionItem(row) {
   const t = TRANSITIONS[row.transition] || TRANSITIONS.stop;
@@ -270,7 +270,7 @@ function openTransMenu(row) {
   (box.querySelector('[aria-checked="true"]') || box.querySelector('button'))?.focus({ preventScroll: true });
 }
 
-/** Under its icon, or above it when there's no room; closed when the icon is gone (Edit, another set). */
+/** Under its icon, or above it when there's no room; closed when the icon is gone (Done, another set). */
 function placeTransMenu() {
   if (!transMenu) return;
   const badge = transBadge(transMenu.songId);
