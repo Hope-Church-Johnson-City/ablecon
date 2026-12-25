@@ -1125,6 +1125,24 @@ async function main() {
     box.blur();
     $('#builder').close();
     return (off && focus && open && top && still && !openSwaps.size) || [off, focus, open, top, still].join(' / ');`);
+  await check('the box for messages is never seen while it is empty, before or after showing over a dialog; a message sits at the bottom', `
+    const box = $('#toasts');
+    const kept = [...box.children];
+    const seen = () => { const r = box.getBoundingClientRect(); const c = getComputedStyle(box); return [r.height, c.borderTopWidth, c.paddingTop, c.backgroundColor].join(' '); };
+    const nothing = '0 0px 0px rgba(0, 0, 0, 0)';
+    box.replaceChildren();
+    if (box.matches(':popover-open')) box.hidePopover();
+    const closed = seen();
+    toast('Hello');
+    const r = box.lastChild.getBoundingClientRect();
+    const low = innerHeight - r.bottom;
+    const middle = Math.abs((r.left + r.right) / 2 - innerWidth / 2);
+    box.replaceChildren();
+    box.showPopover();
+    const shown = seen();
+    box.hidePopover();
+    box.append(...kept);
+    return (closed === nothing && shown === nothing && Math.abs(low - 20) < 2 && middle < 2) || [closed, shown, low, middle].join(' / ');`);
   await check('the prepped songs are looked for again after they couldn\'t be read', `
     const real = sessionsList;
     const row = state.rows[0];
