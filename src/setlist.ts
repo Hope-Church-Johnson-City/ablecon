@@ -4,7 +4,7 @@
 import { promises as fs } from 'node:fs';
 import { keyLabel, transposeKey } from './keys.ts';
 import { songIdFor } from './locators.ts';
-import type { EndOfSong, SetlistEntry, SetlistFile, SetlistSettings, HandKey, Song, RemovedSection, SwapRecord, RemovedSong, SongPlace, Transition } from './types.ts';
+import type { EndOfSong, SetlistEntry, SetlistFile, SetlistSettings, HandKey, Song, RemovedSection, SwapRecord, RemovedSong, JoinRecord, SongPlace, Transition } from './types.ts';
 
 export const DEFAULT_SETTINGS: SetlistSettings = { endOfSong: 'stop', noKeyTag: '[nokey], click, guide', sectionsTrack: 'Sections', jumpBars: 2 };
 const JUMP_BARS = [1, 2, 4];
@@ -179,6 +179,22 @@ export function parseRemovedSong(raw: unknown): RemovedSong | null {
   const song = place(r.song);
   if (!song) return null;
   return { id: r.id, name: r.name, backup: r.backup, before: place(r.before), song, after: place(r.after), removedAt: typeof r.removedAt === 'string' ? r.removedAt : '' };
+}
+
+/** The songs joined at their Ending in this set (an empty list forgets them). */
+export function setJoins(file: SetlistFile, joins: JoinRecord[]): SetlistFile {
+  const out: SetlistFile = { ...file, joins };
+  if (!joins.length) delete out.joins;
+  return out;
+}
+
+/** A saved join, or null when it isn't one. */
+export function parseJoin(raw: unknown): JoinRecord | null {
+  const r = raw as Partial<JoinRecord> | null;
+  if (!r || typeof r !== 'object' || typeof r.name !== 'string' || typeof r.backup !== 'string') return null;
+  const { cut, stop, next } = r;
+  if (!Number.isFinite(cut) || !Number.isFinite(stop) || !Number.isFinite(next) || !(cut! < stop! && stop! <= next!)) return null;
+  return { name: r.name, backup: r.backup, cut: cut!, stop: stop!, next: next! };
 }
 
 /** The songs swapped in this set (an empty list forgets them). */

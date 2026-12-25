@@ -91,6 +91,15 @@ export interface SwapRecord {
   swappedAt: string; // ISO time
 }
 
+/** A song joined to the next one at its Ending (Session Builder): what was cut off is in `backup`, at these beats. */
+export interface JoinRecord {
+  name: string; // the first song
+  backup: string; // the set as it was before, kept in its Backup folder
+  cut: number; // where its Ending started
+  stop: number; // its STOP
+  next: number; // where the next song started
+}
+
 /** What happens at a song's STOP, chosen for that song: stop, or go straight into the next song (AutoLink). */
 export type Transition = 'stop' | 'link';
 
@@ -110,6 +119,7 @@ export interface SetlistFile {
   removed?: Record<string, RemovedSection[]>; // by song id: sections taken out of this set's songs
   swaps?: SwapRecord[]; // songs swapped for others in this set (newest last)
   removedSongs?: RemovedSong[]; // songs taken out of this set (newest last)
+  joins?: JoinRecord[]; // songs joined to the next one at their Ending in this set
   handKeys?: Record<string, HandKey>; // by song id: keys changed by hand in Ablecon
   shepherdMoved?: Record<string, string>; // by song id: the key Ablecon moved it to because Shepherd said so
   transitions?: Record<string, Transition>; // by song id, chosen for this set (missing: as Settings says)

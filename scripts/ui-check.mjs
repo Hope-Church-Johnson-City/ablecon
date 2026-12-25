@@ -1152,7 +1152,7 @@ async function main() {
     if (items().length !== 2) problems.push('rows: ' + items().length);
     if (items()[0].textContent !== '■StopStops at the end and gets the next song ready.') problems.push(items()[0].textContent);
     const flow = items()[1].querySelector('button');
-    if (flow.disabled || !flow.querySelector('svg') || !/Runs togetherThe next song sits right on the end/.test(items()[1].textContent)) problems.push('joined songs');
+    if (flow.disabled || !flow.querySelector('svg') || !/Runs togetherThe next song starts at the end of this one/.test(items()[1].textContent)) problems.push('joined songs');
     const look = document.documentElement.dataset.look;
     for (const l of ['live', 'stage', 'blackout', 'daylight', 'sanctuary', 'compact']) {
       document.documentElement.dataset.look = l;

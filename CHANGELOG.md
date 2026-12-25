@@ -6,9 +6,13 @@ Deck setup, and a MAJOR version changes something you'll need to redo or reinsta
 
 ## 1.27.0
 
-- **Runs together, in the menu between two songs** (press **Edit**): the chain puts the next song right on the end of this one in
+- **Runs together, in the menu between two songs** (press **Edit**): the chain starts the next song at this one's Ending in
   Live, the same as **Join** in Session Builder. On two songs that already run together, pick **Stop** to put a STOP back between
   them (**Separate**). It asks first, needs Live stopped and the set saved, and keeps the set as it was in its Backup folder.
+- **Join now starts the next song at the beginning of the first song's Ending** (it was at the end of it), with the first song's
+  stems ringing on underneath, the way Build Sundays does it. Separating the two puts the Ending back exactly: its section name,
+  click, guide and tempo, and the same gap.
+- **Fixed:** Join and Separate could refuse, or leave a clip behind, when a Guide clip started a tiny bit before its song.
 
 ## 1.26.0
 

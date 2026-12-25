@@ -353,7 +353,10 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   song (its STOP would stop playback). Jump missed or an old script → the old jump at the STOP. While Oh CRAP! fades out,
   AutoLink waits. 1.27.0 (Jeremy: "the same as how session builder puts the song on the end of the song before it"): the menu's
   **Runs together** (chain) is `sessionChange(next, 'join')`, and Stop on a joined pair is `separateSong(next, true)` (`separate(id, stop)`
-  also sets the song before to 'stop'); only for songs next to each other in Live (`nextInLive`). Tests: `test/transitions.test.ts`, page checks.
+  also sets the song before to 'stop'); only for songs next to each other in Live (`nextInLive`).
+  Join starts the next song at the first one's Ending (Jeremy; as Build Sundays; `src/joinsong.ts`: `endingOf`, else `musicEnds`): Sections, click
+  and guide are cut there, stems ring on. `joins` per stored set remembers the backup and beats, and Separate (`unjoinXml`) puts the Ending back
+  exactly (12/27 and Christmas Eve sets: identical, also twice). Clips up to 1e-3 beats before a song are that song's. Tests: `test/joinsong.test.ts`. Tests: `test/transitions.test.ts`, page checks.
 - The review before 1.25.1 (each with a test; keep):
   - Every change of the saved set is written by `replaceSet` (`src/arrange.ts`): re-reads the file and asks
     `playing()` just before the rename, `opened: false` instead of an error when Live didn't open it. Two saved

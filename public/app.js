@@ -223,7 +223,7 @@ function renderSetlist() {
 const TRANSITIONS = {
   stop: { icon: '■', name: 'Stop', text: 'Stops at the end and gets the next song ready.' },
   link: { icon: '→', name: 'AutoLink', text: 'Goes straight into the next song, with no gap.' },
-  flow: { chain: true, name: 'Runs together', text: 'The next song sits right on the end of this one in Live.' },
+  flow: { chain: true, name: 'Runs together', text: 'The next song starts at the end of this one in Live.' },
   continue: { icon: '→', name: 'Keeps playing', text: 'Live plays on past the STOP (Settings: When a song ends).' },
 };
 const CHAIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 8.5H8a3.5 3.5 0 0 0 0 7h2.5M13.5 8.5H16a3.5 3.5 0 0 1 0 7h-2.5M9 12h6"/></svg>';
@@ -243,7 +243,7 @@ function transitionChoices(row) {
   const next = nextInLive(row);
   const together = next && nextInList(row) === next;
   return [{ k: 'stop' }, { k: 'link' }, together
-    ? { k: 'flow', text: 'Puts the next song right on the end of this one in Live (Join).' }
+    ? { k: 'flow', text: 'Starts the next song at this one\u2019s Ending in Live (Join).' }
     : { k: 'flow', off: true, text: 'Only when the two are next to each other in Live. Move them in Session Builder first.' }];
 }
 
@@ -650,7 +650,7 @@ function sessionChange(row, what) {
     return;
   }
   const words = {
-    join: `Let “${row.name}” follow straight on from the song before it? The STOP between them goes, and “${row.name}” starts where that song's music ends (its stems ring on into it).`,
+    join: `Let “${row.name}” follow straight on from the song before it? The STOP between them goes, and “${row.name}” starts where that song's Ending starts, with its stems ringing on underneath (or, without an Ending, where its music ends). The Ending's section name, click and guide give way; they come back if you separate the two.`,
     up: `Move “${row.name}” one place earlier in the set?`,
     down: `Move “${row.name}” one place later in the set?`,
     remove: `Take “${row.name}” out of the set? Its clips, locators and tempo go, and the songs after it move up. Its tracks stay, empty. Ablecon remembers it, so you can put it back.`,

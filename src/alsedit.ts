@@ -15,6 +15,8 @@ export interface SeparateOptions {
   gapBeats?: number; // at least this much silence between the STOP and the second song (default 8)
   barBeats?: number; // the shift is whole bars of this many beats, so bar lines stay where they were (default 4)
   stopName?: string; // default "STOP"
+  stopAt?: number; // exactly here, instead of after the first song's longest stem
+  shift?: number; // exactly this far, instead of whole bars after the gap
 }
 
 export interface SeparateReport {
@@ -100,7 +102,7 @@ export function separateXml(xml: string, opts: SeparateOptions): { xml: string; 
       const open = stack.pop();
       if (!open) continue;
       if (clip && open === clip.tag) {
-        const startsAfter = clip.time.value >= at - eps;
+        const startsAfter = clip.time.value >= at - 1e-3; // (a clip can start a hair before its song)
         if (startsAfter) {
           clipTimes.push(clip.time);
           if (clip.start) clipTimes.push(clip.start);
@@ -182,9 +184,9 @@ export function separateXml(xml: string, opts: SeparateOptions): { xml: string; 
   // ---- how far ----------------------------------------------------------------------------
   // After the first song's longest stem (stems end a hair past the beat: round to it).
   const end = Math.max(at, ...tails.map((t) => t.end));
-  const stopAt = Math.abs(end - Math.round(end * 4) / 4) < 1e-3 ? Math.round(end * 4) / 4 : end;
+  const stopAt = opts.stopAt ?? (Math.abs(end - Math.round(end * 4) / 4) < 1e-3 ? Math.round(end * 4) / 4 : end);
   const bar = opts.barBeats ?? 4;
-  const shift = Math.ceil((stopAt - at + (opts.gapBeats ?? 8)) / bar - eps) * bar;
+  const shift = opts.shift ?? Math.ceil((stopAt - at + (opts.gapBeats ?? 8)) / bar - eps) * bar;
 
   // ---- second pass: the edits ---------------------------------------------------------------
   const edits: Edit[] = [];
