@@ -337,3 +337,23 @@ export async function putBackOpenSet(
     return { als: gzipSync(Buffer.from(plan.xml, 'utf8')), report: plan };
   }, opts);
 }
+
+/**
+ * Undo: the saved set open in Live (`file`) back to exactly how it was, byte for byte, from the copy kept
+ * in its Backup folder before a change. The set as it is now is kept there too, so nothing is lost.
+ */
+export async function restoreOpenSet(
+  open: OpenSet,
+  file: string,
+  backup: string,
+  opts: RewriteOptions = {},
+): Promise<{ file: string; backup: string; report: null }> {
+  let old: Buffer;
+  try {
+    old = await fs.readFile(backup);
+    readArrangement(gunzipSync(old).toString('utf8'));
+  } catch {
+    throw new Error(`the set as it was (${path.basename(backup)}) isn't in the Backup folder any more, or can't be read, so this can't be undone`);
+  }
+  return rewriteOpenSet(open, () => ({ als: old, report: null }), { ...opts, files: async () => [file], maxAgeDays: Infinity });
+}

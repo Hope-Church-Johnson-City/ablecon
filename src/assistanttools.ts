@@ -82,15 +82,55 @@ export function assistantTools(d: ToolDeps): AssistantTool[] {
     if (s.position.playing) throw new Error('Live is playing. Nothing can be changed until it stops.');
     if (s.panic.phase !== 'idle') throw new Error('Oh CRAP! is in use. Nothing can be changed until it\'s done.');
   };
+  // ---- undo: the changes made from here, last first (kept until Ablecon quits) ----
+  interface Undo {
+    what: string; // the change, as its card said it
+    /** Going back, or null when it's already back the way it was. */
+    back: () => Promise<Proposal | null>;
+  }
+  const undos: Undo[] = [];
+  /** Which set is open, by its tracks and songs: a fader or key is only put back in the set it was changed in. */
+  const openSetIs = () => JSON.stringify([c.tracks.map((t) => [t.index, t.name, t.parents]), rows().map((r) => [r.songId, r.start])]);
+  /** A change made in Live itself (not in the saved file): remembered even if it only got part of the way. */
+  const undoable = (p: Proposal, back: () => Promise<Proposal | null>): Proposal => ({
+    ...p,
+    run: async () => {
+      const set = openSetIs();
+      undos.push({
+        what: p.title,
+        back: async () => {
+          await c.refreshTracks();
+          if (openSetIs() !== set) throw new Error(`"${p.title}" can't be undone from here: the songs or tracks in Live aren't the same as when it was done.`);
+          return back();
+        },
+      });
+      return p.run();
+    },
+  });
   const inLive = () => {
     if (!c.snapshot().connected) throw new Error('Ablecon isn\'t connected to Live. Open the set in Live first.');
     quiet();
   };
   /** Changes the saved set, then waits for Live to open it again so the next look is at the new set. */
-  const reopening = (title: string, job: () => Promise<void>): Proposal => ({
-    title, detail: REOPENS,
+  const reopening = (title: string, job: () => Promise<void>, undo?: { detail: string }): Proposal => ({
+    title, detail: undo?.detail ?? REOPENS,
     run: async () => {
       await job();
+      const was = c.lastSetChange;
+      if (was && !undo) {
+        undos.push({
+          what: title,
+          back: async () => {
+            const since = await c.setSince(was);
+            if (since === 'back') return null;
+            return reopening(`Undo: ${title}`, () => c.restoreSet(was, title), {
+              detail: `${since === 'same'
+                ? 'The set goes back to exactly how it was before that.'
+                : 'The set goes back to exactly how it was before that. It has been saved in Live since, so anything else changed after it goes too.'} ${REOPENS}`,
+            });
+          },
+        });
+      }
       const again = await new Promise<boolean>((resolve) => {
         const read = () => { clearTimeout(timer); resolve(true); };
         const timer = setTimeout(() => { c.off('songs', read); resolve(false); }, d.reopenMs ?? 60_000);
@@ -198,7 +238,7 @@ export function assistantTools(d: ToolDeps): AssistantTool[] {
             removedSections: r.removed.map((x) => ({ id: x.id, name: x.name })),
             swappedInFor: r.swappedFrom?.oldName ?? null, shepherdKey: r.shepherdKey,
           })),
-          removedSongs: s.removedSongs, warnings: s.warnings,
+          removedSongs: s.removedSongs, warnings: s.warnings, canUndo: undos.map((u) => u.what).reverse(),
           shepherdPlan: s.shepherd ? { state: s.shepherd.state, message: s.shepherd.message, plan: s.shepherd.plan } : null,
         };
       },
@@ -269,18 +309,32 @@ export function assistantTools(d: ToolDeps): AssistantTool[] {
         const move = keyMove(from, to);
         if (move === null) throw new Error(`${keyName(from)} to ${keyName(to)} is major against minor: ask which key is meant.`);
         if (move === 0) throw new Error(`"${r.name}" is already in ${keyName(to)}`);
-        const target = newTranspose(r.semitones ?? r.liveTranspose ?? 0, move);
-        return {
+        const was = r.semitones ?? r.liveTranspose ?? 0;
+        const target = newTranspose(was, move);
+        const putIn = async (semitones: number) => {
+          await c.setKey(r.songId, semitones);
+          await c.applyKeyNow(r.songId);
+          const now = c.snapshot().rows.find((x) => x.songId === r.songId);
+          if (now?.key?.error) throw new Error(now.key.error);
+          return now;
+        };
+        return undoable({
           title: `Change "${r.name}" from ${keyName(from)} to ${keyName(to)}`,
           detail: `Its stems move ${move > 0 ? 'up' : 'down'} ${Math.abs(move)} semitone${Math.abs(move) === 1 ? '' : 's'} and its marker gets the new key. Save the set in Live to keep it.`,
           run: async () => {
-            await c.setKey(r.songId, target);
-            await c.applyKeyNow(r.songId);
-            const now = c.snapshot().rows.find((x) => x.songId === r.songId);
-            if (now?.key?.error) throw new Error(now.key.error);
+            const now = await putIn(target);
             return `Done: "${r.name}" is in ${now?.playedKey ?? keyName(to)}. Not saved in Live yet.${now?.key?.warnings.length ? ` Check: ${now.key.warnings.join('; ')}` : ''}`;
           },
-        };
+        }, async () => {
+          await c.readTransposes();
+          const now = c.snapshot().rows.find((x) => x.songId === r.songId);
+          if ((now?.semitones ?? now?.liveTranspose ?? 0) === was) return null;
+          return {
+            title: `Undo: "${r.name}" back from ${now?.playedKey ?? keyName(to)} to ${r.playedKey ?? keyName(from)}`,
+            detail: `Its stems and marker go back to how they were. ${KEEP}`,
+            run: async () => { await putIn(was); return 'Undone. Not saved in Live yet.'; },
+          };
+        });
       }),
     change('change_tempo', 'Changing the tempo',
       'Set the tempo Ablecon plays a song at, or null to go back to the Live set\'s own tempo.',
@@ -290,11 +344,20 @@ export function assistantTools(d: ToolDeps): AssistantTool[] {
         const r = row(input);
         const bpm = input.bpm;
         if (bpm !== null && (typeof bpm !== 'number' || !(bpm >= 20 && bpm <= 999))) throw new Error('bpm must be from 20 to 999, or null');
-        return {
+        const was = r.tempo;
+        const at = (t: number | null) => (t === null ? 'the Live set\'s own tempo' : `${t} BPM`);
+        return undoable({
           title: bpm === null ? `Play "${r.name}" at the Live set's own tempo` : `Play "${r.name}" at ${bpm} BPM`,
           detail: 'Kept in Ablecon\'s setlist; the Live set itself isn\'t changed.',
           run: async () => { await c.setTempo(r.songId, bpm); return 'Done.'; },
-        };
+        }, async () => {
+          const now = c.snapshot().rows.find((x) => x.songId === r.songId)?.tempo ?? null;
+          return now === was ? null : {
+            title: `Undo: "${r.name}" back from ${at(now)} to ${at(was)}`,
+            detail: 'Kept in Ablecon\'s setlist; the Live set itself isn\'t changed.',
+            run: async () => { await c.setTempo(r.songId, was); return 'Undone.'; },
+          };
+        });
       }),
     change('mute_tracks', 'Muting',
       'Mute or unmute tracks or whole groups in the open Live set.',
@@ -309,11 +372,18 @@ export function assistantTools(d: ToolDeps): AssistantTool[] {
         const tracks = ids.map(trackOf).filter((t) => t.muted !== muted);
         if (!tracks.length) throw new Error(`Already ${muted ? 'muted' : 'unmuted'}`);
         const word = muted ? 'Mute' : 'Unmute';
-        return {
+        return undoable({
           title: tracks.length === 1 ? `${word} ${called(tracks[0])}` : `${word} ${nTracks(tracks.length)}`,
           detail: `${tracks.length === 1 ? '' : `${tracks.map(called).join('\n')}\n`}${KEEP}`,
           run: eachTrack(tracks.map((t) => ({ name: called(t), run: () => c.setMute(t.index, t.name, muted) }))),
-        };
+        }, async () => {
+          const back = tracks.filter((t) => (c.tracks.find((x) => trackId(x) === trackId(t))?.muted ?? false) === muted);
+          return back.length ? {
+            title: `Undo: ${muted ? 'unmute' : 'mute'} ${back.length === 1 ? called(back[0]) : nTracks(back.length)}`,
+            detail: `${back.length === 1 ? '' : `${back.map(called).join('\n')}\n`}${KEEP}`,
+            run: eachTrack(back.map((t) => ({ name: called(t), run: () => c.setMute(t.index, t.name, !muted) }))),
+          } : null;
+        });
       }),
     change('solo_tracks', 'Changing solos',
       'Solo or unsolo tracks or whole groups in the open Live set. While anything is soloed, every other track is silent.',
@@ -328,11 +398,18 @@ export function assistantTools(d: ToolDeps): AssistantTool[] {
         const tracks = ids.map(trackOf).filter((t) => (t.soloed ?? false) !== soloed);
         if (!tracks.length) throw new Error(`Already ${soloed ? 'soloed' : 'not soloed'}`);
         const word = soloed ? 'Solo' : 'Unsolo';
-        return {
+        return undoable({
           title: tracks.length === 1 ? `${word} ${called(tracks[0])}` : `${word} ${nTracks(tracks.length)}`,
           detail: `${tracks.length === 1 ? '' : `${tracks.map(called).join('\n')}\n`}${soloed ? 'Every other track is silent until the solo is cleared.' : KEEP}`,
           run: eachTrack(tracks.map((t) => ({ name: called(t), run: () => c.setSolo(t.index, t.name, soloed) }))),
-        };
+        }, async () => {
+          const back = tracks.filter((t) => (c.tracks.find((x) => trackId(x) === trackId(t))?.soloed ?? false) === soloed);
+          return back.length ? {
+            title: `Undo: ${soloed ? 'unsolo' : 'solo'} ${back.length === 1 ? called(back[0]) : nTracks(back.length)}`,
+            detail: `${back.length === 1 ? '' : `${back.map(called).join('\n')}\n`}${KEEP}`,
+            run: eachTrack(back.map((t) => ({ name: called(t), run: () => c.setSolo(t.index, t.name, !soloed) }))),
+          } : null;
+        });
       }),
     change('set_levels', 'Moving the faders',
       'Move faders in the open Live set to levels in dB. For "3 dB down", work the new level out from the one in get_tracks. If a fader is at −∞ and the person says "up a bit", ask what level.',
@@ -354,15 +431,26 @@ export function assistantTools(d: ToolDeps): AssistantTool[] {
           const t = l?.track === 'master' ? null : trackOf(l?.track);
           const now = t ? t.volume : c.masterVolume;
           if (!now) throw new Error(`${t ? called(t) : 'The master'} has no fader Ablecon can move`);
-          return { id: l?.track, index: t?.index ?? -1, track: t?.name ?? 'Master', name: t ? called(t) : 'the master', now: decibels(now), db: db ?? -Infinity };
+          return { id: l?.track, index: t?.index ?? -1, track: t?.name ?? 'Master', name: t ? called(t) : 'the master', value: now.value, now: decibels(now), db: db ?? -Infinity };
         });
         once(levels.map((l) => l.id));
         const from = (l: (typeof levels)[number]) => `from ${say(l.now)} to ${say(l.db)}`;
-        return {
+        return undoable({
           title: levels.length === 1 ? `Move ${levels[0].name} ${from(levels[0])}` : `Move ${levels.length} faders`,
           detail: `${levels.length === 1 ? '' : `${levels.map((l) => `${l.name}: ${from(l)}`).join('\n')}\n`}${KEEP}`,
           run: eachTrack(levels.map((l) => ({ name: l.name, run: () => setLevel(l.index, l.track, l.db) }))),
-        };
+        }, async () => {
+          // Back to the very same fader position, not just the same reading.
+          const back = levels.flatMap((l) => {
+            const now = l.index === -1 ? c.masterVolume : c.tracks.find((t) => t.index === l.index)?.volume;
+            return now && Math.abs(now.value - l.value) > 1e-6 ? [{ ...l, from: decibels(now) }] : [];
+          });
+          return back.length ? {
+            title: `Undo: ${back.length === 1 ? `${back[0].name} back from ${say(back[0].from)} to ${say(back[0].now)}` : `${back.length} faders back`}`,
+            detail: `${back.length === 1 ? '' : `${back.map((l) => `${l.name}: from ${say(l.from)} to ${say(l.now)}`).join('\n')}\n`}${KEEP}`,
+            run: eachTrack(back.map((l) => ({ name: l.name, run: () => c.setVolume(l.index, l.track, l.value) }))),
+          } : null;
+        });
       }),
     change('set_outputs', 'Changing the outputs',
       'Change where tracks\' audio goes (Live\'s Audio To) in the open Live set.',
@@ -386,16 +474,26 @@ export function assistantTools(d: ToolDeps): AssistantTool[] {
           const to = can.get(String(o?.to ?? '').trim().toLowerCase());
           if (!to) throw new Error(`${name} can't go to "${String(o?.to)}". ${can.size ? `It can go to: ${[...can.keys()].join(', ')}.` : 'It has no audio output to change.'}`);
           const now = t ? t.output : c.masterOutput;
-          return { id: o?.track, index: t?.index ?? -1, track: t?.name ?? 'Master', name, to, from: outputLabel(now, external()), into: outputLabel(to as { type: string; channel: string }, external()) };
+          return { id: o?.track, index: t?.index ?? -1, track: t?.name ?? 'Master', name, to, was: now, from: outputLabel(now, external()), into: outputLabel(to as { type: string; channel: string }, external()) };
         });
         once(all.map((o) => o.id));
         const moves = all.filter((o) => o.from !== o.into);
         if (!moves.length) throw new Error('Already going there');
-        return {
+        return undoable({
           title: moves.length === 1 ? `Send ${moves[0].name} to ${moves[0].into}` : `Change ${moves.length} outputs`,
           detail: `${moves.length === 1 ? `It goes to ${moves[0].from} now. ` : `${moves.map((o) => `${o.name}: ${o.from} → ${o.into}`).join('\n')}\n`}${KEEP}`,
           run: eachTrack(moves.map((o) => ({ name: o.name, run: () => c.setOutput(o.index, o.track, o.to.type, o.to.channel) }))),
-        };
+        }, async () => {
+          const back = moves.flatMap((o) => {
+            const now = outputLabel(o.index === -1 ? c.masterOutput : c.tracks.find((t) => t.index === o.index)?.output, external());
+            return now !== o.from && o.was?.type ? [{ ...o, was: o.was, now }] : [];
+          });
+          return back.length ? {
+            title: `Undo: ${back.length === 1 ? `${back[0].name} back from ${back[0].now} to ${back[0].from}` : `${back.length} outputs back`}`,
+            detail: `${back.length === 1 ? '' : `${back.map((o) => `${o.name}: ${o.now} → ${o.from}`).join('\n')}\n`}${KEEP}`,
+            run: eachTrack(back.map((o) => ({ name: o.name, run: () => c.setOutput(o.index, o.track, o.was.type!, o.was.type === external() ? o.was.channel : null) }))),
+          } : null;
+        });
       }),
     change('change_song', 'Changing the set',
       'Change where a song is in the open set. earlier / later: one place. remove: take it out (it can be put back). join: let it run straight on from the song before. separate: put a STOP before a song that runs on from another. gap_longer / gap_shorter: one bar more or less silence before it.',
@@ -473,6 +571,19 @@ export function assistantTools(d: ToolDeps): AssistantTool[] {
         const r = row(input);
         if (!r.swappedFrom) throw new Error(`"${r.name}" wasn't swapped in`);
         return reopening(`Swap "${r.name}" back for "${r.swappedFrom.oldName}"`, () => c.swapBack(r.songId));
+      }),
+    change('undo_last', 'Undoing it',
+      'Undo the last change made to the open set from this chat, so it\'s how it was before: any key, tempo, mute, solo, level, output, song, section or swap change. Song, section and swap changes go back to an exact copy of the set. Call it again to undo the one before that. get_set lists what can be undone (canUndo, last first). Use this, not an opposite change, whenever the person wants something back the way it was. A prep or a Sunday build can\'t be undone: it only made new files, which the person can move to the Trash.',
+      schema(),
+      async () => {
+        inLive();
+        while (undos.length) {
+          const last = undos[undos.length - 1];
+          const p = await last.back();
+          if (p) return { ...p, run: async () => { const said = await p.run(); undos.splice(undos.indexOf(last), 1); return said; } };
+          undos.pop(); // already back the way it was
+        }
+        throw new Error('There\'s nothing to undo: no change made from here since Ablecon was opened is still in place. Each change of songs or sections also left the set as it was in its Backup folder.');
       }),
     change('prep_song', 'Prepping the song',
       'Prep a new download into a song session, with its levels set, saved next to its MultiTrack.als. Never saves over a session. Preview it first and use the suggested name unless the person wants another.',

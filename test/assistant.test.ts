@@ -4,13 +4,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { WebSocket } from 'ws';
 import type { AssistantView } from '../src/assistant.ts';
 import { assistantTools } from '../src/assistanttools.ts';
+import { restoreOpenSet, rewriteOpenSet } from '../src/arrange.ts';
+import { readArrangement } from '../src/alsedit.ts';
 import { onThisMac, startServer } from '../src/server.ts';
 import { FakeLive, demoSet } from './fakeLive.ts';
 import { drive, finishedSunday, referenceSet, songs } from './multitracks-fixtures.ts';
@@ -378,9 +380,203 @@ test('mixer changes that make no sense are refused before anything is asked, and
   } finally { await t.done(); }
 });
 
+/** The fake Live's set saved as a file, and Session Builder's changes really made to it: found, backed up,
+ * written and opened again in the fake Live (what each change does to the set is made up). */
+async function saved(t: Awaited<ReturnType<typeof setup>>) {
+  t.fake.set.tracks = t.fake.set.tracks.slice(0, 2); // audio only
+  await t.c.refresh();
+  const xml = () => `<?xml version="1.0" encoding="UTF-8"?>
+<Ableton>
+	<LiveSet>
+		<Tracks>${t.fake.set.tracks.map((tr) => `
+			<AudioTrack Id="${tr.index}">
+				<Name><EffectiveName Value="${tr.name}" /></Name>
+				<ArrangerAutomation><Events>${tr.clips.map((c) => `
+					<AudioClip Id="${c.index}" Time="${c.start}"><CurrentStart Value="${c.start}" /><CurrentEnd Value="${c.end}" /><PitchCoarse Value="${c.pitch}" /></AudioClip>`).join('')}
+				</Events></ArrangerAutomation>
+			</AudioTrack>`).join('')}
+		</Tracks>
+		<Locators><Locators>${t.fake.set.cues.map((c, i) => `
+			<Locator Id="${i}"><Time Value="${c.time}" /><Name Value="${c.name}" /></Locator>`).join('')}
+		</Locators></Locators>
+	</LiveSet>
+</Ableton>`;
+  const file = path.join(t.dir, 'Sunday.als');
+  const save = () => writeFile(file, gzipSync(xml()));
+  await save();
+  let clock = Date.now();
+  let extra = 0;
+  const opts = () => ({
+    files: async () => [file], now: new Date((clock += 1000)),
+    open: async (f: string) => {
+      const a = readArrangement(gunzipSync(await readFile(f)).toString('utf8'));
+      t.fake.set.cues = a.locators.map((l) => ({ name: l.name, time: l.time }));
+      for (const tr of t.fake.set.tracks) tr.clips = a.clips.filter((c) => c.track === tr.name).map((c, index) => ({ index, name: `c${index}`, start: c.start, end: c.end, isAudio: true, warping: true, pitch: c.pitch }));
+      setTimeout(() => void t.c.refresh(), 100);
+    },
+  });
+  // Each change leaves the set different: one more clip at the end.
+  const change = async (open: never) => ({ copied: 0, ...await rewriteOpenSet(open, (als) => {
+    const at = 1000 + ++extra;
+    const text = gunzipSync(als).toString('utf8').replace('</Events>', `<AudioClip Id="${at}" Time="${at}"><CurrentStart Value="${at}" /><CurrentEnd Value="${at + 1}" /><PitchCoarse Value="0" /></AudioClip></Events>`);
+    return { als: gzipSync(text), report: {} };
+  }, opts()) });
+  Object.assign(t.c, { changeSet: change, sectionSet: change, swapSet: change, putBackSet: change });
+  t.c.restoreSetFile = (open, f, backup) => restoreOpenSet(open, f, backup, opts());
+  t.c.findSession = async (f) => ({ file: f, song: 'Second' });
+  /** Ask for one change, press Yes, and wait for the answer. */
+  const doIt = async (tool: string, input: unknown = {}) => {
+    t.claude.replies.push({ tools: [[tool, input]] }, { text: 'OK.' });
+    t.say(tool);
+    const q = await t.waitAsked();
+    t.send('assistantAnswer', { question: q.id, yes: true });
+    await until(tool, () => !t.view().busy && !t.asked(), 10_000);
+    const item = t.view().items.findLast((i) => i.who === 'change')!;
+    assert.equal(item.state, 'done', `${tool}: ${t.results()[0].content}`);
+    return q;
+  };
+  const refused = async (tool: string) => {
+    t.claude.replies.push({ tools: [[tool, {}]] }, { text: 'Refused.' });
+    const n = t.view().items.length;
+    t.say(tool);
+    await until('the refusal', () => t.view().items.length > n + 1 && !t.view().busy);
+    assert.ok(!t.asked());
+    return t.results()[0].content;
+  };
+  return { file, save, doIt, refused };
+}
+
+test('undo: every kind of song and section change goes back to the exact same set, one at a time', async () => {
+  const t = await setup();
+  try {
+    const { file, doIt, refused } = await saved(t);
+    const first = t.id('First');
+    const second = t.id('Second');
+    const row = (id: string) => t.c.snapshot().rows.find((r) => r.songId === id)!;
+    const now = async () => ({
+      bytes: (await readFile(file)).toString('base64'),
+      live: JSON.stringify([t.fake.set.cues, t.fake.set.tracks.map((x) => x.clips.map((c) => [c.start, c.end, c.pitch]))]),
+      remembers: JSON.stringify([t.c.snapshot().rows.map((r) => [r.songId, r.removed, r.swappedFrom, r.tempo]), t.c.snapshot().removedSongs]),
+    });
+    const changes: Array<[string, () => unknown]> = [
+      ['remove_section', () => ({ song: first, section: 1 })],
+      ['repeat_section', () => ({ song: second, section: 0, after: 1 })],
+      ['put_back_section', () => ({ song: first, removed: row(first).removed[0].id })],
+      ['change_song', () => ({ song: second, what: 'earlier' })],
+      ['change_song', () => ({ song: second, what: 'gap_longer' })],
+      ['change_song', () => ({ song: second, what: 'remove' })],
+      ['put_back_song', () => ({ removed: t.c.snapshot().removedSongs[0].id })],
+      ['swap_song', () => ({ song: second, session: '/Songs/Second.als' })],
+      ['swap_back', () => ({ song: second })],
+    ];
+    const before = [];
+    const cards = [];
+    for (const [tool, input] of changes) {
+      before.push(await now());
+      cards.push((await doIt(tool, input())).text);
+      assert.notEqual((await now()).bytes, before.at(-1)!.bytes);
+    }
+    for (let i = changes.length - 1; i >= 0; i--) {
+      const q = await doIt('undo_last');
+      assert.equal(q.text, `Undo: ${cards[i]}`);
+      assert.match(q.detail!, /exactly how it was before that\. Save the set/);
+      assert.deepEqual(await now(), before[i], `after undoing ${cards[i]}`);
+    }
+    assert.match(await refused('undo_last'), /nothing to undo/);
+    assert.equal((await readdir(path.join(t.dir, 'Backup'))).length, changes.length * 2, 'the undone sets are kept too');
+  } finally { await t.done(); }
+});
+
+test('undo: a set saved in Live since says what else goes, and nothing is lost', async () => {
+  const t = await setup();
+  try {
+    const { file, save, doIt } = await saved(t);
+    const before = await readFile(file);
+    await doIt('remove_section', { song: t.id('First'), section: 1 });
+    t.fake.set.tracks[1].clips[0].pitch = 0;
+    t.fake.set.cues.push({ name: 'Extra', time: 70 }); // changed in Live and saved
+    await t.c.refresh();
+    await save();
+    const theirs = await readFile(file);
+    const q = await doIt('undo_last');
+    assert.match(q.detail!, /saved in Live since, so anything else changed after it goes too/);
+    assert.deepEqual(await readFile(file), before);
+    const kept = await Promise.all((await readdir(path.join(t.dir, 'Backup'))).map((f) => readFile(path.join(t.dir, 'Backup', f))));
+    assert.ok(kept.some((b) => b.equals(theirs)), 'the set as they saved it is in the Backup folder');
+  } finally { await t.done(); }
+});
+
+test('undo: refused, with nothing written, when Live has unsaved changes or the backup is gone', async () => {
+  const t = await setup();
+  try {
+    const { file, doIt } = await saved(t);
+    await doIt('remove_section', { song: t.id('First'), section: 1 });
+    const after = await readFile(file);
+    const fails = async (why: RegExp) => {
+      t.claude.replies.push({ tools: [['undo_last', {}]] }, { text: 'OK.' });
+      t.say('Undo that');
+      t.send('assistantAnswer', { question: (await t.waitAsked()).id, yes: true });
+      await until('the answer', () => !t.view().busy && !t.asked());
+      assert.match(t.results()[0].content, why);
+      assert.deepEqual(await readFile(file), after);
+    };
+    t.fake.set.cues[1].time += 1;
+    await fails(/Save the set in Live/);
+    t.fake.set.cues[1].time -= 1;
+    const [backup] = await readdir(path.join(t.dir, 'Backup'));
+    await unlink(path.join(t.dir, 'Backup', backup));
+    await fails(/isn't in the Backup folder any more/);
+  } finally { await t.done(); }
+});
+
+test('undo: keys, tempos, mutes, solos, faders and outputs go back to exactly what they were, last first', async () => {
+  const t = await setup();
+  try {
+    const { doIt, refused } = await saved(t);
+    const first = t.id('First');
+    t.fake.volumes.set(1, 0.3123);
+    t.fake.outputs.set(1, { type: 'Ext. Out', channel: '3/4' });
+    t.fake.muted.add(0);
+    const now = () => JSON.stringify([
+      t.fake.set.cues, t.fake.set.tracks.map((x) => x.clips.map((c) => c.pitch)), [...t.fake.muted], [...t.fake.soloed],
+      t.fake.volumeOf(1), t.fake.volumeOf(-1), t.fake.outputOf(1), t.c.snapshot().rows.map((r) => r.tempo),
+    ]);
+    const changes: Array<[string, unknown]> = [
+      ['change_key', { song: first, key: 'A' }],
+      ['change_key', { song: first, key: 'Bb' }],
+      ['change_tempo', { song: first, bpm: 93 }],
+      ['mute_tracks', { tracks: ['0:Click [nokey]', '1:Keys'], muted: true }],
+      ['solo_tracks', { tracks: ['1:Keys'], soloed: true }],
+      ['set_levels', { levels: [{ track: '1:Keys', db: -6 }, { track: 'master', db: -40 }] }],
+      ['set_outputs', { outputs: [{ track: '1:Keys', to: 'Out 5' }] }],
+    ];
+    const before: string[] = [];
+    for (const [tool, input] of changes) {
+      before.push(now());
+      await doIt(tool, input);
+      assert.notEqual(now(), before.at(-1));
+    }
+    for (let i = changes.length - 1; i >= 0; i--) {
+      const q = await doIt('undo_last');
+      assert.match(q.text, /^Undo: /);
+      assert.equal(now(), before[i], q.text);
+    }
+    assert.match(await refused('undo_last'), /nothing to undo/, 'Click was muted already, so it stays muted');
+    // Put back by hand already: skipped. And never in another set.
+    await doIt('mute_tracks', { tracks: ['1:Keys'], muted: true });
+    await doIt('solo_tracks', { tracks: ['1:Keys'], soloed: true });
+    t.fake.soloed.clear();
+    assert.equal((await doIt('undo_last')).text, 'Undo: unmute Keys');
+    await doIt('mute_tracks', { tracks: ['1:Keys'], muted: true });
+    t.fake.set.tracks[0].name = 'Other';
+    assert.match(await refused('undo_last'), /aren't the same as when it was done/);
+    assert.ok(t.fake.muted.has(1));
+  } finally { await t.done(); }
+});
+
 test('there is no tool that plays, stops, or touches Oh CRAP!, and every tool either looks or asks', () => {
   const tools = assistantTools({ controller: {} } as never);
   assert.deepEqual(tools.map((t) => t.name), ['get_set', 'get_tracks', 'list_prepped_songs', 'list_new_songs', 'preview_prep', 'read_set_email', 'build_progress',
-    'change_key', 'change_tempo', 'mute_tracks', 'solo_tracks', 'set_levels', 'set_outputs', 'change_song', 'put_back_song', 'remove_section', 'repeat_section', 'put_back_section', 'swap_song', 'swap_back', 'prep_song', 'build_sunday']);
+    'change_key', 'change_tempo', 'mute_tracks', 'solo_tracks', 'set_levels', 'set_outputs', 'change_song', 'put_back_song', 'remove_section', 'repeat_section', 'put_back_section', 'swap_song', 'swap_back', 'undo_last', 'prep_song', 'build_sunday']);
   for (const t of tools) assert.equal(Number(!!t.read) + Number(!!t.propose), 1, t.name);
 });

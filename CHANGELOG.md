@@ -9,7 +9,7 @@ Deck setup, and a MAJOR version changes something you'll need to redo or reinsta
 - **An assistant, answered by Claude.** The round button in the bottom right corner opens a chat: ask it to prep
   songs, build Sundays from the pasted email, or change the open set (keys, tempos, songs, sections, swaps,
   mutes, solos, faders, outputs). It
-  shows every change and waits for **Yes** first, does nothing while Live plays, and can't play, stop or use
+  shows every change and waits for **Yes** first, can undo its changes ("undo that" brings back the exact set), does nothing while Live plays, and can't play, stop or use
   Oh CRAP!. It needs an Anthropic API key (Settings → Assistant), and only shows on the Mac Ablecon runs on.
 - **Session Builder is now in the menu bar:** Edit → Session Builder…. The button above the setlist is gone, so
   it's only in the Mac app, not on phones or in a browser.

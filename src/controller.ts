@@ -1,7 +1,9 @@
 // Ties Live, the setlist file and the planning rules together. The web layer
 // calls these methods and listens for "state", "position" and "notice".
 
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import { classify, detectStyle, parseLocators, type SectionClip } from './locators.ts';
 import { barBeats, crossedEnd, endOfSongAction, flowsInto, liveTranspose, nextSectionJumpPoint, planKey, planTempo, sectionIndexAt, songAt, splitKeyPlan } from './planning.ts';
 import * as setlist from './setlist.ts';
@@ -12,7 +14,7 @@ import type { AudioTrackInfo } from './waveform.ts';
 import { bleedTracks, type BleedTrack } from './bleed.ts';
 import { decideKey, markerNamesRecording, newTranspose, parseKey, type PlanMatch, type ShepherdStatus } from './shepherd.ts';
 import { keyLabel, keyName, moveKeyInName, splitKey, transposeKey } from './keys.ts';
-import { changeOpenSet, putBackOpenSet, separateOpenSet, swapOpenSet, type OpenSet, type SeparateResult, sectionOpenSet } from './arrange.ts';
+import { changeOpenSet, putBackOpenSet, separateOpenSet, swapOpenSet, type OpenSet, type SeparateResult, sectionOpenSet, restoreOpenSet } from './arrange.ts';
 import type { Change, RelayoutReport, SongSpan } from './relayout.ts';
 import type { SectionEdit, SectionReport } from './sectionedit.ts';
 
@@ -76,6 +78,22 @@ export interface ControllerEvents {
 
 const STOPPED: Position = { beats: 0, playing: false, tempo: 120, loop: { enabled: false, start: 0, length: 0 } };
 
+/** How to go back to the saved set from before a change (see Controller.restoreSet). */
+export interface SetBefore {
+  file: string; // the set
+  backup: string; // the set as it was, in its Backup folder
+  written: string; // what the change wrote, to tell if it was saved again since
+  setlist: SetlistFile; // what Ablecon had for the set before the change
+}
+
+const fingerprint = async (file: string): Promise<string | null> => {
+  try {
+    return createHash('sha256').update(await readFile(file)).digest('hex');
+  } catch {
+    return null;
+  }
+};
+
 export class Controller extends EventEmitter<ControllerEvents> {
   private readonly live: LiveLink;
   private readonly setlistPath: string;
@@ -127,6 +145,53 @@ export class Controller extends EventEmitter<ControllerEvents> {
   /** Join, Move, Remove and gap changes in the saved set, opened again in Live (tests stand in). */
   changeSet: (open: OpenSet, songs: SongSpan[], change: Change, sectionsTrack: string, step?: Step) => Promise<{ file?: string; backup?: string; report: RelayoutReport }> =
     (open, songs, change, sectionsTrack, step) => changeOpenSet(open, songs, change, { sectionsTrack, step });
+  /** Undoing a change of the saved set, opened again in Live (tests stand in). */
+  restoreSetFile: (open: OpenSet, file: string, backup: string, step?: Step) => Promise<{ file?: string; backup?: string }> =
+    (open, file, backup, step) => restoreOpenSet(open, file, backup, { step });
+  /** The last change of the saved set, for undoing it (null: none, or it wasn't written). */
+  lastSetChange: SetBefore | null = null;
+
+  /** Runs a change of the saved set, and notes how to go back to the set (and setlist) from before it. */
+  private async rewriteSet<T extends { file?: string; backup?: string }>(title: string, job: (step: Step) => Promise<T>): Promise<T> {
+    const setlistWas = this.file;
+    this.lastSetChange = null;
+    const done = await this.withProgress(title, job);
+    if (done.file && done.backup) {
+      const written = await fingerprint(done.file);
+      if (written) this.lastSetChange = { file: done.file, backup: done.backup, written, setlist: setlistWas };
+    }
+    return done;
+  }
+
+  /** The saved set since a change: as the change left it, saved again since, or already as it was before. */
+  async setSince(was: SetBefore): Promise<'same' | 'saved' | 'back'> {
+    const now = await fingerprint(was.file);
+    if (!now) throw new Error(`${setName(was.file)} isn't where it was any more, so this can't be undone`);
+    if (now === await fingerprint(was.backup)) return 'back';
+    return now === was.written ? 'same' : 'saved';
+  }
+
+  /**
+   * Undo: the saved set exactly as it was before a change, and what Ablecon remembers about it (order,
+   * sections and songs taken out, swaps, keys changed by hand). Settings and tempos stay as they are now.
+   */
+  restoreSet(was: SetBefore, what: string): Promise<void> {
+    return this.run(async () => {
+      if (this.position.playing) throw new Error('Stop Live first: undoing opens the set again.');
+      const open = await this.openSet();
+      const done = await this.rewriteSet(`Undoing: ${what}`, (step) => this.restoreSetFile(open, was.file, was.backup, step));
+      const { removed, swaps, removedSongs, handKeys, shepherdMoved, markersChecked } = was.setlist;
+      const now = new Map(this.file.entries.map((e) => [e.songId, e]));
+      await this.save({
+        version: 1, settings: this.file.settings,
+        entries: was.setlist.entries.map((e) => ({ ...e, ...(now.has(e.songId) ? { tempo: now.get(e.songId)!.tempo } : {}) })),
+        ...(removed ? { removed } : {}), ...(swaps ? { swaps } : {}), ...(removedSongs ? { removedSongs } : {}),
+        ...(handKeys ? { handKeys } : {}), ...(shepherdMoved ? { shepherdMoved } : {}), ...(markersChecked ? { markersChecked } : {}),
+      });
+      this.notice('info', `Undone: ${what}. Live is opening ${setName(done.file ?? was.file)} again, exactly as it was before.`);
+    });
+  }
+
   /** What Session Builder is doing now, for its progress bar (null: nothing). */
   builderProgress: BuilderProgress | null = null;
   private progressSent = 0;
@@ -1496,7 +1561,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
         gapMore: `the gap before "${song.name}" is a bar longer`,
         gapLess: `the gap before "${song.name}" is a bar shorter`,
       }[what];
-      const done = await this.withProgress(said.charAt(0).toUpperCase() + said.slice(1), (step) => this.changeSet(open, spans, change, this.file.settings.sectionsTrack, step));
+      const done = await this.rewriteSet(said.charAt(0).toUpperCase() + said.slice(1), (step) => this.changeSet(open, spans, change, this.file.settings.sectionsTrack, step));
       if (what === 'remove' && done.backup) {
         // Remembered, so it can be put back where it was (from the set as it was).
         const rec: RemovedSong = {
@@ -1525,7 +1590,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       if (what === 'remove') {
         if (song.sections.length < 2) throw new Error(`"${section.name}" is the only section of "${song.name}"`);
         const edit: SectionEdit = { do: 'remove', from: section.start, to: section.end };
-        const done = await this.withProgress(`Taking "${section.name}" out of "${song.name}"`, (step) => this.sectionSet(open, edit, names, null, step));
+        const done = await this.rewriteSet(`Taking "${section.name}" out of "${song.name}"`, (step) => this.sectionSet(open, edit, names, null, step));
         const at = section.start - song.start;
         const length = section.end - section.start;
         const kept = (this.file.removed?.[songId] ?? []).map((r) => ({
@@ -1542,7 +1607,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       const target = after === undefined ? null : song.sections[after];
       if (!target) throw new Error('say where the section goes');
       const edit: SectionEdit = { do: 'repeat', from: section.start, to: section.end, at: target.end };
-      const done = await this.withProgress(`Adding another "${section.name}" to "${song.name}"`, (step) => this.sectionSet(open, edit, names, null, step));
+      const done = await this.rewriteSet(`Adding another "${section.name}" to "${song.name}"`, (step) => this.sectionSet(open, edit, names, null, step));
       const at = target.end - song.start;
       const length = section.end - section.start;
       const moved = (this.file.removed?.[songId] ?? []).map((r) => ({ ...r, at: r.at > at + 1e-6 ? r.at + length : r.at }));
@@ -1565,7 +1630,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       const k = songs.findIndex((s) => s.id === songId);
       const spans = songs.map((s) => ({ name: s.name, start: s.start, end: s.end, stopAtEnd: s.stopAtEnd }));
       const open = await this.openSet();
-      const done = await this.withProgress(`Swapping "${song.name}" for "${session.song}"`, (step) => this.swapSet(open, spans, k, { session: session.file, title: session.song }, step));
+      const done = await this.rewriteSet(`Swapping "${song.name}" for "${session.song}"`, (step) => this.swapSet(open, spans, k, { session: session.file, title: session.song }, step));
       const rec: SwapRecord = {
         id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
         oldName: song.name, newName: session.song, backup: done.backup, start: song.start,
@@ -1589,7 +1654,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       const then = [{ name: rec.oldName, start: rec.start, end: rec.next ?? Infinity, stopAtEnd: rec.stopAtEnd }];
       if (rec.next !== null) then.push({ name: '', start: rec.next, end: Infinity, stopAtEnd: true });
       const open = await this.openSet();
-      const done = await this.withProgress(`Swapping "${song.name}" back for "${rec.oldName}"`, (step) => this.swapSet(open, spans, k, { backup: rec.backup, songs: then, index: 0, title: rec.oldName }, step));
+      const done = await this.rewriteSet(`Swapping "${song.name}" back for "${rec.oldName}"`, (step) => this.swapSet(open, spans, k, { backup: rec.backup, songs: then, index: 0, title: rec.oldName }, step));
       await this.save(setlist.setSwaps(this.file, (this.file.swaps ?? []).filter((r) => r !== rec)));
       this.notice('info', `Done: "${rec.oldName}" is back where "${song.name}" was, exactly as it was. Live is opening ${setName(done.file ?? '')} again; the set as it was is in its Backup folder.`);
     });
@@ -1605,7 +1670,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       const spans = songs.map((s) => ({ name: s.name, start: s.start, end: s.end, stopAtEnd: s.stopAtEnd }));
       const then = [rec.before, rec.song, rec.after].filter((x): x is NonNullable<typeof x> => !!x);
       const open = await this.openSet();
-      const done = await this.withProgress(`Putting "${rec.name}" back`, (step) => this.putBackSet(open, spans, { backup: rec.backup, songs: then, index: rec.before ? 1 : 0, title: rec.name }, step));
+      const done = await this.rewriteSet(`Putting "${rec.name}" back`, (step) => this.putBackSet(open, spans, { backup: rec.backup, songs: then, index: rec.before ? 1 : 0, title: rec.name }, step));
       await this.save(setlist.setRemovedSongs(this.file, (this.file.removedSongs ?? []).filter((r) => r !== rec)));
       this.notice('info', `Done: "${rec.name}" is back in the set where it was, exactly as it was. Live is opening ${setName(done.file ?? '')} again; the set as it was is in its Backup folder.`);
     });
@@ -1633,7 +1698,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       if (at > song.end + 1e-6) throw new Error(`"${song.name}" is shorter now than where "${rec.name}" was`);
       const open = await this.openSet();
       const edit: SectionEdit = { do: 'putBack', from: rec.from, to: rec.to, at };
-      const done = await this.withProgress(`Putting "${rec.name}" back in "${song.name}"`, (step) => this.sectionSet(open, edit, this.songLocatorNames(open), rec.backup, step));
+      const done = await this.rewriteSet(`Putting "${rec.name}" back in "${song.name}"`, (step) => this.sectionSet(open, edit, this.songLocatorNames(open), rec.backup, step));
       const length = rec.to - rec.from;
       const rest = list.filter((r) => r !== rec).map((r) => ({ ...r, at: r.at > rec.at + 1e-6 ? r.at + length : r.at }));
       await this.save(setlist.setRemoved(this.file, songId, rest));
@@ -1663,7 +1728,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       if (!before) throw new Error(`"${song.name}" doesn't run straight on from another song.`);
       const open = await this.openSet();
       this.notice('info', `Separating "${before}" and "${song.name}"…`);
-      const done = await this.withProgress(`Separating "${before}" and "${song.name}"`, (step) => this.separateSet(open, song.start, step));
+      const done = await this.rewriteSet(`Separating "${before}" and "${song.name}"`, (step) => this.separateSet(open, song.start, step));
       const r = done.report;
       this.notice('info', `Separated: STOP after "${before}", and "${song.name}" and everything after it ${r.shift} beats later. Live is opening ${setName(done.file)} again; the set as it was is in its Backup folder.`);
     });

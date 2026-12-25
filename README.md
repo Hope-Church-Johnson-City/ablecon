@@ -496,6 +496,12 @@ chorus out of Emmanuel", "Turn the BGVs down 3 dB in every song", or paste the s
   sections; swap songs and swap them back; mute, solo, move faders (in dB) and change outputs, on tracks, groups
   or the master. It uses the same code as **Edit** and **Session Builder**, with the
   same checks and backups, and never saves over a session.
+- **"Undo that"** puts the last change made from the chat back the way it was, and again for the one before it
+  (it asks first, like any change). A song, section or swap change goes back to the exact copy of the set from
+  before it, along with what Ablecon remembers about the set. If the set was saved in Live since, the card says
+  that anything else changed after it goes too; the set as it was just before the undo is kept in the Backup
+  folder either way. Undo is remembered until Ablecon quits, also after **New chat**. Preps and Sunday builds
+  aren't undone: they only make new files.
 - **What it can't do:** play or stop Live, use Oh CRAP!, change anything while Live plays, or touch files any
   other way.
 - **Only on the Mac Ablecon runs on.** Phones and other computers don't get the button.

@@ -332,7 +332,12 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   tools. A tool is either `read` or `propose`; a proposal's text is written by Ablecon, runs only after Yes, and is
   proposed again after Yes (different text = not done). Never while Live plays or Oh CRAP! is in use; no tools for
   playback, Oh CRAP! or files. Mutes, solos, faders (in dB) and outputs (`mute_tracks`, `solo_tracks`, `set_levels`,
-  `set_outputs`; asked for by Jeremy) use the Tracks panel's own calls, on tracks named by "index:name". The conversation is only ever added to (thinking blocks are tied to it), and every
+  `set_outputs`; asked for by Jeremy) use the Tracks panel's own calls, on tracks named by "index:name".
+  `undo_last` (asked for by Jeremy) undoes the chat's changes, last first, until Ablecon quits: every change of
+  the saved set goes through the controller's `rewriteSet`, which notes the file, its backup, what was written
+  and the setlist before (`lastSetChange`); `restoreSet` writes the backup back byte for byte (`restoreOpenSet`,
+  keeping another backup) and restores removed/swaps/removedSongs/handKeys/shepherdMoved and the order. A new
+  kind of set change must use `rewriteSet`; a new in-Live tool must be `undoable`. The conversation is only ever added to (thinking blocks are tied to it), and every
   tool call gets a result, also after Stop. Key in `claude.json` (mode 600), last 4 characters to the page; an API
   key, because Anthropic doesn't allow apps to sign in with a Claude plan. Only for pages on this Mac
   (`onThisMac`: address, Host and Origin). `ABLECON_CLAUDE_URL`/`ABLECON_CLAUDE_KEY` for testing. Tests:
