@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
@@ -421,5 +421,33 @@ test('Session Builder\'s progress bar: shown in the state while a job runs, gone
     assert.equal(controller.snapshot().builderProgress, null, 'cleared when it fails too');
   } finally {
     done();
+  }
+});
+
+test('a set on the Desktop is found though Spotlight leaves it out, and a folder macOS keeps shut is named', async () => {
+  // Spotlight doesn't list what macOS doesn't let Ablecon read (Jeremy, after installing a new version):
+  // looking in the folder itself is what makes macOS ask.
+  const { savedSets, setSavedSetFolders } = await import('../src/arrange.ts');
+  const home = process.env.HOME;
+  const mac = await mkdtemp(path.join(os.tmpdir(), 'ablecon-home-'));
+  const folder = path.join(mac, 'Desktop', 'Christmas Eve Project');
+  const file = path.join(folder, 'Christmas Eve.als');
+  await mkdir(folder, { recursive: true });
+  await writeFile(file, gzipSync(savedSet()));
+  const mine = async (denied: string[]) => (await savedSets(denied)).filter((f) => f.startsWith(mac)); // not this Mac's own sets
+  process.env.HOME = mac;
+  setSavedSetFolders(async () => []);
+  try {
+    assert.deepEqual(await findSavedSet(openSet(), { files: mine }), { file });
+    await chmod(path.join(mac, 'Desktop'), 0);
+    const r = await findSavedSet(openSet(), { files: mine }) as { error: string };
+    assert.match(r.error, /macOS isn't letting Ablecon look in "Desktop".*Files & Folders/);
+    await chmod(path.join(mac, 'Desktop'), 0o755);
+    await chmod(file, 0);
+    assert.match((await findSavedSet(openSet(), { files: mine }) as { error: string }).error, /look in "Christmas Eve Project"/);
+  } finally {
+    await chmod(path.join(mac, 'Desktop'), 0o755);
+    await chmod(file, 0o644);
+    process.env.HOME = home;
   }
 });

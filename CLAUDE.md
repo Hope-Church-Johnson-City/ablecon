@@ -313,7 +313,9 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   left out entirely** (Jeremy: "Dont touch Oh Crap cause it works"): its stop (`panicSelf`) records no song
   and its resume mutes nothing. Tests: `test/bleed.test.ts` (fake Live with a Pad ringing 8 beats into
   the next song), `test/panic.test.ts` (Oh CRAP! resuming into the next song mutes nothing).
-- Any Mac (1.20.1): `savedSets` also walks the MultiTracks folder's Sessions & Temps and Songs
+- Any Mac (1.20.1; 1.25.0: `savedSets` always looks in Desktop/Documents/Music itself, because Spotlight silently leaves
+  out folders macOS hasn't let this build of Ablecon read, and only a real look makes macOS ask; `denied` names
+  them in the error): `savedSets` also walks the MultiTracks folder's Sessions & Temps and Songs
   (`setSavedSetFolders`, set by the server from the Prep config; Spotlight knew 132 of 347 drive sets here);
   `collectAll` uses the project's own copy (RelativePath inside the project) when an outside Path is missing
   instead of flagging it. Built Sundays are self-contained (every sound inside the project: checked 11/29 to

@@ -11,6 +11,9 @@ Deck setup, and a MAJOR version changes something you'll need to redo or reinsta
   mutes, solos, faders, outputs). It
   shows every change and waits for **Yes** first, can undo its changes ("undo that" brings back the exact set), does nothing while Live plays, and can't play, stop or use
   Oh CRAP!. It needs an Anthropic API key (Settings → Assistant), and only shows on the Mac Ablecon runs on.
+- **Fixed: "couldn't find this set saved on this Mac" after installing a new version**, for sets on the Desktop or in
+  Documents. macOS asks again for every new version whether Ablecon may look there; now it gets to ask (press
+  **Allow**), and if a folder is shut, Ablecon says which one and where to turn it on.
 - **Session Builder is now in the menu bar:** Edit → Session Builder…. The button above the setlist is gone, so
   it's only in the Mac app, not on phones or in a browser.
 

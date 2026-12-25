@@ -80,7 +80,12 @@
             "x64"
           ]
         }
-      ]
+      ],
+      "extendInfo": {
+        "NSDesktopFolderUsageDescription": "Ablecon looks here for the saved copy of the set open in Live, to change songs and sections.",
+        "NSDocumentsFolderUsageDescription": "Ablecon looks here for the saved copy of the set open in Live, to change songs and sections.",
+        "NSRemovableVolumesUsageDescription": "Ablecon looks here for the saved copy of the set open in Live, to change songs and sections."
+      }
     },
     "dmg": {
       "title": "Ablecon ${version}",
