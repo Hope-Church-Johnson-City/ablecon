@@ -9,14 +9,14 @@
 
 import { promises as fs } from 'node:fs';
 import { DEFAULT_SETTINGS, parseRemoved, parseRemovedSong, parseSwap, parseSetlistFile, setSettings, validateSemitones, validateTempo } from './setlist.ts';
-import type { OutputPreset, RemovedSection, RemovedSong, SwapRecord, SetlistEntry, SetlistFile, SetlistSettings, ShepherdMark, Song } from './types.ts';
+import type { HandKey, OutputPreset, RemovedSection, RemovedSong, SwapRecord, SetlistEntry, SetlistFile, SetlistSettings, ShepherdMark, Song } from './types.ts';
 
 export interface SongSettings {
   name: string;
   tempo: number | null;
-  semitones: number | null;
+  semitones: number | null; // a key change from before 1.24.0 (now kept with the set: StoredSet.keys)
   seenTempo?: number;
-  shepherd?: ShepherdMark; // the key last set from Shepherd
+  old?: ShepherdMark; // what a version before 1.24.0 did because of Shepherd's key (see migrateKeys)
 }
 
 export interface StoredSet {
@@ -25,7 +25,11 @@ export interface StoredSet {
   legacy?: boolean; // the single shared setlist from before sets were kept apart
   removed?: Record<string, RemovedSection[]>; // sections taken out of this set's songs (Session Builder)
   swaps?: SwapRecord[]; // songs swapped for others in this set (Session Builder)
+  keys?: Record<string, { semitones: number; applied?: number }>; // key changes not in Live yet, or (Pitch devices) set at every cue
   removedSongs?: RemovedSong[]; // songs taken out of this set (Session Builder)
+  handKeys?: Record<string, HandKey>; // keys changed by hand in Ablecon
+  shepherdMoved?: Record<string, string>; // songs moved to Shepherd's key, and that key
+  markersChecked?: true;
 }
 
 export interface StoreFile {
@@ -34,6 +38,7 @@ export interface StoreFile {
   sets: StoredSet[];
   settings: SetlistSettings;
   outputPresets?: OutputPreset[]; // shared by every Live set
+  keysByMarker?: true; // since 1.24.0 a song's key is the one in its marker (see migrateKeys)
 }
 
 const MAX_SETS = 60;
@@ -77,26 +82,30 @@ export function pickSet(store: StoreFile, songs: Song[]): number {
 /** The setlist for stored set `index` (-1: empty), with each song's saved settings. */
 export function activeSetlist(store: StoreFile, index: number): SetlistFile {
   const ids = index >= 0 ? store.sets[index].songIds : [];
-  const file: SetlistFile = { version: 1, entries: ids.map((id) => ({ songId: id, name: store.songs[id]?.name ?? id, tempo: null, semitones: null })), settings: store.settings };
+  const keyOf = (id: string): Pick<SetlistEntry, 'semitones' | 'applied'> =>
+    store.sets[index].keys?.[id] ?? { semitones: store.sets[index].legacy ? store.songs[id]?.semitones ?? null : null };
+  const file: SetlistFile = { version: 1, entries: ids.map((id) => ({ songId: id, name: store.songs[id]?.name ?? id, tempo: null, ...keyOf(id) })), settings: store.settings };
   const removed = index >= 0 ? store.sets[index].removed : undefined;
   if (removed && Object.keys(removed).length) file.removed = removed;
   const swaps = index >= 0 ? store.sets[index].swaps : undefined;
   if (swaps?.length) file.swaps = swaps;
   const removedSongs = index >= 0 ? store.sets[index].removedSongs : undefined;
   if (removedSongs?.length) file.removedSongs = removedSongs;
+  const set = index >= 0 ? store.sets[index] : undefined;
+  if (set?.handKeys && Object.keys(set.handKeys).length) file.handKeys = set.handKeys;
+  if (set?.shepherdMoved) file.shepherdMoved = set.shepherdMoved;
+  if (set?.markersChecked) file.markersChecked = true;
   return withSongSettings(file, store);
 }
 
-/** Give each entry the tempo and key saved for its song (e.g. from another set). */
+/** Give each entry the tempo saved for its song (e.g. from another set). Its key is the set's own: the marker says it. */
 export function withSongSettings(file: SetlistFile, store: StoreFile): SetlistFile {
   const entries = file.entries.map((e): SetlistEntry => {
     const saved = store.songs[e.songId];
     if (!saved) return e;
-    const out: SetlistEntry = { ...e, tempo: saved.tempo, semitones: saved.semitones };
+    const out: SetlistEntry = { ...e, tempo: saved.tempo };
     if (saved.seenTempo !== undefined) out.seenTempo = saved.seenTempo;
     else delete out.seenTempo;
-    if (saved.shepherd) out.shepherd = saved.shepherd;
-    else delete out.shepherd;
     return out;
   });
   return { ...file, entries };
@@ -118,9 +127,10 @@ export function pruneMissing(file: SetlistFile, songs: Song[]): SetlistFile {
 export function commit(store: StoreFile, index: number, file: SetlistFile, now = new Date().toISOString()): { store: StoreFile; index: number } {
   const songs = { ...store.songs };
   for (const e of file.entries) {
-    const s: SongSettings = { name: e.name, tempo: e.tempo, semitones: e.semitones };
+    const s: SongSettings = { name: e.name, tempo: e.tempo, semitones: null };
     if (e.seenTempo != null) s.seenTempo = e.seenTempo;
-    if (e.shepherd) s.shepherd = e.shepherd;
+    const old = store.songs[e.songId]?.old;
+    if (old) s.old = old;
     songs[e.songId] = s;
   }
   let sets = store.sets.slice();
@@ -128,6 +138,11 @@ export function commit(store: StoreFile, index: number, file: SetlistFile, now =
   if (file.removed && Object.keys(file.removed).length) entry.removed = file.removed;
   if (file.swaps?.length) entry.swaps = file.swaps;
   if (file.removedSongs?.length) entry.removedSongs = file.removedSongs;
+  if (file.handKeys && Object.keys(file.handKeys).length) entry.handKeys = file.handKeys;
+  if (file.shepherdMoved) entry.shepherdMoved = file.shepherdMoved;
+  if (file.markersChecked) entry.markersChecked = true;
+  const keys = file.entries.filter((e) => e.semitones !== null).map((e) => [e.songId, { semitones: e.semitones!, ...(e.applied !== undefined ? { applied: e.applied } : {}) }]);
+  if (keys.length) entry.keys = Object.fromEntries(keys);
   if (index >= 0 && index < sets.length) {
     sets[index] = entry;
   } else if (entry.songIds.length > 0) {
@@ -153,7 +168,7 @@ function parseMark(raw: unknown): ShepherdMark | null {
   const m = raw as Partial<ShepherdMark> | null;
   if (!m || typeof m !== 'object' || typeof m.key !== 'string' || typeof m.from !== 'string') return null;
   const semitones = safe(() => validateSemitones(m.semitones));
-  return semitones === null ? null : { key: m.key, from: m.from, semitones, ...(m.asked === true ? { asked: true as const } : {}) };
+  return semitones === null ? null : { key: m.key, from: m.from, semitones };
 }
 
 /** Read either the current format or the single shared setlist from before. */
@@ -183,8 +198,8 @@ export function parseStore(text: string): StoreFile {
     };
     const seen = safe(() => validateTempo(raw.seenTempo));
     if (seen !== null) s.seenTempo = seen;
-    const mark = parseMark(raw.shepherd);
-    if (mark) s.shepherd = mark;
+    const old = parseMark(raw.old ?? (raw as { shepherd?: unknown }).shepherd); // "shepherd" before 1.24.0
+    if (old) s.old = old;
     store.songs[id] = s;
   }
   for (const raw of data.sets) {
@@ -208,8 +223,27 @@ export function parseStore(text: string): StoreFile {
       const swaps = raw.swaps.map(parseSwap).filter((r): r is SwapRecord => !!r);
       if (swaps.length) set.swaps = swaps;
     }
+    if (raw.markersChecked === true) set.markersChecked = true;
+    if (raw.keys && typeof raw.keys === 'object') {
+      const keys: NonNullable<StoredSet['keys']> = {};
+      for (const [id, k] of Object.entries(raw.keys)) {
+        const semitones = safe(() => validateSemitones(k?.semitones));
+        const applied = safe(() => validateSemitones(k?.applied));
+        if (semitones !== null) keys[id] = { semitones, ...(applied !== null ? { applied } : {}) };
+      }
+      if (Object.keys(keys).length) set.keys = keys;
+    }
+    if (raw.shepherdMoved && typeof raw.shepherdMoved === 'object') {
+      const ok = Object.entries(raw.shepherdMoved).filter(([, k]) => typeof k === 'string');
+      if (ok.length) set.shepherdMoved = Object.fromEntries(ok);
+    }
+    if (raw.handKeys && typeof raw.handKeys === 'object') {
+      const ok = Object.entries(raw.handKeys).filter(([, h]) => !!h && typeof h === 'object' && typeof h.to === 'string' && (h.key === null || typeof h.key === 'string'));
+      if (ok.length) set.handKeys = Object.fromEntries(ok.map(([id, h]) => [id, { key: h.key, to: h.to }]));
+    }
     store.sets.push(set);
   }
+  if (data.keysByMarker === true) store.keysByMarker = true;
   const presets = parseOutputPresets(data.outputPresets);
   if (presets.length) store.outputPresets = presets;
   for (const [k, v] of Object.entries(data.settings ?? {})) {
@@ -245,6 +279,22 @@ export function parseOutputPresets(raw: unknown): OutputPreset[] {
     if (name && !out.some((x) => x.name.toLowerCase() === name.toLowerCase())) out.push({ name, outputs });
   }
   return out;
+}
+
+/**
+ * Before 1.24.0 a song's key change was kept with the song and set again in every Live set it was in,
+ * counted from the key it was recorded in. Now the set itself says what key a song is in (the clips and
+ * the marker), so those changes are let go: the clips stay as they are. What Ablecon did because of
+ * Shepherd is kept aside, to put right the markers it left behind (markerNamesRecording).
+ */
+export function migrateKeys(store: StoreFile): StoreFile {
+  if (store.keysByMarker) return store;
+  const songs = Object.fromEntries(Object.entries(store.songs).map(([id, s]) => {
+    const old = s.old && s.old.semitones === s.semitones ? s.old : undefined;
+    const { old: _old, ...rest } = s;
+    return [id, { ...rest, semitones: null, ...(old ? { old } : {}) }];
+  }));
+  return { ...store, songs, keysByMarker: true };
 }
 
 export async function loadStore(path: string): Promise<StoreFile> {

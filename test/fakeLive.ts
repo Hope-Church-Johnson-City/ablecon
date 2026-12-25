@@ -333,12 +333,25 @@ export class FakeLive {
     }
   }
 
+  /** Imitate a Live that refuses to change a clip (its index on its track), or a script without markers (before 1.8.0). */
+  failClip: number | null = null;
+  noMarkers = false;
+
   private apply(op: KeyOp): { ok: boolean; error?: string } {
+    if (op.kind === 'marker') {
+      if (this.noMarkers) return { ok: false, error: "unknown op kind 'marker'" };
+      const cue = this.set.cues.find((c) => Math.abs(c.time - op.time) < 1e-3 && c.name === op.name);
+      if (!cue) return { ok: false, error: 'the marker was renamed or moved' };
+      cue.name = op.to;
+      setTimeout(() => this.pushChanged('cues'), 5); // like the script, which notices the new name
+      return { ok: true };
+    }
     const track = this.set.tracks[op.track];
     if (!track || track.name !== op.trackName) return { ok: false, error: 'track moved' };
     if (op.kind === 'clip') {
       const clip = track.clips.find((c) => c.index === op.clip);
       if (!clip) return { ok: false, error: 'no clip' };
+      if (this.failClip === clip.index && op.pitch !== clip.pitch) return { ok: false, error: 'Live said no' };
       clip.pitch = op.pitch;
     } else {
       const param = track.pitchDevices.find((d) => d.index === op.device)?.params.find((p) => p.index === op.param);

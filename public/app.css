@@ -120,8 +120,6 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 .song .name { flex: 1 1 0; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .song .tags { display: flex; flex: 0 0 auto; gap: 6px; font-size: 12px; color: var(--muted); }
 .song .tag.key { min-width: 5.6em; text-align: center; }
-/* The key was heard in the stems and differs from the locator. */
-.tag.key.heard { border-color: var(--accent); color: var(--accent); }
 .now .meta .keynote { color: var(--muted); font-size: 0.9em; }
 .song .tag.tempo { min-width: 5.6em; text-align: center; }
 .song .dur { min-width: 2.6em; text-align: right; }
@@ -228,7 +226,6 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .settings fieldset.shepherd legend { color: var(--muted); font-size: 14px; padding: 0 4px; }
 .settings fieldset.shepherd .hint { margin: 0; }
 .tag.shep { border-color: var(--loop); color: var(--loop); }
-.tag.shep.off { border-style: dashed; opacity: 0.8; }
 
 .work-progress { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-btn); background: var(--panel2); }
 .work-progress .wp-title { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
@@ -285,9 +282,3 @@ select.out.moved { border-color: var(--accent); color: var(--accent); font-weigh
 .tgroup-body .tgroup { background: var(--panel); }
 
 /* The popup that asks before Shepherd's keys are used */
-.keys-ask { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 50vh; overflow-y: auto; }
-.settings .keys-ask label { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: center; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); }
-.keys-ask input { width: 20px; height: 20px; grid-row: 1 / span 2; }
-.keys-ask .ka-name { font-weight: 600; overflow-wrap: anywhere; }
-.keys-ask .ka-keys { color: var(--accent); }
-.keys-ask .ka-why { grid-column: 2; font-size: 0.85em; opacity: 0.75; }

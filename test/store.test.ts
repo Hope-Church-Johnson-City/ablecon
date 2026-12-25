@@ -51,11 +51,13 @@ test('each Live set keeps its own order; song settings follow the song', () => {
   store = r.store;
   assert.equal(r.index, 1, 'next week is a new setlist');
   assert.deepEqual(ids(r.active), ['b1', 'shared', 'b2', 'b3'], 'arrangement order, nothing from set A');
-  assert.equal(r.active.entries[1].semitones, 2, 'the shared song keeps its key');
+  // Until 1.24.0 the key change came along. Now each set's markers say what key its songs are in.
+  assert.equal(r.active.entries[1].semitones, null, "set A's key change stays with set A");
 
   r = open(store, setA);
   assert.equal(r.index, 0, 'set A recognised again');
   assert.deepEqual(ids(r.active), ['a3', 'a1', 'a2', 'shared'], "set A's order is back");
+  assert.equal(r.active.entries[3].semitones, 2, 'and its key change');
 });
 
 test('renaming or adding a song keeps the same setlist', () => {

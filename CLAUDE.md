@@ -105,7 +105,7 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   and stems pre-transposed; a queued song wins at the boundary.
 - Tempo per song: overrides Live's tempo only for that song; automation re-enabled for other songs;
   tempos read at each marker while stopped (playhead restored); shown next to the key.
-- Key per song: warped audio clips that start in the song, Pitch devices on MIDI tracks; never the
+- Key per song (the marker's key, see below): warped audio clips that start in the song, Pitch devices on MIDI tracks; never the
   Sections track or tracks/groups named with `[nokey]`, `click`, `guide`; nothing sounding is changed.
 - Next section: waits for the configured bar line (default 2), jumps on Live's last tick before it so
   the downbeat is on time; from the Stream Deck (the page's button was removed in 1.10.0 at Jeremy's
@@ -116,7 +116,7 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
 - Edit mode: controls never move when a value changes (Key on its own fixed line, fixed-width value,
   Apply space always reserved, fixed-shape title row); nothing sticks out of a song box. 1.18.0 (Jeremy):
   no Off button; untouched shows its value (0 or Live's Transpose, `liveTranspose`) and − / + step from it;
-  a key of 0 becomes null (off) once fully applied (`applyKey`).
+  a change becomes null once it's in Live (`applyKey`, 1.24.0).
 - Stream Deck: the Companion module in `companion-module/` (Companion 5.1+, module API 2.2): presets,
   actions, feedbacks and variables, tested in `test/companion.test.mjs` with the real module class
   under a stand-in Companion; Ablecon's button commands (next/previous song, song/section number,
@@ -161,16 +161,17 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
 - Mac app window: no separate title bar (`titleBarStyle: 'hiddenInset'`); the page, loaded with
   `?app=mac`, makes its top bar the title bar (40 px, room for the traffic lights, drags the window,
   buttons still click, normal padding in full screen). Browsers and phones unchanged.
-- Key heard in the stems (`src/keydetect.ts`, KeyDetector in `src/server.ts`): harmony stems only
-  (bass ×3), notes vs Krumhansl-Kessler profiles, clear (≥0.75 and 0.1 ahead) → shown instead of the
-  locator key with an orange tag and "locator says …"; unclear → locator key. Only while Live is
-  stopped, never blocks the server (yields while working), answers cached in `ablecon-waveforms/keys.json`
-  by clips, file size/date and `METHOD`. Checked on Jeremy's real set. 1.9.1: for a song with no key change
-  in Ablecon, the clips' Transpose in Live (most common among the song's warped stems, `liveTranspose` in
-  `src/planning.ts`, read by the controller's `readTransposes` at refresh, stop and track changes) moves
-  the heard key (`songHeardKey`), so a song transposed by hand isn't shown as a conflict; and a locator
-  naming the key after Ablecon's own change agrees too (`keyCheck(..., semitones)`, `played: true`).
-  Checked on Jeremy's Christmas set: all 5 songs agree (Angels −3 in Ablecon, two songs −1/−5 in Live).
+- **The key in a song's marker is the key it plays in** (1.24.0; Jeremy: "I dont want any guessing … go by the
+  keys i have in the markers of the session"; he names them so to bounce practice tracks). Never work a key
+  out from audio or a recorded key (`keydetect.ts` was removed). Applying a key change (`applyKey`) moves each
+  clip by the difference (`planKey(..., from)`, so clips set apart stay apart) and renames the marker in the
+  same `apply` (`markerOp`, op kind `marker`, Remote Script 1.8.0): marker first, all put back if anything fails
+  (`putKeyBack`). `semitones` is then only a change not in Live yet (null once applied; kept with `applied` for
+  songs with Pitch devices), stored per set (`StoredSet.keys`), never carried to another set. `(B-Db)` = starts
+  in B, ends in Db (`keyEnd`). `liveTranspose` (`src/planning.ts`) is where the clips are now, for − / +. Coming
+  from ≤1.23.0: `migrateKeys` drops old changes; `checkMarkers` renames, once per set, a marker still naming the
+  recorded key when the clips are exactly where Ablecon put them. Sections put back come back in the song's
+  present key (`movedSince`). Tests: `test/shepherd.test.ts`, `test/keys.test.ts`, `test/sectionedit.test.ts`.
 - Faders (Tracks panel **Levels**; Remote Script `set_volume`, `mixer` reports `volume {value, text}`):
   every channel, groups and the master; sent ~15 times a second while dragging (not only when let go);
   mixer reads coalesced; readings are Live's text as a number with ≤2 decimals and no "dB"; Option-click
@@ -193,21 +194,19 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
     **Check Shepherd now**, `shepherdRefresh`); a plan is read
     in full only when its `updated_at` changes. The plan sharing the most song titles with the set wins
     (at least 2); on a tie, the nearest one, upcoming first.
-  - **Asks first (1.23.0, Jeremy: "I dont want ablecon to automatically apply the key changes"):**
-    `applyShepherd` only makes `keyProposals` (in the snapshot); page popup `#keysAsk` → command
-    `shepherdAnswer` → `answerShepherd`. **Never set a key from Shepherd without a yes.** Kept = the mark is
-    saved without the change; `shepherdRefresh` asks again. `dropUnasked` (refresh) forgets Shepherd keys
-    without `asked`, or kept with a song new to the set, so Live's own Transpose stays.
-  - **Setting keys:** each song said yes to gets the shortest move from its recorded key (`heardKey`, raw,
-    not `songHeardKey`; else the locator's, but not for a song transposed in Live by hand) to Shepherd's,
-    because Ablecon's change sets the clips' Transpose absolutely. Only while stopped. Applied in Live like
-    a key set by hand (cued song at once).
-  - **Changes by hand:** `shepherd` mark per song (`{key, from, semitones}`) in the song library, so a
-    change by hand stays until Shepherd's key changes; recomputed when the heard key changes the start
-    point.
+  - **Applies by itself (1.24.0, Jeremy: "check shepherd and apply any key changes automatically"; this
+    replaced 1.23.0's popup):** `decideKey(marker, hand, shepherdKey)`; every differing song is moved from
+    where it is (`newTranspose`: the octave nearest the recording), cued song last, others `clipsOnly`. Only
+    while stopped and Oh CRAP! idle (`shepherdWaiting`). Nothing guessed: no key in the marker, or major
+    against minor (not relative/same root) → left alone, a ⚠ says why. A failed song isn't retried every
+    minute (`shepherdFailed`); **Check Shepherd now** retries.
+  - **Shepherd tag** only on songs Ablecon moved for Shepherd (Jeremy, 1.24.0): `shepherdMoved` per stored set, row
+    `shepherdKey.moved`. Not on songs already right. Couldn't be moved (`why`) → ⚠ with the reason in Edit.
+  - **Changes by hand:** `handKeys` per stored set (`{key, to}`): stays until Shepherd's key changes. Known on
+    that Mac only; a key changed in Live itself is moved back to Shepherd's.
   - **Tests:** `test/shepherd.test.ts` (stand-in Shepherd) and two page checks. Checked read-only
-    against the real Shepherd (Jeremy's key) and his Live set, which isn't in any plan, so no plan
-    was matched.
+    against the real Shepherd (Jeremy's key) and, 1.24.0, on a copy of his Christmas Eve set in real
+    Live 12.4.17 (all 6 matched; two songs moved by a pretend plan and back, markers and clips identical).
 - Session Builder (`src/alsedit.ts`, `src/arrange.ts`, controller `separate`, page `#builderBtn`/
   `#builder`; 1.11.0): Separate two songs that run together. Live's API can't move arrangement
   automation (tempo included) or insert time, so the **saved .als** is edited: every arrangement clip

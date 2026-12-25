@@ -155,7 +155,7 @@
       <p class="hint">Each clip on this track becomes a section button, named after the clip. Used for songs without section locators.</p>
       <fieldset class="shepherd">
         <legend>Keys from Shepherd</legend>
-        <p class="hint">Each song gets the key Shepherd's service plan has for it (the plan with this Live set's songs), whenever Live is stopped. Ablecon checks Shepherd every minute, or press Check Shepherd For Keys above the setlist. A key you change here afterwards stays until Shepherd's changes.</p>
+        <p class="hint">Ablecon goes by the key in each song's marker, like <b>Song (G)</b>. If Shepherd's service plan has another key, the song moves by the difference and its marker gets the new key, whenever Live is stopped. Save the set in Live to keep it. Ablecon checks Shepherd every minute, or press Check Shepherd For Keys above the setlist. A key you change in Ablecon stays until Shepherd's changes.</p>
         <label>Connected-app key (from Shepherd: Settings → Connected apps)
           <input id="shepherdKey" type="password" autocomplete="off" spellcheck="false" placeholder="shp_…">
         </label>
@@ -198,7 +198,7 @@
         <div id="prepResult" class="prep-result hidden"></div>
       </div>
       <div id="builderSundays" class="btab hidden">
-        <p class="hint">Paste Cameron's set email. Ablecon finds each song's prepped session from its MultiTracks link and builds each service in Sessions &amp; Temps as <b>Sunday MM DD YY</b> (as build_sunday.py did): the songs in order, "fade/go straight into next song" running into the next, a STOP otherwise, and the stems copied in. The stems stay in their own keys: Ablecon sets the keys from Shepherd, once you say yes. It never builds over a session that's already there.</p>
+        <p class="hint">Paste Cameron's set email. Ablecon finds each song's prepped session from its MultiTracks link and builds each service in Sessions &amp; Temps as <b>Sunday MM DD YY</b> (as build_sunday.py did): the songs in order, "fade/go straight into next song" running into the next, a STOP otherwise, and the stems copied in. The stems stay in their own keys, which the markers name; once the set is open, Ablecon moves them to Shepherd's keys. It never builds over a session that's already there.</p>
         <textarea id="sundayEmail" rows="6" spellcheck="false" placeholder="Paste the whole email here"></textarea>
         <div class="row-btns"><span></span><button type="button" id="sundayRead">Read the email</button></div>
         <div id="sundayList" class="sunday-list"></div>
@@ -206,19 +206,6 @@
       <div class="row-btns">
         <span></span>
         <button value="close">Done</button>
-      </div>
-    </form>
-  </dialog>
-
-  <dialog id="keysAsk">
-    <form method="dialog" class="settings">
-      <h2>Change these keys?</h2>
-      <p class="hint" id="keysAskPlan"></p>
-      <ul id="keysAskList" class="keys-ask"></ul>
-      <p class="hint">Only the ticked songs change. The rest stay exactly as they are in Live, and Ablecon won't ask about them again unless Shepherd's key changes or you press Check Shepherd For Keys.</p>
-      <div class="row-btns">
-        <button type="button" id="keysAskKeep" autofocus>Keep them all</button>
-        <button type="button" id="keysAskGo">Change ticked songs</button>
       </div>
     </form>
   </dialog>

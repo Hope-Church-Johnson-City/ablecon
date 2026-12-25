@@ -4,6 +4,23 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.24.0
+
+- **The key in a song's marker is the key it's in.** `Song (G)` means the song plays in G. Ablecon no longer
+  listens to the stems to work out a key, so nothing is guessed.
+- **Keys from Shepherd are applied by themselves.** If Shepherd has a song in another key than its marker,
+  Ablecon moves the song by the difference as soon as Live is stopped, and says which songs it changed. The
+  popup from 1.23.0 is gone.
+- **The marker is renamed with every key change** (from Shepherd or with - and +), so the set itself always
+  says what key each song is in, on any computer. **Save the set in Live to keep the change.**
+- The **Shepherd** tag shows only on songs Ablecon changed to Shepherd's key, not on songs already in it.
+- A song whose marker has no key isn't moved: it gets a ⚠, and Edit says to add the key.
+- A marker with two keys, like `Joy to the World (B-Db)`, is read as a song that starts in B and ends in Db;
+  both move together. (Before, the brackets were taken as part of the name.)
+- A section you put back in Session Builder comes back in the key the song is in now.
+- **Needs the new Remote Script (1.8.0) in Live, on each computer:** install it, then restart Live. With the
+  older one Ablecon moves no keys and says so.
+
 ## 1.23.0
 
 - Ablecon asks before it uses a key from Shepherd. A popup lists each song with the key it's in now, the

@@ -168,7 +168,7 @@ test('opening a different Live set shows its own setlist; reopening brings the f
     await until(() => controller.songs.some((s) => s.name === 'Fresh'));
     await until(() => controller.snapshot().rows.length === 3);
     assert.deepEqual(controller.snapshot().rows.map((r) => r.name), ['Fresh', 'First', 'Other']);
-    assert.equal(controller.snapshot().rows[1].semitones, 3, "First's key came along");
+    assert.equal(controller.snapshot().rows[1].semitones, null, "First's key change stays with the set it was made in (since 1.24.0)");
     // Back to the first set.
     fake.set.cues = demoSet().cues;
     fake.pushChanged('cues');

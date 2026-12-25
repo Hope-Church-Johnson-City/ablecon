@@ -22,10 +22,13 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { fmt } from './alsedit.ts';
 import { parse, type ClipPart, type EventPart, type Parsed } from './relayout.ts';
 import { parseXml } from './xmltree.ts';
+import { splitKey } from './keys.ts';
 
 const readLocators = (xml: string) => parse(xml).locators;
 
 const eps = 1e-6;
+/** A song marker's name without its key, which changes when the song's key does. */
+const title = (name: string) => splitKey(name).title;
 const STOP = /^(stop|--)$/i;
 
 /** A piece of a timeline: [from, to) of the set itself ('set'), or of an earlier version of it ('old'). */
@@ -125,11 +128,50 @@ function clipPiece(text: string, c: ClipPart, ps: number, pe: number, at: number
   return out;
 }
 
+/** An audio clip's Transpose (null for a MIDI clip). */
+const pitchOf = (text: string) => {
+  const v = tagValue(text, 'PitchCoarse');
+  return v === null ? null : Number(v);
+};
+
 // ---- the edit -----------------------------------------------------------------------------------
 
 interface Source {
   xml: string;
   parsed: Parsed;
+}
+
+/**
+ * How far each track's clips of the song moved (Transpose) since the old set, so a section put back is
+ * in the key the song has now. Tracks nobody transposed (click, guide) come out at 0.
+ */
+function movedSince(old: Source, cur: Source, pieces: Piece[], songLocator: (name: string) => boolean): (list: number) => number {
+  const at = pieces.findIndex((p) => p.src === 'old');
+  if (at < 1) return () => 0;
+  const songs = (s: Source) => s.parsed.locators.filter((l) => songLocator(l.name)).sort((a, b) => a.time - b.time);
+  const was = songs(old).filter((l) => l.time <= pieces[at].from + eps).at(-1);
+  const now = was && songs(cur).filter((l) => title(l.name) === title(was.name) && l.time <= pieces[at - 1].to + eps).at(-1);
+  if (!was || !now) return () => 0;
+  const usual = (s: Source, song: { time: number }, list: number): number | null => {
+    const start = song.time;
+    const end = songs(s).find((l) => l.time > start + eps)?.time ?? Infinity;
+    const count = new Map<number, number>();
+    for (const c of s.parsed.clips) {
+      const cs = c.start?.value ?? c.time.value;
+      const pitch = c.list === list && cs >= start - eps && cs < end - eps ? pitchOf(s.xml.slice(c.from, c.to)) : null;
+      if (pitch !== null) count.set(pitch, (count.get(pitch) ?? 0) + 1);
+    }
+    return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  };
+  const shifts = cur.parsed.clipLists.map((_, i) => {
+    const a = usual(old, was, i);
+    const b = usual(cur, now, i);
+    return a === null || b === null ? null : b - a;
+  });
+  const others = shifts.filter((x): x is number => !!x);
+  // A track with nothing left in the song goes along with the rest, unless it's never transposed.
+  const rest = others.sort((a, b) => others.filter((x) => x === b).length - others.filter((x) => x === a).length)[0] ?? 0;
+  return (list) => shifts[list] ?? (/click|guide/i.test(cur.parsed.clipLists[list].trackName) ? 0 : rest);
 }
 
 /**
@@ -154,6 +196,7 @@ export function rebuildXml(
     }
   }
   const srcOf = (p: Piece) => (p.src === 'set' ? cur : prev!);
+  const moved = prev ? movedSince(prev, cur, pieces, songLocator) : () => 0;
   // Where each piece starts in the new timeline (the first one stays where it is).
   const starts: number[] = [];
   let at = pieces[0].to;
@@ -190,7 +233,9 @@ export function rebuildXml(
       if (pe - ps < 1e-4) continue;
       const text = s.xml.slice(c.from, c.to);
       const first = s === cur && !usedOnce.has(c);
-      const piece = clipPiece(text, c, ps, pe, place(i, ps), first ? null : nextId++);
+      let piece = clipPiece(text, c, ps, pe, place(i, ps), first ? null : nextId++);
+      const shift = s === prev ? moved(c.list) : 0;
+      if (shift && pitchOf(piece) !== null) piece = setTag(piece, 'PitchCoarse', String(pitchOf(piece)! + shift));
       if (s === cur) {
         if (usedOnce.has(c)) report.clipsAdded++;
         else if (ps > cs + eps || pe < ce - eps) report.clipsCut++;
@@ -327,12 +372,13 @@ export function rebuildXml(
 /** A section edit on the set's text, checked before it's handed back. */
 export function sectionXml(xml: string, edit: SectionEdit, songNames: string[], old: string | null = null) {
   const pieces = piecesFor(edit);
-  const isSong = (name: string) => songNames.includes(name);
+  const titles = new Set(songNames.map(title));
+  const isSong = (name: string) => titles.has(title(name));
   // A section added at its own song's start goes after the song's locator, not before it.
   let stayAt: { name: string; time: number } | null = null;
   if (edit.do !== 'remove') {
     const from = readLocators(edit.do === 'repeat' ? xml : old ?? xml).filter((l) => isSong(l.name) && l.time <= edit.from + eps).at(-1);
-    const here = from && readLocators(xml).find((l) => l.name === from.name && Math.abs(l.time - edit.at) < eps);
+    const here = from && readLocators(xml).find((l) => title(l.name) === title(from.name) && Math.abs(l.time - edit.at) < eps);
     if (here) stayAt = { name: here.name, time: here.time };
   }
   const { xml: out, report } = rebuildXml(xml, pieces, old, isSong, stayAt);

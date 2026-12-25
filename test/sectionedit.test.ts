@@ -260,3 +260,28 @@ test('a song\'s first section put back (or added again at its start) goes after 
   const next = sectionXml(before, { do: 'repeat', from: 96, to: 112, at: 128 }, SONGS).xml;
   assert.deepEqual(locs(next), ['0 Way (G)', '80 Bridge', '112 STOP', '144 Next (A)', '208 STOP']);
 });
+
+test('a section put back after its song changed key comes back in the key the song is in now', () => {
+  // The Keys stem's clips are given a Transpose; the click is never transposed.
+  const pitched = (xml: string, pitch: number) => xml.replace(/(<Name Value="(Keys|Click[^"]*|Keys2)" \/>\s*<SampleRef>)/g, (m, all, name) =>
+    `<PitchCoarse Value="${name.startsWith('Click') ? 0 : pitch}" />\n${all}`);
+  const pitches = (xml: string) => {
+    const keys = [...xml.matchAll(/<(?:Audio|Midi)Track [\s\S]*?<\/(?:Audio|Midi)Track>/g)].map((m) => m[0]).find((t) => t.includes('<EffectiveName Value="Keys" />'))!;
+    return [...keys.matchAll(/<CurrentStart Value="([^"]+)" \/>[\s\S]*?<PitchCoarse Value="([^"]+)" \/>/g)].map((m) => `${m[1]}:${m[2]}`);
+  };
+  const before = pitched(set(), -1);
+  assert.ok(pitches(before).length >= 2, 'the test set has transposed stems');
+  const removed = sectionXml(before, { do: 'remove', from: 48, to: 80 }, SONGS).xml;
+  // Since then the first song went from G to A (+2, its marker with it); the second song didn't.
+  const moved = removed.replace('Way (G)', 'Way (A)').replace(/<EffectiveName Value="Keys" \/>[\s\S]*?<\/AudioTrack>/, (t) => {
+    let n = 0;
+    return t.replace(/<PitchCoarse Value="-1" \/>/g, (p) => (n++ < 2 ? '<PitchCoarse Value="1" />' : p));
+  });
+  assert.deepEqual(pitches(moved), ['0:1', '48:1', '96:-1']);
+  const now = ['Way (A)', 'Next (A)'];
+  const back = sectionXml(moved, { do: 'putBack', from: 48, to: 80, at: 48 }, now, before).xml;
+  assert.deepEqual(pitches(back), ['0:1', '48:1', '80:1', '128:-1'], 'the piece put back is at +1 too, not the old -1');
+  // Nothing changed since: exactly as it was.
+  const same = sectionXml(removed, { do: 'putBack', from: 48, to: 80, at: 48 }, SONGS, before).xml;
+  assert.deepEqual(new Set(pitches(same).map((p) => p.split(':')[1])), new Set(['-1']));
+});

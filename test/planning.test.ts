@@ -64,7 +64,7 @@ test('the default word list keeps click, guide and the Sections track untouched'
     { index: 3, name: 'Drums', parents: ['King Of Kings'], isMidi: false, isAudio: true, isGroup: false, pitchDevices: [], clips: [audio(0, 'drums', 0, 64)] },
   ];
   const plan = planKey({ start: 0, end: 64 }, 2, t, words, 'Sections');
-  assert.deepEqual(plan.clipOps.map((o) => o.trackName), ['Drums']);
+  assert.deepEqual(plan.clipOps.map((o) => o.kind === 'clip' && o.trackName), ['Drums']);
   assert.deepEqual(plan.warnings, [], 'no "MIDI track Sections has no Pitch device" warning');
 });
 
@@ -143,3 +143,24 @@ test('bar length and the next-section jump point', () => {
   assert.equal(nextSectionJumpPoint(13, 2, 4, 16), null);
   assert.equal(nextSectionJumpPoint(9, 2, 4, 16), null, 'starts exactly at the jump point');
 });
+
+test("the Transpose a song's stems have in Live: the clips that start in it, not click, Sections or groups", async () => {
+  const { liveTranspose } = await import('../src/planning.ts');
+  const clip = (index: number, start: number, pitch: number | null, warping: boolean | null = true) => ({ index, name: `c${index}`, start, end: start + 16, isAudio: pitch !== null, warping, pitch });
+  const track = (index: number, name: string, clips: ReturnType<typeof clip>[], over = {}) =>
+    ({ index, name, parents: [] as string[], isMidi: false, isAudio: true, isGroup: false, pitchDevices: [], clips, ...over });
+  const song = { start: 100, end: 200 };
+  const tracks = [
+    track(0, 'Click Foundations', [clip(0, 100, 0)]),
+    track(1, 'Sections', [clip(0, 100, 5)]),
+    track(2, 'Bass', [clip(0, 100, -3)]),
+    track(3, 'Keys', [clip(0, 100, -3), clip(1, 150, -3)]),
+    track(4, 'EG', [clip(0, 100, 0)]), // one stem left at 0
+    track(5, 'Pad', [clip(0, 90, 7)]), // starts in the song before
+    track(6, 'Loop', [clip(0, 120, 9, false)]), // not warped: Live can't transpose it
+  ];
+  assert.equal(liveTranspose(song, tracks, '[nokey], click, guide', 'Sections'), -3, 'most of the stems');
+  assert.equal(liveTranspose(song, [tracks[0], tracks[4]], '[nokey], click, guide', 'Sections'), 0, 'the stems at 0 (the click is not counted)');
+  assert.equal(liveTranspose({ start: 500, end: 600 }, tracks, 'click', 'Sections'), null, 'no clips');
+});
+

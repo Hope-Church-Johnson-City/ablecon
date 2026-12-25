@@ -113,7 +113,7 @@ Used when no locator name starts with `*`. This is how most worship multitrack s
 
 | In the set | Meaning |
 | --- | --- |
-| A locator, e.g. `How Great Thou Art (F)` | A song starts here. A key in brackets at the end (`(G)`, `(Bb)`, `(Em)`…) is read as the song's original key. |
+| A locator, e.g. `How Great Thou Art (F)` | A song starts here. A key in brackets at the end (`(G)`, `(Bb)`, `(Em)`…) is the key the song plays in (see [Key per song](#key-per-song)). |
 | A locator named `STOP` (or `--`) | The current song ends here, and playback stops here (see [When a song ends](#when-a-song-ends)). Without one, a song ends where the next one starts and Live plays straight on into it. |
 | A locator starting with `//` | Ignored. |
 | Clips on a track named **Sections** | Each clip that starts inside a song becomes a section button, named after the clip (`Count Off`, `Intro`, `Verse 1`…). The clip's length doesn't matter: a section runs until the next one. |
@@ -141,7 +141,7 @@ Used as soon as any locator name starts with `*`. Songs and sections are both lo
 
 ```
 beat   0  // Pre-service loop        (ignored)
-beat   8  *Morning Light (G)         song 1 starts, original key G
+beat   8  *Morning Light (G)         song 1 starts, plays in G
 beat   8  Intro                      section
 beat  16  Verse 1                    section
 beat 176  Outro                      section
@@ -162,7 +162,7 @@ A song with no section locators still gets its sections from the Sections track,
 - In the marked layout, locators outside any song are ignored. The page lists them under
   **Locator notes** so you can spot typos. That list also warns about empty songs and repeated song names.
 - Songs are matched by title, not case-sensitive and ignoring the key in brackets, so changing `(G)` to
-  `(A)` in a locator keeps the song's tempo and key settings. Renaming a song makes it a new song. If the
+  `(A)` in a locator keeps the song's tempo. Renaming a song makes it a new song. If the
   old name had a tempo or key, it stays in the setlist marked **Not in Live set** so you don't lose them;
   remove it in Edit mode once you're sure. If two songs have the same title, the second is told apart by
   its order.
@@ -343,47 +343,33 @@ or newer; with an older one the page asks you to update it.
 
 ### Key per song
 
-**Which key a song is in** comes from its stems, not only from the locator name. Ablecon listens to
-each song's harmony stems (bass, guitars, piano, keys, pads, strings: not drums, loops, effects, click,
-guide or vocals, and only stems that play for at least a quarter of the song) and compares the notes
-with every major and minor key. The bass counts three times, because it settles close calls between
-a key and its neighbour (A or E).
+**The key in a song's marker is the key it plays in.** `Song (G)` means the song sounds in G in Live, with
+whatever Transpose its clips have. Name each marker with the key the song is going to be in, as you do for
+the practice tracks; Ablecon never works a key out from the audio. For a song that changes key, write both:
+`Song (B-Db)` starts in B and ends in Db.
 
-- When the answer is clear, that's the key shown, and key changes count from it. If the locator says
-  something else (or nothing), the key turns orange and **Now Playing** says "locator says G";
-  hovering over the key explains.
-- When it isn't clear (a near tie between two keys), the locator's key is shown.
-- The key heard is the key the stems play in Live. If you transposed a song's clips in Live yourself
-  (and Ablecon has no key change for it), that's counted: stems recorded in A at −3 in Live are F#.
-  Hovering over the key says so. With a key change in Ablecon, the key is the recorded one, because
-  Ablecon sets the clips' Transpose itself (its change counts from there). Transpose changed in Live is
-  noticed when Live stops or the set changes.
-- A locator may name either the recorded key or the key the song plays in after Ablecon's key change:
-  "Angels (F#)" with stems recorded in A and −3 in Ablecon agrees (shown **A → F#**, not orange).
-- Listening takes about 2–3 seconds a song, only while Live is stopped, in the background. Answers
-  are kept in `ablecon-waveforms/keys.json` next to the setlist; a song is listened to again when its
-  stems change or a stem file is replaced.
-- On Jeremy's set (5 songs) it heard 4 keys clearly, all matching the locators; for "Center" (A) it
-  was too close to call between A and E, so the locator's A was kept.
+Use − / + to pick a key change, −12 to +12 semitones on the clips' Transpose. The number is where the song's
+clips are in Live now, and − and + step from there. Until the change is in Live the page shows both keys,
+e.g. **G → A**; stepping back to where the song was undoes it. A marker without a key shows **Key +2** instead.
 
-Use − / + to pick a key change from −12 to +12 semitones. If the song's locator has its key in brackets,
-the page shows the result, e.g. **G → A**. A song you haven't changed shows where it is (0, or the
-Transpose you set in Live yourself) and Ablecon leaves its pitch alone; − and + step from there. There's
-no Off button (since 1.18.0): step back to 0 to undo a change. When the song is next cued (or you press
-**Apply**) its stems go back to their own key, and from then on Ablecon leaves its pitch alone again.
+When a key change goes into Live, the song's marker is renamed too: `Song (G)` becomes `Song (A)`. So the
+set always says what key its songs are in, on whichever computer opens it. **Save the set in Live to keep
+the change;** if you don't, both the clips and the marker are as they were next time. If a clip or the marker
+can't be changed, the song is put back as it was. Renaming markers needs Remote Script 1.8.0; with an
+older one Ablecon moves no keys and asks you to update it.
+
+If you transpose a song in Live yourself, rename its marker as well.
+
 When the song is cued or started, Ablecon:
 
 - sets **Transpose** (`pitch_coarse`) on every **warped audio clip** that **starts inside the song**, on
-  every track, to the chosen number of semitones;
+  every track, moving each by the same number of semitones (clips you set apart stay apart);
 - on MIDI tracks, sets the **Pitch** parameter of each **Pitch** MIDI effect (Live's built-in one, placed
   directly on the track, not inside a rack) to the same number;
 - never touches the Sections track, or tracks whose name, or whose group's name, contains one of the
   words in **Settings → Never transpose tracks whose names contain**. The default is `[nokey], click, guide`,
   which covers tracks like "Click Foundations" and "Guide". Add `[nokey]` to any other track that should
   stay put (spoken word, cues), or edit the list.
-
-The value is absolute: a key change of +2 sets clips to +2, and setting a song back to 0 resets its
-clips to 0. Leave clip Transpose at 0 in your set and let Ablecon manage it for songs that have a key set.
 
 To avoid audible glitches Ablecon never changes anything that is currently sounding:
 
@@ -428,34 +414,24 @@ Paste the key and press **Save key**. Ablecon checks the key with Shepherd befor
 - **Matches songs by title,** however they're written ("You've Already Won (Ab)" = "You’ve already won";
   "Promises" = "Promises (Live)").
 - **Shows the plan in Settings,** with how many of its songs are in the set and which aren't.
-- **Asks before changing any key** (since 1.23.0). A popup lists the songs that aren't in Shepherd's key: the
-  key each is in now, Shepherd's key, and the key the stems were recorded in. Only the ticked songs change;
-  **Keep them all** changes nothing. Esc closes it on that device without answering. Songs you keep aren't
-  asked about again until Shepherd's key for them changes, or you press **Check Shepherd For Keys**. A song
-  you transposed in Live whose locator already names Shepherd's key starts unticked: check it by ear.
-- **Works out the change for you.** The key change counts from the key the stems were
-  recorded in (heard in the stems, else the locator's), the shortest way: B → Bb is −1, and a tritone
-  goes down. A minor key against a major one counts as its relative major (Em = G).
-- **Songs you transposed in Live yourself:** the change still counts from the recording, so it lands
-  right. Stems recorded in A at −3 in Live, with Shepherd saying G, get −2. If such a song's key wasn't
-  clearly heard, Ablecon leaves it alone, because its locator could name either key.
-- **Only while Live is stopped.** If Live is playing, Ablecon asks when it stops.
-- **Never carries a key from Shepherd into another set.** A song new to a set starts as it is in Live, and
-  Ablecon asks again.
-- **Key − and + by hand step from the key the song is in at that moment,** a Transpose you made in Live
-  included: stems recorded in A, moved up 2 in Live (shown as B), go to C with one +.
-- **Like a key set by hand:** the song is moved in Live when it's cued. The cued song moves straight
-  away, as **Apply** does.
-- **Tags the song.** A song set from Shepherd has a **Shepherd** tag, and **Now Playing** says "from
-  Shepherd".
-- **Follows changes in Shepherd.** Change a song's key in Shepherd's plan and Ablecon asks about it within a
-  minute, or right away with **Check Shepherd For Keys** (once Live is stopped).
-- **Leaves your own changes alone.** A key you change afterwards stays: the tag then reads
-  **Shepherd A** (dashed), meaning Shepherd has the song in A. Ablecon only asks again when
-  Shepherd's key for that song changes. What it last set is kept with the song's tempo and key in the
-  setlist file.
-- **Leaves some songs alone:** songs that aren't in the plan, and songs whose own key isn't known (no
-  key in the locator or heard in the stems).
+- **Sets the keys by itself.** A song whose marker names another key than Shepherd's is moved by the
+  difference, the shortest way (B → Bb is −1), and its marker is renamed. All the songs that differ are done
+  at once, not only the cued one, and a note lists them ("First G → A"). Save the set in Live to keep it.
+- **Only while Live is stopped.** If Live is playing, or Oh CRAP! has it stopped, it waits.
+- **Never guesses.** A song whose marker has no key is left alone, with a ⚠ tag; **Edit** says why. So
+  is one that's major in one place and minor in the other, unless they're the same notes (Em = G) or the
+  same root (A and Am, taken as a missing m).
+- **Follows changes in Shepherd** within a minute, or right away with **Check Shepherd For Keys**.
+- **Leaves changes you make in Ablecon alone.** A key you change with − / + stays until Shepherd's key for
+  that song changes; it has no Shepherd tag. That's remembered on that computer only: to
+  have a different key everywhere, change it in Shepherd.
+- **A key changed in Live itself** (clips and marker) is moved back to Shepherd's, so change it in Shepherd or
+  with − / +.
+- **Tags only the songs it changed.** A song Ablecon moved to Shepherd's key has a **Shepherd** tag, and **Now
+  Playing** says "from Shepherd". A song that was in the right key already has no tag. (Each computer tags the
+  changes it made itself.)
+- **If a song can't be changed,** it's put back as it was and a message says why. **Check Shepherd For Keys**
+  tries again.
 - **Keeps working if Shepherd can't be reached:** Settings says so, and the last plan read keeps being
   used.
 
@@ -495,8 +471,8 @@ How it works, and the one thing to do first:
 
 1. **Save the set in Live (⌘S).** Live doesn't let Ablecon move automation or insert time in the open
    set, so Ablecon changes the saved file. It finds the file by comparing every saved set on this Mac
-   with what's open in Live: the same locators, the same clips in the same places, the same Transpose
-   (Ablecon's own key changes excepted; it applies them again). If nothing matches exactly, for example
+   with what's open in Live: the same locators, the same clips in the same places, the same Transpose.
+   A key change since the last save counts as not saved. If nothing matches exactly, for example
    because of changes not saved yet, it says so and changes nothing.
 2. Ablecon copies the set into the project's **Backup** folder (named the way Live names its backups,
    e.g. `Sunday 12 06 26 [2026-11-30 181832].als`), writes the separated set, and asks Live to open it.
@@ -557,8 +533,8 @@ The **Build Sundays** tab builds the month's services from Cameron's set email, 
    - the click sounds (from the newest finished Sunday, which also gives the group track's layout), a
      **Collect All**, and the stems copied into the project's MultiTracks folder (a few seconds to a few
      minutes; progress shows in the tab).
-   - **Keys:** the stems stay in the key they were prepped in and the locators name that key; Ablecon
-     sets each song's key from Shepherd, once you say yes (see **Keys from Shepherd**). The script transposed the stems.
+   - **Keys:** the stems stay in the key they were prepped in and the locators name that key; once
+     the set is open, Ablecon moves each song to Shepherd's key (see **Keys from Shepherd**). The script transposed the stems.
    - It never builds over a session that's already there.
 - **Checked:** for all four December services from Cameron's email, Ablecon found the same song folders
   they were built from and (with the script's transposing switched on) built exactly what the script
@@ -700,7 +676,7 @@ drive (its rules are in `HOPE MULTITRACKS WORKFLOW.md` there).
   (Sessions & Temps and Songs) as well as Spotlight, so it works on a Mac that doesn't index the drive. On
   the church computer, where the Sundays are copied to the internal drive, Spotlight finds them (or Ablecon
   looks in Desktop, Music and Documents).
-- **Kept on each Mac:** the Shepherd key, tempos and keys, and the sections taken out and songs swapped
+- **Kept on each Mac:** the Shepherd key, tempos, keys changed by hand, and the sections taken out and songs swapped
   (Put back and Swap back show on the Mac where you made the change; their backups are in the project's
   Backup folder and travel with it).
 

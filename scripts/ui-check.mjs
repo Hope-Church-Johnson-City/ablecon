@@ -65,7 +65,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /**
  * A mono 16-bit WAV: silent for the first half, then loud chords (I–V–vi–IV in a major key, or
  * i–VI–III–VII in a minor key, tonic as a MIDI note), so the waveform check can see the drawing
- * follow the audio and the key check can hear the song's key.
+ * follow the audio.
  */
 function halfLoudWav(seconds, tonic, minor = false, rate = 8000) {
   const t = tonic;
@@ -95,8 +95,8 @@ async function main() {
   const livePort = await freeUdpPort();
   // The fake set's stems were "recorded" at 120 BPM: a song of B beats lasts B/2 seconds.
   const audioDir = await mkdtemp(path.join(os.tmpdir(), 'ablecon-ui-audio-'));
-  // Each song's stems are in the key its locator says: Morning Light (G), River Wide (Bb), Still Waters (Em).
-  for (const [title, beats, tonic, minor] of [['Morning Light', 135, 67, false], ['River Wide', 123, 70, false], ['Still Waters', 132, 64, true]]) {
+  // Morning Light's stems are in A though its marker says (G): Ablecon must go by the marker.
+  for (const [title, beats, tonic, minor] of [['Morning Light', 135, 69, false], ['River Wide', 123, 70, false], ['Still Waters', 132, 64, true]]) {
     await writeFile(path.join(audioDir, `${title}.wav`), halfLoudWav(beats / 2, tonic, minor));
   }
   fake = spawn('python3', [path.join(root, 'remote_script/fake_live/fake_live_server.py'), '--port', String(livePort), '--audio-dir', audioDir], { stdio: ['ignore', 'pipe', 'inherit'] });
@@ -356,43 +356,20 @@ async function main() {
     await until(() => !state.tracks.some((t) => t.soloed) && $('#clearSolosBtn').classList.contains('hidden'));
     return shown || 'Clear solos was not shown';`);
 
-  // ---- the key heard in the stems -----------------------------------------------------------------
-  await check('a song\'s key is heard in its stems: shown instead of a wrong locator key, and marked', `
-    // Wait until each song has been listened to (its stems are in the locators' keys).
-    await until(() => state.rows.every((r) => r.keyCheck && r.keyCheck.status !== 'listening'), 15000);
-    const before = state.rows.map((r) => r.keyCheck.status).join(',');
-    return before === 'match,match,match' || before === 'match,match,unclear' || 'statuses ' + before;`);
-
-  // Re-export Morning Light's stems in A: its locator still says G.
-  const mlFile = path.join(audioDir, 'Morning Light.wav');
-  await writeFile(mlFile, halfLoudWav(135 / 2, 69, false));
-  await check('when the stems are in A but the locator says G, Ablecon shows A and says the locator differs', `
-    send('refresh');
-    const ml = () => state.rows.find((r) => r.name === 'Morning Light');
-    await until(() => ml().keyCheck && ml().keyCheck.status === 'differs', 15000);
+  // ---- the key in the marker ----------------------------------------------------------------------
+  // The stems of Morning Light are really in A here, its marker says G: Ablecon goes by the marker
+  // (since 1.24.0; it used to listen to the stems, which could be wrong).
+  await check("a song's key is the one in its marker, never worked out from the audio", `
     if (position.playing) { send('stop'); await until(() => !position.playing); }
     if (editing) tap($('#editBtn')); // tapping a song in Edit mode doesn't select it
     tap(rows()[0].querySelector('.main'));
-    try {
-      await until(() => $('#nowTitle').textContent === 'Morning Light' && $('#nowKey').textContent.includes('locator says G'));
-    } catch {
-      return 'now shows "' + $('#nowTitle').textContent + '" / "' + $('#nowKey').textContent + '", row 0 is ' + state.rows[0].name + ' ' + JSON.stringify(state.rows[0].keyCheck) + ' cued ' + state.cuedId;
-    }
-    const tag = rows()[0].querySelector('.tag.key');
-    const ok = tag.textContent === 'A' && tag.classList.contains('heard') && /Your locator says G/.test(tag.title)
-      && $('#nowKey').textContent.startsWith('Key A');
-    return ok || 'tag ' + tag.textContent + ' ' + tag.className + ' "' + tag.title + '", now ' + $('#nowKey').textContent;`);
-  // Put G back for the checks after this one.
-  await writeFile(mlFile, halfLoudWav(135 / 2, 67, false));
-  await check('with the stems back in G, the key is G again with no note', `
-    send('refresh');
-    const ml = () => state.rows.find((r) => r.name === 'Morning Light');
-    await until(() => ml().keyCheck && ml().keyCheck.status === 'match', 15000);
-    const tag = rows()[0].querySelector('.tag.key');
-    // River Wide was the selected song before these checks (the ones after rely on its group being open).
+    await until(() => $('#nowTitle').textContent === 'Morning Light');
+    const tag = rows()[0].querySelector('.tag.key').textContent;
+    const now = $('#nowKey').textContent;
+    // River Wide was the selected song before this check (the ones after rely on its group being open).
     tap(rows()[1].querySelector('.main'));
     await until(() => $('#nowTitle').textContent === 'River Wide');
-    return (tag.textContent === 'G' && !tag.classList.contains('heard')) || 'tag ' + tag.textContent + ' ' + tag.className;`);
+    return (tag === 'G' && now === 'Key G') || 'tag ' + tag + ', now ' + now;`);
 
   // ---- track outputs (Dante 8x8) ---------------------------------------------------------------
   // Picks an output in a picker the way a person does: focus, choose, change.
@@ -672,12 +649,6 @@ async function main() {
     return (stopped && resumeText === '▶ Resume: Intro' && silent && clickKept && green && fromIntro)
       || ['stopped ' + stopped, 'button "' + resumeText + '"', 'song silent ' + silent, 'click kept ' + clickKept, 'green ' + green, 'ready at ' + readyAt, 'played from ' + position.beats].join(', ');`);
 
-  await check("a key heard in stems transposed in Live says it counted Live's Transpose", `
-    const t = keySourceText({ keyCheck: { status: 'match', heard: 'F#', locator: 'F#' }, liveTranspose: -3 });
-    const plain = keySourceText({ keyCheck: { status: 'match', heard: 'G', locator: 'G' }, liveTranspose: null });
-    const played = keySourceText({ keyCheck: { status: 'match', heard: 'A', locator: 'F#', played: true }, liveTranspose: null, semitones: -3 });
-    return (t === "Your locator's key, confirmed by the stems (counting the stems' Transpose in Live, -3)." && plain === "Your locator's key, confirmed by the stems."
-      && played === 'Heard in the stems in A; with the key change it plays in F#, as your locator says.') || t + ' | ' + plain + ' | ' + played;`);
   await check('a key step goes from the key the song is in now, counting a Transpose made by hand in Live', `
     // Jeremy: a song in A on its locator, moved up 2 in Live, shows B; one step up must give C (+3), not A# (+1).
     const sent = [];
@@ -701,7 +672,7 @@ async function main() {
     return !was || 'Settings was already open';`);
 
   // ---- keys from Shepherd ------------------------------------------------------------
-  await check('Settings connects to Shepherd with a key; the songs in its plan get its keys, tagged "Shepherd"', `
+  await check('Settings connects to Shepherd with a key; the songs in its plan get its keys; only the one it changed is tagged "Shepherd"', `
     await until(() => !position.playing);
     const hiddenBefore = $('#shepherdCheck').classList.contains('hidden');
     tap($('#settingsBtn'));
@@ -711,26 +682,18 @@ async function main() {
     await until(() => !!$('#toasts').textContent.match(/doesn't accept this key/));
     $('#shepherdKey').value = '${SHEPHERD_TEST_KEY}';
     tap($('#shepherdSave'));
-    await until(() => state.shepherd && state.shepherd.state === 'ok' && state.keyProposals.length === 1);
+    await until(() => state.shepherd && state.shepherd.state === 'ok' && rowTags(0)[0] === 'A');
     const status = $('#shepherdStatus').textContent;
     const placeholder = $('#shepherdKey').placeholder;
-    const waited = !$('#keysAsk').open; // not over another window
     $('#settings').close();
-    // Since 1.23.0 a popup asks before any key changes.
-    await until(() => $('#keysAsk').open);
-    const askText = $('#keysAskList').textContent;
-    const asked = waited && rowTags(0)[0] === 'G' && rowTags(0).includes('Shepherd A') && /Morning Light/.test(askText) && askText.includes('G (0) → A (+2)') && !/River Wide/.test(askText);
-    const box = $('#keysAskList input');
-    box.click();
-    const noneTicked = $('#keysAskGo').disabled;
-    box.click();
-    tap($('#keysAskGo'));
-    await until(() => !$('#keysAsk').open && rowTags(0).includes('Shepherd'));
+    // Since 1.24.0 nothing is asked: the song moves, and its marker in Live says the new key.
+    await until(() => /Keys from Shepherd/.test($('#toasts').textContent)); // the note comes just after the key
+    const noPopup = !document.querySelector('dialog[open]') && /Keys from Shepherd: Morning Light G → A\\. Save the set/.test($('#toasts').textContent);
     const tags0 = rowTags(0), tags1 = rowTags(1), tags2 = rowTags(2);
-    const ok = before.startsWith('Not connected') && tags0[0] === 'G → A' && tags0.includes('Shepherd') && tags1[0] === 'Bb' && tags1.includes('Shepherd')
+    const ok = before.startsWith('Not connected') && tags0[0] === 'A' && state.rows[0].originalKey === 'A' && state.rows[0].liveTranspose === 2 && tags0.includes('Shepherd') && tags1[0] === 'Bb' && !tags1.includes('Shepherd')
       && !tags2.some((t) => t.startsWith('Shepherd')) && /Sunday Morning: Living Water, .*: 2 of 3 songs are in this Live set\. Not in the set: Doxology\./.test(status)
       && placeholder === 'shp_uich… (saved)' && !JSON.stringify(state).includes('${SHEPHERD_TEST_KEY}');
-    return (ok && hiddenBefore && asked && noneTicked) || [hiddenBefore, 'asked ' + asked, askText, 'none ticked ' + noneTicked, before, tags0.join('/'), tags1.join('/'), tags2.join('/'), status, placeholder].join(' | ');`);
+    return (ok && hiddenBefore && noPopup) || [hiddenBefore, 'no popup ' + noPopup, $('#toasts').textContent, before, tags0.join('/'), tags1.join('/'), tags2.join('/'), status, placeholder].join(' | ');`);
 
   await check('"Check Shepherd For Keys" sits next to Edit above the setlist and asks Shepherd straight away', `
     const before = state.shepherd.checkedAt;
@@ -742,25 +705,19 @@ async function main() {
     await until(() => state.shepherd.checkedAt !== before);
     return (beside && shown && state.shepherd.state === 'ok') || 'beside Edit ' + !!beside + ', shown ' + shown + ', state ' + state.shepherd.state;`);
 
-  await check('a key changed by hand after Shepherd\'s stays, and the tag says Shepherd has another', `
+  await check('a key changed by hand after Shepherd\'s stays, without the Shepherd tag; a song it can\'t change gets a ⚠ and the reason', `
     const id = state.rows[0].songId;
     send('key', { songId: id, semitones: 3 });
     await until(() => state.rows[0].semitones === 3);
-    tap($('#shepherdCheck')); // asks again about it (1.23.0); keeping it changes nothing
-    await until(() => $('#keysAsk').open);
-    const r = $('#keysAsk').getBoundingClientRect();
-    const fits = r.left >= 0 && r.right <= innerWidth && $('#keysAskList').scrollWidth <= $('#keysAskList').clientWidth + 1;
-    if (!fits) return 'the popup does not fit';
-    tap($('#keysAskKeep'));
-    await until(() => !state.keyProposals.length);
+    const checked = state.shepherd.checkedAt;
     tap($('#shepherdCheck'));
-    await until(() => $('#keysAsk').open);
-    tap($('#keysAskKeep'));
-    await until(() => !state.keyProposals.length && !$('#keysAsk').open);
+    await until(() => state.shepherd.checkedAt !== checked);
     await wait(100);
     const tags = rowTags(0);
-    const title = rows()[0].querySelector('.tag.shep').title;
-    return (state.rows[0].semitones === 3 && tags.includes('Shepherd A') && /Shepherd has this song in A/.test(title)) || tags.join('/') + ' | ' + title;`);
+    const title = rows()[0].querySelector('.tag.key').title;
+    const stuck = songItem({ ...state.rows[2], shepherdKey: { key: 'A', set: false, moved: false, why: 'no-marker-key', plan: 'Test' } }, 2);
+    const warned = !!stuck.querySelector('.tag.warn') && !stuck.querySelector('.tag.shep') && /marker has no key/.test(stuck.querySelector('.warnlist').textContent);
+    return (state.rows[0].semitones === 3 && tags[0] === 'A → Bb' && !tags.some((t) => t.startsWith('Shepherd')) && /semitones/.test(title) && warned) || tags.join('/') + ' | ' + title + ' | warned ' + warned;`);
 
   // ---- phone width -----------------------------------------------------------------
   // (The Tracks panel is left in Outputs here, so the phone check covers the pickers too.)

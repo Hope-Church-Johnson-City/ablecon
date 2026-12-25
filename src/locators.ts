@@ -19,7 +19,8 @@
 //   -- or STOP      ends the current song, and playback stops there. Without one, a song
 //                   ends where the next one starts and playback runs straight on into it.
 //   // text         is ignored
-//   "(G)", "(Bm)"…  at the end of a song name is read as the song's original key
+//   "(G)", "(Bm)"…  at the end of a song name is read as the key the song plays in ("(B-Db)": it
+//                   starts in B and ends in Db)
 //
 // Sections can also come from the clips on a sections track: each clip that
 // starts inside a song becomes a section named after the clip. They are used
@@ -126,7 +127,7 @@ export function parseLocators(cues: Cue[], setEnd: number, sectionClips: Section
       start: s.start,
       end: i + 1 < all.length ? all[i + 1].start : song.end,
     })).filter((s) => s.end > s.start);
-    songs.push({ id: song.id, name: song.name, key: song.key, start: song.start, end: song.end, stopAtEnd: song.stopAtEnd, sections });
+    songs.push({ id: song.id, name: song.name, key: song.key, ...(song.keyEnd ? { keyEnd: song.keyEnd } : {}), start: song.start, end: song.end, stopAtEnd: song.stopAtEnd, sections });
   };
 
   for (const item of items) {
@@ -143,11 +144,11 @@ export function parseLocators(cues: Cue[], setEnd: number, sectionClips: Section
           warnings.push(`Locator "*" at beat ${fmt(item.time)} has no song name and was ignored.`);
           break;
         }
-        const { title, key } = splitKey(item.label);
+        const { title, key, keyEnd } = splitKey(item.label);
         const n = (seen.get(songIdFor(title, 1)) ?? 0) + 1;
         seen.set(songIdFor(title, 1), n);
         if (n > 1) warnings.push(`Song name "${title}" is used ${n} times; the setlist tells them apart by order.`);
-        current = { id: songIdFor(title, n), name: title, key, start: item.time, end: item.time, stopAtEnd: false, sections: [], sectionStarts: [] };
+        current = { id: songIdFor(title, n), name: title, key, start: item.time, end: item.time, stopAtEnd: false, sections: [], sectionStarts: [], ...(keyEnd ? { keyEnd } : {}) };
         break;
       }
       case 'section':
