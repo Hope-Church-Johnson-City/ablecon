@@ -137,6 +137,8 @@ test('nothing installs while Live is playing or a section jump is waiting', () =
   assert.match(blockedReason({ position: { playing: true }, pendingJump: null })!, /Live is playing/);
   assert.match(blockedReason({ position: { playing: false }, pendingJump: { at: 64 } })!, /jump is waiting/);
   assert.equal(blockedReason({ position: { playing: false }, pendingJump: null }), null);
+  assert.match(blockedReason({ position: { playing: false }, pendingJump: null, panicPhase: 'stopped' })!, /Oh CRAP! is still in use/, 'quitting would lose the levels it puts back');
+  assert.equal(blockedReason({ position: { playing: false }, pendingJump: null, panicPhase: 'idle' }), null);
 });
 
 test('the app finds its own bundle', () => {

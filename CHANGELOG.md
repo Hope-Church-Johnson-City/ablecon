@@ -12,7 +12,7 @@ Deck setup, and a MAJOR version changes something you'll need to redo or reinsta
 Then every part of Ablecon was gone through for bugs. Fixed:
 
 - **Playing:** Play pressed right after tapping a section starts at that section. Opening another set after a stop
-  no longer mutes stems in it. If Live stops answering while tempos are read, the playhead goes back where it was.
+  no longer mutes stems in it. A song started from the gap before it always gets its own tempo. If Live stops answering while tempos are read, the playhead goes back where it was.
 - **The page:** a tap is never lost because the page redrew at that moment; holding Space no longer starts and
   stops Live over and over, and Space in Settings or Session Builder never plays Live; song names stay readable in
   narrower windows; messages show on top of Settings and Session Builder; typing in Swap's search isn't interrupted,
@@ -20,6 +20,7 @@ Then every part of Ablecon was gone through for bugs. Fixed:
 - **Changing the set:** nothing is written if the set was saved in Live, or Live started playing, while Ablecon was
   working. If two saved copies are just alike, Ablecon asks you to save instead of picking one. If Live doesn't open
   the changed set, Ablecon says so, and the change can still be undone.
+- **Moving the last song up** (or the one before it down) no longer makes its tempo slide all through the song.
 - **Join and a smaller gap** no longer turn the tempo step or a fade at a song's end into a slow glide. **Put back
   and Swap back** also bring back tempo glides, time signature changes and automation, and the song before keeps its
   tempo. Sections taken out side by side go back in the right order. Songs with **&** in the name keep their locator.

@@ -50,6 +50,8 @@ const SONG = /^\s*(\d+)[.)]\s*(.+)\s+\(\s*([A-G][b#♭♯]?\s*(?:m|min|minor)?)\
 const FLOW = /\b(fade|go|goes|going|run|runs|flow|flows|segue|straight|transition)\b[^.]*\binto\b[^.]*\bnext\b/i;
 const STOP = /\bstop\b/i;
 const NEGATIVE = /\b(?:don['’]?t|do not|not|no|never|without)\b/i; // "don't fade into next song": for Jeremy to read
+/** "no stop", "no gap", "don't stop": these ask for the songs to run together, so they don't make a note a "not". */
+const NO_STOP = /\b(?:no|not|don['’]?t|do not|without)(?:\s+an?)?\s+(?:stop|gap|break|pause)\w*/gi;
 
 const two = (n: number) => String(n).padStart(2, '0');
 const normKey = (k: string) => k.replace(/\s+/g, '').replace('♭', 'b').replace('♯', '#').replace(/(min|minor)$/i, 'm');
@@ -82,7 +84,7 @@ const monthOf = (word: string | null | undefined): number => {
 
 /** A heading as the patterns know it: without *bold* marks, a full stop at the end, "(Communion)" or "@ 10am", month first. */
 function tidyHeading(line: string): string {
-  let t = line.replace(/^[*_#\s]+|[*_\s.,]+$/g, '');
+  let t = line.replace(/^[*_#\s]+|[*_\s.,:–—-]+$/g, '');
   if (!/^(?:mon|tues|wednes|thurs|fri|satur|sun)day\b/i.test(t)) return t;
   t = t.replace(/\s*(?:\([^)]*\)|@.*|\bat\s+\d.*)$/i, '');
   const slashed = SLASHED.exec(t);
@@ -102,8 +104,10 @@ const maybeHeading = (line: string) => {
 export function afterFromNote(note: string): { after: 'stop' | 'flow'; flag: string | null } {
   const n = note.trim();
   if (!n) return { after: 'stop', flag: null };
-  if (NEGATIVE.test(n)) return { after: 'stop', flag: n };
-  if (FLOW.test(n)) return { after: 'flow', flag: null };
+  const said = n.replace(NO_STOP, ' ');
+  if (NEGATIVE.test(said)) return { after: 'stop', flag: n };
+  if (FLOW.test(said)) return { after: 'flow', flag: null };
+  if (said !== n) return { after: 'stop', flag: n }; // "don't stop", and not what then
   if (/^stop at the end( of the song)?\.?$/i.test(n) || (STOP.test(n) && n.split(/\s+/).length <= 7)) return { after: 'stop', flag: null };
   return { after: 'stop', flag: n };
 }

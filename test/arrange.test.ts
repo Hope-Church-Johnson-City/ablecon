@@ -481,6 +481,9 @@ test("if Live doesn't open the changed set, the change is still known (and can b
     await controller.changeSection(id('First'), 'remove', 1);
     assert.equal(controller.snapshot().rows.find((r) => r.name === 'First')!.removed.length, 1);
     assert.ok(controller.lastSetChange);
+    // Tried again while Live still shows the old set: never "save it", which would undo the change.
+    controller.sectionSet = async () => { throw new Error('The saved set isn\'t the same as the one open in Live (x). Save the set in Live (⌘S) and try again.'); };
+    await assert.rejects(controller.changeSection(id('First'), 'remove', 0), /Open .*Sunday.* again first \(don't save the one that's open now\)/);
     assert.ok(notices.some((t) => /Live didn't open it again\. Open .*Sunday.* yourself, and don't save the one that's open now/.test(t)), notices.join(' | '));
   } finally { done(); }
 });

@@ -144,9 +144,11 @@ export async function downloadVerified(
 }
 
 /** Why an update can't be installed right now, or null when it can. */
-export function blockedReason(c: { position: { playing: boolean }; pendingJump: unknown }): string | null {
+export function blockedReason(c: { position: { playing: boolean }; pendingJump: unknown; panicPhase?: string }): string | null {
   if (c.position.playing) return 'Live is playing. Stop Live first, then update.';
   if (c.pendingJump) return 'A section jump is waiting. Cancel it or let it happen, then update.';
+  // The song's own fader levels are only in memory until Oh CRAP! has put them back.
+  if (c.panicPhase && c.panicPhase !== 'idle') return 'Oh CRAP! is still in use (the faders are down). Press it again to play on, stop Live, then update.';
   return null;
 }
 

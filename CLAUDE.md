@@ -348,7 +348,8 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   - Every change of the saved set is written by `replaceSet` (`src/arrange.ts`): re-reads the file and asks
     `playing()` just before the rename, `opened: false` instead of an error when Live didn't open it. Two saved
     copies just alike → refused unless one was saved in the last 10 minutes (`findSavedSet`).
-  - relayout: a block made shorter (`cutShort`) ends with the value at its new end. Swap back / Put back carry
+  - relayout: a block made shorter (`cutShort`) ends with the value at its new end, and the last block, once others
+    follow it, holds its last value to its end. Check automation as Live plays it (gliding between points), not as steps. Swap back / Put back carry
     glides and all shared automation (`blockPoints`, `carryAutomation`), and a glide into the song (`into`).
   - The page redraws nothing while a pointer is down (`pressed`, `renderHeld`, `renderSoon`): use `renderSoon`, never
     `setTimeout(render…)`. Session Builder buttons that can't be used carry `data-off`.

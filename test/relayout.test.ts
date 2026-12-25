@@ -289,3 +289,25 @@ test('Move: a last song without a STOP is not moved up, where it would play into
   assert.throws(() => changeXml(set(), open, { do: 'move', song: 3, by: -1 }), /"D" is the last song and has no STOP after it/);
   assert.throws(() => changeXml(set(), open, { do: 'move', song: 2, by: 1 }), /"D" is the last song and has no STOP after it/);
 });
+
+test('Move: the last song, no longer last, keeps its own tempo all through (no glide to the next song\'s)', () => {
+  // As Live plays it: between two points the value glides.
+  const played = (xml: string, t: number) => {
+    const lane = /<PointeeId Value="8" \/>[\s\S]*?<\/Events>/.exec(xml)![0];
+    const ev = [...lane.matchAll(/Time="([^"]+)" Value="([^"]+)"/g)].map((m) => [Number(m[1]), Number(m[2])]);
+    const i = ev.findLastIndex(([et]) => et <= t + 1e-9);
+    const [a, b] = [ev[i], ev[i + 1]];
+    return b ? a[1] + ((b[1] - a[1]) * (t - a[0])) / (b[0] - a[0]) : a[1];
+  };
+  // A, B, then only C, which stands alone at the end.
+  const three = [songs[0], songs[1], { name: 'C', start: 216, end: 400, stopAtEnd: true }];
+  const xml = set().replace('[300, 80], [300, 90]', '').replace(/\s*<FloatEvent Id="\d+" Time="300" Value="(?:80|90)" \/>/g, '');
+  for (const change of [{ do: 'move', song: 2, by: -1 }, { do: 'move', song: 1, by: 1 }] as const) {
+    const { xml: out, report } = changeXml(xml, three, change);
+    const c = report.starts.find((s) => s.name === 'C')!.to!;
+    const b = report.starts.find((s) => s.name === 'B')!.to!;
+    assert.ok(c < b);
+    assert.deepEqual([c, c + 92, b - 0.01].map((t) => Math.round(played(out, t) * 100) / 100), [80, 80, 80], 'C');
+    assert.deepEqual([b, b + 50].map((t) => played(out, t)), [70, 70], 'B');
+  }
+});

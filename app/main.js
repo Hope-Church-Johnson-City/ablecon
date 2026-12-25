@@ -337,8 +337,8 @@ async function checkForUpdates({ offer, interactive = false }) {
     availableUpdate = found;
     server.setUpdate(found);
     buildMenu();
-    if (found && updateFeed) return installUpdate(found, { ask: false });
-    if (found && (offer || interactive)) return offerUpdate(found);
+    if (found && updateFeed) return await installUpdate(found, { confirm: false });
+    if (found && (offer || interactive)) return await offerUpdate(found);
     if (!found && interactive) {
       await ask({ type: 'info', message: 'Ablecon is up to date', detail: `You have Ablecon ${app.getVersion()}, the newest version.` });
     }
@@ -357,7 +357,7 @@ async function offerUpdate(info) {
     defaultId: 0,
     cancelId: 2,
   });
-  if (response === 0) return installUpdate(info, { ask: true });
+  if (response === 0) return await installUpdate(info, { confirm: true });
   if (response === 1) shell.openExternal(info.url);
 }
 
@@ -379,7 +379,8 @@ function setProgress(fraction) {
   if (win && !win.isDestroyed()) win.setProgressBar(fraction);
 }
 
-async function installUpdate(info, { ask }) {
+/** `confirm`: ask once more before quitting (not `ask`, which is the function that shows a question). */
+async function installUpdate(info, { confirm }) {
   if (updating) return;
   const fail = async (message, detail) => {
     logUpdate(`${message}: ${detail}`);
@@ -424,7 +425,7 @@ async function installUpdate(info, { ask }) {
   // Live may have started while it downloaded.
   const nowBlocked = updater.blockedReason(server.controller);
   if (nowBlocked) return fail(`Ablecon ${info.version} wasn't installed`, `${nowBlocked} (It's downloaded; choose Update again when Live stops.)`);
-  if (ask) {
+  if (confirm) {
     const { response } = await ask({
       type: 'question',
       message: `Install Ablecon ${info.version} now?`,
@@ -444,8 +445,13 @@ async function installUpdate(info, { ask }) {
     if (lastBlocked) return fail(`Ablecon ${info.version} wasn't installed`, `${lastBlocked} (It's downloaded; choose Update again when Live stops.)`);
   }
   const script = path.join(work, 'swap.sh');
-  await fs.writeFile(script, updater.SWAP_SCRIPT, { mode: 0o755 });
-  const log = openSync(updateLog(), 'a');
+  let log;
+  try {
+    await fs.writeFile(script, updater.SWAP_SCRIPT, { mode: 0o755 });
+    log = openSync(updateLog(), 'a');
+  } catch (err) {
+    return fail(`Ablecon ${info.version} wasn't installed`, String(err && err.message ? err.message : err));
+  }
   const previous = path.join(app.getPath('userData'), 'previous-version');
   logUpdate('quitting so the new version can be put in place');
   spawn('/bin/sh', [script, String(process.pid), bundle, staged, previous], { detached: true, stdio: ['ignore', log, log] }).unref();

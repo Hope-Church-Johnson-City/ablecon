@@ -88,3 +88,28 @@ test('no change of the saved set while Oh CRAP! has the faders down', async () =
     assert.equal(ran, 0);
   } finally { s.done(); }
 });
+
+for (const how of ['stop', 'loop', 'next'] as const) {
+  test(`from the gap between songs into a song with its own tempo (${how}): it plays at that tempo`, async () => {
+    const s = await setup();
+    try {
+      s.fake.tempoMap = [[0, 120], [40, 130]];
+      const second = s.id('Second');
+      await s.c.setTempo(second, 90);
+      await s.c.cue(second);
+      await wait(20);
+      for (const beats of [5, 35]) { // clicked in Live: into First, then into the gap after it
+        s.fake.set.beats = beats; s.fake.pushPosition();
+        await s.until(() => s.c.position.beats === beats);
+        await wait(20);
+      }
+      if (how === 'stop') await s.c.stop();
+      else if (how === 'loop') await s.c.toggleLoop(second, 0);
+      else await s.c.nextSection();
+      await wait(20);
+      await s.c.play();
+      await wait(20);
+      assert.equal(s.fake.set.tempo, 90);
+    } finally { s.done(); }
+  });
+}

@@ -320,11 +320,14 @@ export async function loadStore(path: string, warn: (text: string) => void = () 
     // From a newer Ablecon: not damaged, and not to be replaced.
     if (Number(safe(() => (JSON.parse(text) as { version?: unknown }).version)) > 2) throw new Error(`could not read setlist ${path}: ${(err as Error).message}`);
     const aside = `${path}.damaged-${new Date().toISOString().replace(/[:.]/g, '-')}`;
-    await fs.rename(path, aside);
+    await fs.copyFile(path, aside);
     const good = await fs.readFile(backupOf(path), 'utf8').then(parseStore).catch(() => null);
     warn(good
       ? 'Ablecon\'s setlist file was damaged, so it opened the copy from its last good start. Check your song order, tempos and keys.'
       : 'Ablecon\'s setlist file was damaged, so it started with a new one. Check your song order, tempos and keys.');
+    // Written back at once: Ablecon may be closed again before anything else saves it.
+    if (good) await saveStore(path, good);
+    else await fs.rm(path, { force: true });
     return good ?? emptyStore();
   }
 }

@@ -9,7 +9,7 @@ const dl = (folder: string) => ({ dir: '/x', song: folder.split('-')[0], artist:
 const link = (artist: string, album: string, song: string) => ({ artist, album, song, url: '' });
 
 test('headings written other ways are read; ones that cannot be are never passed over quietly', () => {
-  for (const h of ['Sunday, Dec 13', 'Sunday, Dec. 13', 'Sunday, December 13 (Communion)', '*Sunday, December 13*', 'Sunday, December 13 @ 10am', 'Sunday 12/13', 'Sunday 12/13/26', 'Sunday, 13 December', 'Sunday, December 13th.', 'Sunday, December 13,', 'Sunday, December 13 at 10:30am']) {
+  for (const h of ['Sunday, Dec 13', 'Sunday, Dec. 13', 'Sunday, December 13 (Communion)', '*Sunday, December 13*', 'Sunday, December 13 @ 10am', 'Sunday 12/13', 'Sunday 12/13/26', 'Sunday, 13 December', 'Sunday, December 13th.', 'Sunday, December 13,', 'Sunday, December 13 at 10:30am', 'Sunday, December 13:', 'Sunday, December 13th:', 'December 13th:', 'Sunday December 13 -']) {
     const sv = parseEmail(`Sunday, December 6\n1. Slow (A)\n${h}\n1. Fast (B)\n`, T);
     assert.deepEqual(sv.map((s) => [s.name, s.songs.length, s.warnings.length]), [['Sunday 12 06 26', 1, 0], ['Sunday 13 26'.replace('13', '12 13'), 1, 0]], h);
   }
@@ -35,6 +35,10 @@ test('a numbered line without a readable key warns, and its link never goes to t
 
 test('a note saying not to is left for Jeremy', () => {
   for (const n of ["Don't fade into next song", 'Stop, do not go straight into the next song', 'don’t stop']) assert.deepEqual(afterFromNote(n), { after: 'stop', flag: n });
+});
+
+test('"no stop" and "no gap" ask for the songs to run together', () => {
+  for (const n of ['no stop, go straight into next song', 'No gap, fade into next song', 'fade into next song, no stop', 'do not stop - run into next song']) assert.deepEqual(afterFromNote(n), { after: 'flow', flag: null }, n);
 });
 
 test('a download that only looks like the song is never sure', () => {

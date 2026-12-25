@@ -404,6 +404,14 @@ export function relayoutXml(
       if (b > 0 && (at.length < 2 || newEnd !== null) && endValue !== null) added.push({ block: b - 1, end: true, value: endValue, kind: ev[0].kind });
       if (!at.length && startValue !== null) added.push({ block: b, end: false, value: startValue, kind: ev[0].kind });
     }
+    // The last song, when others now come after it: it keeps its last value to its new end. Without a point
+    // there, Live glides from its last point to the next song's first one, all through the song.
+    const last = place[n - 1];
+    if (last && Number.isFinite(last.length)) {
+      const end = S[n - 1] + last.length;
+      const value = valueAt(end, 'before');
+      if (value !== null && !ev.some((e) => Math.abs(e.time - end) < eps)) added.push({ block: n - 1, end: true, value, kind: ev[0].kind });
+    }
     const out: Array<{ time: number; pos: number; seq: number; text: string }> = [];
     const pos = (b: number) => (b < 0 ? -1 : place[b] ? place[b]!.start : Infinity);
     for (const e of ev) {

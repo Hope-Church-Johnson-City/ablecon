@@ -156,6 +156,7 @@ test('a damaged setlist file is put aside; the copy from the last good start is 
   const said: string[] = [];
   assert.equal((await st.loadStore(file, (t) => said.push(t))).songs.a.tempo, 80);
   assert.match(said[0], /copy from its last good start/);
+  assert.equal((await st.loadStore(file)).songs.a.tempo, 80, 'still there when Ablecon is closed before saving anything');
   await writeFile(file, '{"version": 3, "what": 1}');
   await assert.rejects(st.loadStore(file), /could not read setlist/);
   assert.equal(await readFile(file, 'utf8'), '{"version": 3, "what": 1}');

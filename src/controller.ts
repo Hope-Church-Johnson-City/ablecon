@@ -151,17 +151,29 @@ export class Controller extends EventEmitter<ControllerEvents> {
   /** The last change of the saved set, for undoing it (null: none, or it wasn't written). */
   lastSetChange: SetBefore | null = null;
 
+  /** The last change, when Live didn't open the changed set: Live still shows the one from before. */
+  private notOpened: { file: string; written: string } | null = null;
+
   /** Runs a change of the saved set, and notes how to go back to the set (and setlist) from before it. */
   private async rewriteSet<T extends { file?: string; backup?: string; opened?: boolean }>(title: string, job: (step: Step) => Promise<T>): Promise<T> {
     if (this.panicPhase !== 'idle') throw new Error('Oh CRAP! is still in use (the faders are down). Press it again to play on, then stop Live and try again.');
     const setlistWas = this.file;
     this.lastSetChange = null;
-    const done = await this.withProgress(title, job);
+    const done = await this.withProgress(title, job).catch(async (err: Error) => {
+      // "Save the set in Live" would be wrong now: that would write the set from before over the change.
+      const was = this.notOpened;
+      if (was && /in Live \(⌘S\)/.test(err.message) && (await fingerprint(was.file)) === was.written) {
+        throw new Error(`Live still has the set from before the last change. Open ${setName(was.file)} again first (don't save the one that's open now), then try again.`);
+      }
+      throw err;
+    });
+    this.notOpened = null;
     if (done.file && done.backup) {
       const written = await fingerprint(done.file);
       if (written) this.lastSetChange = { file: done.file, backup: done.backup, written, setlist: setlistWas };
     }
     if (done.opened === false) {
+      if (this.lastSetChange) this.notOpened = { file: this.lastSetChange.file, written: this.lastSetChange.written };
       // Live still shows the set from before: saved from there, it would go over the change.
       this.notice('error', `The set was changed, but Live didn't open it again. Open ${setName(done.file ?? '')} yourself, and don't save the one that's open now.`);
     }
@@ -1187,7 +1199,12 @@ export class Controller extends EventEmitter<ControllerEvents> {
   /** Move the playhead. Stopped, it counts as there at once (Live's report lags), so Play pressed right after starts there. */
   private async moveTo(beats: number): Promise<void> {
     await this.live.call('jump', { beats });
-    if (!this.position.playing) this.position = { ...this.position, beats };
+    if (this.position.playing) return;
+    const was = songAt(this.songs, this.position.beats);
+    this.position = { ...this.position, beats };
+    // Live's report won't show the playhead coming into another song any more, so give it its tempo here.
+    const song = songAt(this.songs, beats);
+    if (song && song.id !== was?.id) await this.applyTempo(song.id);
   }
 
   stop(): Promise<void> {
@@ -1316,8 +1333,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       const next = nextIndex >= 0 ? song.sections[nextIndex] : undefined;
       if (!next) throw new Error(`There is no section after this one in "${song.name}".`);
       if (!this.position.playing) {
-        await this.live.call('jump', { beats: next.start });
-        this.position = { ...this.position, beats: next.start };
+        await this.moveTo(next.start);
         return;
       }
       const bars = this.file.settings.jumpBars;
