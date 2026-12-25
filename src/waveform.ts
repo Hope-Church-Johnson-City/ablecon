@@ -239,7 +239,8 @@ export class EnvelopeCache {
         const out = Buffer.alloc(4 + env.data.byteLength);
         out.writeFloatLE(env.rate, 0);
         Buffer.from(env.data.buffer, env.data.byteOffset, env.data.byteLength).copy(out, 4);
-        await fs.writeFile(cached, out);
+        await fs.writeFile(`${cached}.part`, out);
+        await fs.rename(`${cached}.part`, cached); // whole or not at all
         return env;
       } finally {
         await fs.rm(tmp, { force: true });
@@ -276,7 +277,7 @@ export interface WaveSong {
  * often; the work happens one song at a time in the background.
  */
 export class Waveforms {
-  private ready = new Map<string, { version: string; wave: SongWaveform }>();
+  private ready = new Map<string, { version: string; clips: string; missing: string; wave: SongWaveform }>();
   private running = false;
   private wanted: { songs: WaveSong[]; sectionsTrack: string } | null = null;
 
@@ -330,19 +331,24 @@ export class Waveforms {
   private async build(song: WaveSong, sectionsTrack: string): Promise<void> {
     const { tracks } = await this.live.call<{ tracks: AudioTrackInfo[] }>('audio_clips', { start: song.start, end: song.end });
     const used = tracks.filter((t) => !t.muted && inWaveform(t, sectionsTrack));
-    const version = createHash('sha1').update(JSON.stringify([song, sectionsTrack, used, this.perBeat])).digest('hex').slice(0, 12);
-    if (this.ready.get(song.id)?.version === version) return;
+    const hash = (x: unknown) => createHash('sha1').update(JSON.stringify(x)).digest('hex').slice(0, 12);
+    const clips = hash([song, sectionsTrack, used, this.perBeat]);
+    const was = this.ready.get(song.id);
+    if (was?.clips === clips && !was.missing) return;
+    const unread: string[] = []; // stems that aren't there (yet: a Sunday's are copied in the background)
     const envelopes = new Map<string, Envelope>();
     for (const file of new Set(used.flatMap((t) => t.clips.map((c) => c.file)).filter((f): f is string => !!f))) {
       try {
         envelopes.set(file, await this.cache.get(file));
       } catch {
-        // missing or unreadable file: leave it out
+        unread.push(file); // missing or unreadable: leave it out, and look again next time
       }
     }
     if (envelopes.size === 0) return;
+    const missing = unread.join('|');
+    if (was?.clips === clips && was.missing === missing) return;
     const wave = buildSongWaveform(song, used, envelopes, { perBeat: this.perBeat, bpm: song.bpm, include: () => true });
-    this.ready.set(song.id, { version, wave });
+    this.ready.set(song.id, { version: missing ? hash([clips, missing]) : clips, clips, missing, wave });
     this.onReady();
   }
 }

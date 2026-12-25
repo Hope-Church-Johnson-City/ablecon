@@ -209,7 +209,19 @@ async function panicDone(stateFile: string | null | undefined): Promise<boolean>
   }
 }
 
-async function rememberPanic(stateFile: string, outcome: string) {
+/** Whether a button page still has to be added: its connection was made, but adding the page failed. */
+async function buttonsOwed(stateFile: string | null | undefined): Promise<boolean> {
+  if (!stateFile) return false;
+  try {
+    return (JSON.parse(await readFile(stateFile, 'utf8')) as { buttonsOwed?: unknown }).buttonsOwed === true;
+  } catch {
+    return false;
+  }
+}
+
+const rememberPanic = (stateFile: string, outcome: string) => remember(stateFile, { panicButton: { outcome, at: new Date().toISOString() } });
+
+async function remember(stateFile: string, what: Record<string, unknown>) {
   let state: Record<string, unknown> = {};
   try {
     state = JSON.parse(await readFile(stateFile, 'utf8'));
@@ -217,7 +229,7 @@ async function rememberPanic(stateFile: string, outcome: string) {
     // first time
   }
   await mkdir(path.dirname(stateFile), { recursive: true });
-  await writeFile(stateFile, `${JSON.stringify({ ...state, panicButton: { outcome, at: new Date().toISOString() } }, null, 2)}\n`);
+  await writeFile(stateFile, `${JSON.stringify({ ...state, ...what }, null, 2)}\n`);
 }
 
 // ---- talking to Companion ---------------------------------------------------------------
@@ -403,8 +415,12 @@ export async function ensureCompanion(opts: EnsureOptions): Promise<CompanionRes
   try {
     const connections = await ableconConnections(rpc);
     const pages = opts.buttons ? await companionPages(rpc) : null;
-    const steps = planCompanion(await installedVersions(rpc), connections, version, pages, opts.addButtons);
+    const owed = await buttonsOwed(opts.stateFile);
+    const steps = planCompanion(await installedVersions(rpc), connections, version, pages, opts.addButtons || owed);
     if (steps.length && opts.busy?.()) return { state: 'waiting', url, steps };
+    // Remembered until the page is in: next time there is a connection, so it wouldn't be planned again.
+    const adding = steps.some((s) => s.do === 'buttons');
+    if (opts.stateFile && adding && !owed) await remember(opts.stateFile, { buttonsOwed: true });
     let connectionId: string | null = null; // the connection the buttons use
     for (const step of steps) {
       if (step.do === 'install') {
@@ -442,6 +458,7 @@ export async function ensureCompanion(opts: EnsureOptions): Promise<CompanionRes
         await rpc.mutation('instances.connections.setEnabled', { connectionId: step.id, enabled: true });
       }
     }
+    if (opts.stateFile && (adding || owed)) await remember(opts.stateFile, { buttonsOwed: false });
     const buttonPage = steps.some((s) => s.do === 'buttons') || !!pages?.some(isButtonPage);
 
     // The Oh CRAP! button: once, and onto a button page just added (the kit page has no such key).

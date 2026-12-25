@@ -18,7 +18,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test \"test/**/*.test.ts\" \"test/**/*.test.mjs\"",
     "test:python": "python3 -m unittest discover -s remote_script/tests",
-    "test:ui": "npm run build && electron scripts/ui-check.mjs",
+    "test:ui": "npm run build && node --check scripts/ui-check.mjs && electron scripts/ui-check.mjs",
     "check": "npm run typecheck && npm test && npm run test:python && npm run test:ui",
     "prepare": "git config core.hooksPath .githooks || true",
     "postinstall": "npm --prefix companion-module install --no-audit --no-fund",
@@ -26,12 +26,12 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
-    "ws": "^8.18.0"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/ws": "^8.5.13",
-    "electron": "^45.2.3",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "typescript": "^5.7.2"
   },

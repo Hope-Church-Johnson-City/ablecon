@@ -9,10 +9,10 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { buildSunday, type SetList, type SetSong } from '../src/sundaybuild.ts';
-import { checkSwap, swapXml, type SwapPlan } from '../src/swapsong.ts';
+import { checkSwap, insertXml, swapXml, type SwapPlan } from '../src/swapsong.ts';
 import { prepSong } from '../src/prepsongs.ts';
-import { find, findAll, iter, parseXml, serializeXml, setValue, value, type XmlElement } from '../src/xmltree.ts';
-import type { SongSpan } from '../src/relayout.ts';
+import { el, find, findAll, iter, parseXml, serializeXml, setValue, value, type XmlElement } from '../src/xmltree.ts';
+import { changeXml, type SongSpan } from '../src/relayout.ts';
 import { drive, finishedSunday, referenceSet, songs } from './multitracks-fixtures.ts';
 
 async function prepped() {
@@ -152,8 +152,6 @@ test('the check stops a swap that went wrong before anything is written', async 
 });
 
 test('a song taken out (Remove) and put back gives the set as it was: first, middle and last', async () => {
-  const { changeXml } = await import('../src/relayout.ts');
-  const { insertXml } = await import('../src/swapsong.ts');
   const d = await prepped();
   const project = path.join(d.root, 'Sessions & Temps', 'Sunday 12 06 26 Project');
   const built = await build(d, [song(d, 'Slow', 'stop'), song(d, 'Fast', 'stop'), song(d, 'Changes', 'stop')], project);
@@ -171,8 +169,6 @@ test('a song taken out (Remove) and put back gives the set as it was: first, mid
 });
 
 test('a song can\'t be put back when Ablecon can\'t tell where it goes, or it\'s already there', async () => {
-  const { changeXml } = await import('../src/relayout.ts');
-  const { insertXml } = await import('../src/swapsong.ts');
   const d = await prepped();
   const project = path.join(d.root, 'Sessions & Temps', 'Sunday 12 06 26 Project');
   const built = await build(d, [song(d, 'Slow', 'stop'), song(d, 'Fast', 'stop'), song(d, 'Changes', 'stop')], project);
@@ -181,4 +177,76 @@ test('a song can\'t be put back when Ablecon can\'t tell where it goes, or it\'s
   const noFastNoChanges = changeXml(noFast, spans(noFast), { do: 'remove', song: 1 }).xml;
   assert.throws(() => insertXml(noFastNoChanges, spans(noFastNoChanges), { xml: built.xml, songs: before, index: 1, title: 'Fast' }), /"Changes", the song that came after "Fast", isn't in the set any more/);
   assert.throws(() => insertXml(built.xml, before, { xml: built.xml, songs: before, index: 1, title: 'Fast' }), /"Fast" is already in the set/);
+});
+
+test('a song put back or swapped back brings its tempo glide, time signature and shared-track automation along', async () => {
+  const d = await prepped();
+  const project = path.join(d.root, 'Sessions & Temps', 'Sunday 12 06 26 Project');
+  const built = await build(d, [song(d, 'Slow', 'stop'), song(d, 'Fast', 'stop'), song(d, 'Changes', 'stop')], project);
+  const plain = spans(built.xml);
+  const fast = plain[1];
+  const root = parseXml(built.xml);
+  const main = find(root, 'LiveSet/MainTrack')!;
+  const tid = find(main, 'DeviceChain/Mixer/Tempo/AutomationTarget')!.attrs.find(([k]) => k === 'Id')![1];
+  const lane = (r: XmlElement, id: string) => find([...iter(find(r, 'LiveSet/MainTrack')!, 'AutomationEnvelope')].find((e) => value(e, 'EnvelopeTarget/PointeeId') === id)!, 'Automation/Events')!;
+  const T = (x: XmlElement) => Number(x.attrs.find(([k]) => k === 'Time')![1]);
+  const V = (x: XmlElement) => x.attrs.find(([k]) => k === 'Value')![1];
+  const add = (events: XmlElement, tag: string, points: Array<[number, string]>) => {
+    let id = 900;
+    events.children.push(...points.map(([t, v]) => el(tag, { Id: String(id++), Time: String(t), Value: v })));
+    events.children.sort((a, b) => T(a) - T(b));
+  };
+  add(lane(root, tid), 'FloatEvent', [[fast.start + 20, '128'], [fast.start + 30, '100'], [fast.end, '100']]);
+  // A time signature lane of its own, changing inside Fast only.
+  const envs = find(main, 'AutomationEnvelopes/Envelopes')!;
+  const sig = parseXml(`<AutomationEnvelope Id="77"><EnvelopeTarget><PointeeId Value="999001" /></EnvelopeTarget><Automation><Events><EnumEvent Id="0" Time="-63072000" Value="201" /><EnumEvent Id="1" Time="${fast.start + 8}" Value="200" /><EnumEvent Id="2" Time="${fast.start + 12}" Value="201" /></Events></Automation></AutomationEnvelope>`);
+  envs.children.push(sig);
+  const xml = serializeXml(root);
+  const heardAt = (x: string, id: string) => (t: number) => {
+    const ev = lane(parseXml(x), id).children;
+    const a = ev.filter((e) => T(e) <= t).at(-1)!;
+    const b = ev.find((e) => T(e) > t);
+    const [p, q] = [Number(V(a)), Number(b ? V(b) : V(a))];
+    return a.tag === 'EnumEvent' || !b ? p : Math.round((p + ((q - p) * (t - T(a))) / (T(b) - T(a))) * 1e4) / 1e4;
+  };
+  const same = (after: string, what: string) => {
+    for (const id of [tid, '999001']) {
+      const [was, now] = [heardAt(xml, id), heardAt(after, id)];
+      for (const t of [1, fast.start - 1, fast.start + 1, fast.start + 9, fast.start + 13, fast.start + 25, fast.start + 40, plain[2].start + 1]) assert.equal(now(t), was(t), `${what}: ${id === tid ? 'tempo' : 'time signature'} at beat ${t}`);
+    }
+  };
+  const removed = changeXml(xml, plain, { do: 'remove', song: 1 }).xml;
+  same(insertXml(removed, spans(removed), { xml, songs: plain, index: 1, title: 'Fast' }).xml, 'put back');
+  // The last song, with a glide in the gap before it (as on Christmas Eve 2026): it's there again.
+  const end = plain[2].start;
+  const glide = parseXml(xml);
+  const tempo = lane(glide, tid);
+  tempo.children = tempo.children.filter((e) => !(Math.abs(T(e) - end) < 1e-6 && V(e) !== '70'));
+  add(tempo, 'FloatEvent', [[end - 5, '100']]);
+  const g = serializeXml(glide);
+  const noLast = changeXml(g, plain, { do: 'remove', song: 2 }).xml;
+  const again = insertXml(noLast, spans(noLast), { xml: g, songs: plain, index: 2, title: 'Changes' }).xml;
+  for (const t of [end - 6, end - 4, end - 1, end + 1]) assert.equal(heardAt(again, tid)(t), heardAt(g, tid)(t), `gliding into the last song at beat ${t}`);
+  const swapped = await swapXml(xml, plain, 1, { from: 'session', session: d.sessions.Waltz, title: 'Waltz' }, { project, taken: new Map(built.copies) });
+  same((await swapXml(swapped.xml, spans(swapped.xml), 1, { from: 'backup', xml, songs: plain, index: 1, title: 'Fast' }, { project })).xml, 'swapped back');
+});
+
+test('in a set with a song twice, a removed song goes back where it was, or not at all', () => {
+  const s = (name: string, start: number): SongSpan => ({ name, start, end: start + 80, stopAtEnd: true });
+  const now = [s('Slow', 0), s('Slow', 100), s('Fast', 200), s('Slow', 300)];
+  assert.throws(() => insertXml('<Ableton/>', now, { xml: '', songs: [s('Other', 0), s('Changes', 200), s('Slow', 300)], index: 1, title: 'Changes' }), /"Slow", the song that came after "Changes", is in the set more than once/);
+});
+
+test('a project copied from another computer: its sounds are found in the project though the saved paths are old', async () => {
+  const d = await prepped();
+  const project = path.join(d.root, 'copied');
+  const built = await build(d, [song(d, 'Slow', 'stop'), song(d, 'Fast', 'stop')], project);
+  const before = spans(built.xml);
+  await mkdir(path.join(project, 'MultiTracks'), { recursive: true });
+  for (const [, n] of built.copies) await writeFile(path.join(project, 'MultiTracks', n), 'x');
+  const old = built.xml.replaceAll(`${project}/MultiTracks`, '/Volumes/Gone/MultiTracks');
+  assert.notEqual(old, built.xml);
+  const removed = changeXml(old, before, { do: 'remove', song: 0 }).xml;
+  const plan = insertXml(removed, spans(removed), { xml: old, songs: before, index: 0, title: 'Slow' });
+  checkSwap(removed, plan, spans(removed), -1, project, new Set());
 });

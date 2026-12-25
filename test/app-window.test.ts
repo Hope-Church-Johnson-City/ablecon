@@ -19,6 +19,15 @@ test('the app window hides its title bar and tells the page it is the Mac app', 
   assert.match(html, /get\('app'\) === 'mac'/, 'the page switches its top bar before it draws');
 });
 
+test("no question can freeze Ablecon: each one goes on its window, and an update asks about Live again after the click", async () => {
+  const main = await readFile(path.join(root, 'app/main.js'), 'utf8');
+  // Without a window, macOS stops the whole app (server included) until the box is clicked.
+  assert.deepEqual([...main.matchAll(/dialog\.show(?:MessageBox|OpenDialog)\((?!showWindow\(\), )/g)], []);
+  assert.equal([...main.matchAll(/dialog\.showErrorBox\(/g)].length, 1, 'only when Ablecon could not start at all');
+  assert.match(main, /process\.on\('uncaughtException'/);
+  assert.match(main, /if \(response !== 0\) \{[^}]*\}\s*\/\/[^\n]*\n\s*const lastBlocked = updater\.blockedReason/);
+});
+
 test('⌘, opens Settings in the Mac app, as in any Mac app', async () => {
   const main = await readFile(path.join(root, 'app/main.js'), 'utf8');
   assert.match(main, /label: 'Settings…', accelerator: 'CmdOrCtrl\+,', click: \(\) => win\?\.webContents\.executeJavaScript\('window\.openSettings && window\.openSettings\(\)'\)/);

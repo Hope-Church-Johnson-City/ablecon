@@ -70,6 +70,10 @@ export class AbleconClient {
       if (this.socket !== socket) return;
       this.socket = null;
       this.failPending('lost connection to Ablecon');
+      // What Live is doing isn't known any more: no key may go on saying "Playing" or flashing.
+      if (this.position) this.position = { ...this.position, playing: false, loop: null };
+      if (this.state) this.state = { ...this.state, pendingJump: null, panic: { phase: 'idle', resume: null } };
+      this.onChange();
       this.setConnected(false, `Can't reach Ablecon at ${this.host}:${this.port}`);
       this.retry();
     });

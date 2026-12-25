@@ -19,6 +19,7 @@ import { sectionAls, type SectionEdit, type SectionReport } from './sectionedit.
 import { copyStems } from './sundays.ts';
 import { checkSwap, insertXml, swapXml, type SwapPlan, type SwapSource } from './swapsong.ts';
 import type { Cue, TrackInfo } from './types.ts';
+import { decode } from './xmltree.ts';
 
 /** What Live reports about the open set. */
 export interface OpenSet {
@@ -27,11 +28,6 @@ export interface OpenSet {
   /** The Transpose Ablecon itself puts on clips starting at `beats` (its key change), or null. */
   ableconPitch?: (beats: number) => number | null;
 }
-
-const decode = (s: string) => s
-  .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-  .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
-  .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-3;
 
@@ -127,17 +123,37 @@ export async function findSavedSet(open: OpenSet, opts: FindOptions = {}): Promi
   candidates.sort((a, b) => b.mtime - a.mtime);
   let closest: string | null = null; // why the newest set with the same songs didn't match
   const names = new Set(open.cues.map((c) => c.name));
-  for (const { file } of candidates) {
+  const found: Array<{ file: string; mtime: number }> = []; // the same set can be saved in two places
+  const seen = new Set<string>(); // the same file under two paths is one
+  for (const { file, mtime } of candidates) {
     let saved: SavedArrangement;
     try {
-      saved = readArrangement(gunzipSync(await fs.readFile(file)).toString('utf8'));
+      const st = await fs.stat(file);
+      if (seen.has(`${st.dev}/${st.ino}`)) continue;
+      seen.add(`${st.dev}/${st.ino}`);
+      const xml = gunzipSync(await fs.readFile(file)).toString('utf8');
+      // Once found, only a set naming every marker can be another copy (reading each in full takes time).
+      if (found.length && !open.cues.every((c) => !/^[\w ()#*-]+$/.test(c.name) || xml.includes(`"${c.name}"`))) continue;
+      saved = readArrangement(xml);
     } catch (err) {
       if (notAllowed(err)) denied.push(path.dirname(file));
       continue; // not a set Ablecon can read
     }
     const why = differences(saved, open);
-    if (!why) return { file };
+    if (!why) {
+      found.push({ file, mtime });
+      continue;
+    }
     if (!closest && saved.locators.some((l) => names.has(decode(l.name)) && !/^(stop|--)$/i.test(l.name))) closest = `${path.basename(file)}: ${why}`;
+  }
+  if (found.length) {
+    // Two copies just alike (on the drive and on the Desktop, or after a Save As): only the one Live has
+    // open may be changed. Saving it in Live makes it clearly the newest.
+    const [first, second] = found;
+    if (second && !(Date.now() - first.mtime < 10 * 60_000 && first.mtime - second.mtime > 5000)) {
+      return { error: `This set is saved in ${found.length} places, all just alike (${found.map((f) => f.file).join(' and ')}), so Ablecon can't tell which one is open. Save the set in Live (⌘S) and try again.` };
+    }
+    return { file: first.file };
   }
   if (!closest && denied.length) {
     const names = [...new Set(denied.map((d) => `"${path.basename(d)}"`))].join(', ');
@@ -169,6 +185,7 @@ export function openInLive(file: string): Promise<void> {
 export interface SeparateResult {
   file: string;
   backup: string;
+  opened?: boolean; // false: written, but Live didn't open it again
   report: SeparateReport;
 }
 
@@ -189,6 +206,52 @@ export interface RewriteOptions extends FindOptions {
   now?: Date;
   /** Told each step as it starts, with how far along the whole job is (0..1), for Session Builder's progress bar. */
   step?: (text: string, fraction: number) => void;
+  /** Is Live playing now? Asked again just before the set is written and opened: it may have started meanwhile. */
+  playing?: () => boolean;
+}
+
+/**
+ * Writes the changed set over `file`, which held `original`: only if nobody saved it meanwhile and Live
+ * doesn't play, with the set as it was kept in its Backup folder first, and never half a set. Then opens it
+ * in Live. Once it's written the change has happened, so a problem opening it is no error: `opened` says.
+ */
+async function replaceSet(file: string, original: Buffer, als: Buffer, opts: RewriteOptions): Promise<{ file: string; backup: string; opened: boolean }> {
+  const step = opts.step ?? (() => {});
+  step('Keeping the set as it was in its Backup folder', 0.88);
+  const backup = await keepBackup(file, original, opts.now);
+  step('Saving the set', 0.92);
+  const tmp = `${file}.ablecon-tmp`;
+  try {
+    await fs.writeFile(tmp, als);
+    if (opts.playing?.()) throw new Error('Live started playing meanwhile, so nothing was changed. Stop Live and try again.');
+    if (!(await fs.readFile(file)).equals(original)) throw new Error('the set was saved in Live meanwhile, so nothing was changed. Try again.');
+    await fs.rename(tmp, file);
+  } catch (err) {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+    await fs.rm(backup, { force: true }).catch(() => {}); // a copy of a set that didn't change
+    throw err;
+  }
+  let opened = false;
+  if (!opts.playing?.()) {
+    step('Opening it in Live', 0.96);
+    opened = await (opts.open ?? openInLive)(file).then(() => true, () => false);
+  }
+  step('Done', 1);
+  return { file, backup, opened };
+}
+
+/** The set as it was into its Backup folder, never over another backup (two changes in one second). */
+async function keepBackup(file: string, original: Buffer, now = new Date()): Promise<string> {
+  for (let i = 0; ; i++) {
+    const backup = backupName(file, new Date(now.getTime() + i * 1000));
+    await fs.mkdir(path.dirname(backup), { recursive: true });
+    try {
+      await fs.writeFile(backup, original, { flag: 'wx' });
+      return backup;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || i > 60) throw err;
+    }
+  }
 }
 
 /**
@@ -200,7 +263,7 @@ export async function rewriteOpenSet<R>(
   open: OpenSet,
   edit: (als: Buffer) => { als: Buffer; report: R },
   opts: RewriteOptions = {},
-): Promise<{ file: string; backup: string; report: R }> {
+): Promise<{ file: string; backup: string; opened: boolean; report: R }> {
   const step = opts.step ?? (() => {});
   step('Finding the saved set', 0.05);
   const found = await findSavedSet(open, opts);
@@ -208,18 +271,7 @@ export async function rewriteOpenSet<R>(
   step('Changing the set', 0.3);
   const original = await fs.readFile(found.file);
   const { als, report } = edit(original);
-  step('Keeping the set as it was in its Backup folder', 0.7);
-  const backup = backupName(found.file, opts.now);
-  await fs.mkdir(path.dirname(backup), { recursive: true });
-  await fs.writeFile(backup, original, { flag: 'wx' });
-  step('Saving the set', 0.8);
-  const tmp = `${found.file}.ablecon-tmp`;
-  await fs.writeFile(tmp, als);
-  await fs.rename(tmp, found.file); // never a half-written set
-  step('Opening it in Live', 0.9);
-  await (opts.open ?? openInLive)(found.file);
-  step('Done', 1);
-  return { file: found.file, backup, report };
+  return { ...await replaceSet(found.file, original, als, opts), report };
 }
 
 /** Join, Move, Remove or a gap change, in the saved set open in Live (see src/relayout.ts). */
@@ -228,7 +280,7 @@ export function changeOpenSet(
   songs: SongSpan[],
   change: Change,
   opts: RewriteOptions & { sectionsTrack?: string } = {},
-): Promise<{ file: string; backup: string; report: RelayoutReport }> {
+): Promise<{ file: string; backup: string; opened: boolean; report: RelayoutReport }> {
   return rewriteOpenSet(open, (als) => changeAls(als, songs, change, { sectionsTrack: opts.sectionsTrack }), opts);
 }
 
@@ -242,7 +294,7 @@ export async function sectionOpenSet(
   songNames: string[],
   old: string | null,
   opts: RewriteOptions = {},
-): Promise<{ file: string; backup: string; report: SectionReport }> {
+): Promise<{ file: string; backup: string; opened: boolean; report: SectionReport }> {
   let before: Buffer | null = null;
   if (old) {
     try {
@@ -257,6 +309,7 @@ export async function sectionOpenSet(
 export interface SwapResult {
   file: string;
   backup: string;
+  opened: boolean; // Live was asked to open it again
   plan: SwapPlan;
   copied: number;
 }
@@ -316,18 +369,7 @@ export async function swapOpenSet(
   plan.xml = collected.xml;
   step('Checking the new set', 0.85);
   checkSwap(xml, plan, songs, k, project, new Set());
-  step('Keeping the set as it was in its Backup folder', 0.88);
-  const backup = backupName(found.file, opts.now);
-  await fs.mkdir(path.dirname(backup), { recursive: true });
-  await fs.writeFile(backup, original, { flag: 'wx' });
-  step('Saving the set', 0.92);
-  const tmp = `${found.file}.ablecon-tmp`;
-  await fs.writeFile(tmp, gzipSync(Buffer.from(plan.xml, 'utf8')));
-  await fs.rename(tmp, found.file);
-  step('Opening it in Live', 0.96);
-  await (opts.open ?? openInLive)(found.file);
-  step('Done', 1);
-  return { file: found.file, backup, plan, copied: plan.copies.length };
+  return { ...await replaceSet(found.file, original, gzipSync(Buffer.from(plan.xml, 'utf8')), opts), plan, copied: plan.copies.length };
 }
 
 /**
@@ -339,7 +381,7 @@ export async function putBackOpenSet(
   songs: SongSpan[],
   source: { backup: string; songs: SongSpan[]; index: number; title: string },
   opts: RewriteOptions = {},
-): Promise<{ file: string; backup: string; report: SwapPlan }> {
+): Promise<{ file: string; backup: string; opened: boolean; report: SwapPlan }> {
   let old: Buffer;
   try {
     old = await fs.readFile(source.backup);
@@ -365,7 +407,7 @@ export async function restoreOpenSet(
   file: string,
   backup: string,
   opts: RewriteOptions = {},
-): Promise<{ file: string; backup: string; report: null }> {
+): Promise<{ file: string; backup: string; opened: boolean; report: null }> {
   let old: Buffer;
   try {
     old = await fs.readFile(backup);

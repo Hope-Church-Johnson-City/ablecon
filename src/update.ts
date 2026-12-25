@@ -119,15 +119,17 @@ export async function downloadVerified(
   const total = Number(res.headers.get('content-length')) || 0;
   const hash = createHash('sha256');
   const out = createWriteStream(file);
+  const broken = new Promise<never>((_, reject) => out.on('error', reject)); // a full disk, say
+  broken.catch(() => {});
   let got = 0;
   try {
     for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
       hash.update(chunk);
       got += chunk.length;
-      if (!out.write(chunk)) await new Promise<void>((r) => out.once('drain', () => r()));
+      if (!out.write(chunk)) await Promise.race([new Promise<void>((r) => out.once('drain', () => r())), broken]);
       if (total && opts.onProgress) opts.onProgress(Math.min(1, got / total));
     }
-    await new Promise<void>((resolve, reject) => out.end((err?: Error | null) => (err ? reject(err) : resolve())));
+    await Promise.race([new Promise<void>((resolve, reject) => out.end((err?: Error | null) => (err ? reject(err) : resolve()))), broken]);
   } catch (err) {
     out.destroy();
     await rm(file, { force: true });

@@ -344,6 +344,19 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   key, because Anthropic doesn't allow apps to sign in with a Claude plan. Only for pages on this Mac
   (`onThisMac`: address, Host and Origin). `ABLECON_CLAUDE_URL`/`ABLECON_CLAUDE_KEY` for testing. Tests:
   `test/assistant.test.ts` with `test/fake-claude.mjs`, three page checks. Not yet tried with the real Claude.
+- The review before 1.25.1 (each with a test; keep):
+  - Every change of the saved set is written by `replaceSet` (`src/arrange.ts`): re-reads the file and asks
+    `playing()` just before the rename, `opened: false` instead of an error when Live didn't open it. Two saved
+    copies just alike → refused unless one was saved in the last 10 minutes (`findSavedSet`).
+  - relayout: a block made shorter (`cutShort`) ends with the value at its new end. Swap back / Put back carry
+    glides and all shared automation (`blockPoints`, `carryAutomation`), and a glide into the song (`into`).
+  - The page redraws nothing while a pointer is down (`pressed`, `renderHeld`, `renderSoon`): use `renderSoon`, never
+    `setTimeout(render…)`. Session Builder buttons that can't be used carry `data-off`.
+  - Server: pages of other origins refused (`ownPage`) for the socket and every non-GET. Setlist file: `.backup` next to
+    it, a damaged one renamed `.damaged-<date>` (`src/store.ts`).
+  - `scripts/ui-check.mjs` is syntax-checked before Electron runs it (a typo popped up a window on Jeremy's screen).
+  - Known, left alone: Oh CRAP! pressed twice very fast can start its fade twice; a renamed Sections track isn't watched
+    by the Remote Script; the script doesn't retry port 11100 if it's taken when Live starts.
 - Section loops, six looks (per device; **Ableton** is the default), outdated Remote Script warning,
   phone layout.
 - One-click updates (`src/update.ts`, `app/main.js`): newer GitHub release found at launch and every 6 h,

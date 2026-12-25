@@ -190,3 +190,13 @@ test('a failed swap puts the old app back and opens it', async () => {
   assert.deepEqual(await readdir(f.previous), [], 'nothing left in the previous-version folder');
   assert.equal((await readFile(path.join(f.dir, 'opened'), 'utf8')).trim(), f.old);
 });
+
+test('a disk that fills up while an update downloads is an error, not a wait without end', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'ablecon-full-'));
+  const body = Buffer.alloc(300_000, 7);
+  const info: UpdateInfo = { version: '9.9.9', notes: '', url: '', dmgName: 'a.dmg', dmgUrl: 'https://x/a.dmg', sumsUrl: 'https://x/sums' } as UpdateInfo;
+  await mkdir(path.join(dir, 'a.dmg')); // stands in for a disk that refuses the file
+  const fetchFn = fakeFetch({ 'https://x/sums': () => new Response(`${sha(body)}  a.dmg\n`), 'https://x/a.dmg': () => new Response(body) });
+  const answer = await Promise.race([downloadVerified(info, dir, { fetch: fetchFn }).then(() => 'done', () => 'failed'), new Promise((r) => setTimeout(() => r('still waiting'), 3000))]);
+  assert.equal(answer, 'failed');
+});

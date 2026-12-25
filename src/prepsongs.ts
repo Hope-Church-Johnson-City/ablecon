@@ -72,7 +72,7 @@ export async function waitingSongs(root: string): Promise<WaitingSong[]> {
   const songs = path.join(root, 'Songs');
   const out: WaitingSong[] = [];
   for (const dir of await downloads(root)) {
-    const sets = (await fs.readdir(dir)).filter((f) => f.endsWith('.als') && f !== 'MultiTrack.als');
+    const sets = (await fs.readdir(dir)).filter((f) => f.endsWith('.als') && !f.startsWith('.') && f !== 'MultiTrack.als');
     if (sets.length) continue;
     const folder = path.basename(dir);
     out.push({ dir, song: path.relative(songs, dir).split(path.sep)[0], folder, ...parseFolder(folder) });
@@ -163,6 +163,22 @@ export async function collectAll(xml: string, songDir: string): Promise<{ xml: s
     if (type) setAttr(type, 'Value', 3); // relative to the project (the song's folder)
   }
   return { xml: serializeXml(root), collected, missing: [...missing] };
+}
+
+/**
+ * Saves a new session, whole or not at all (a full disk or an unplugged drive must not leave half a
+ * session that then counts as the song's), and never over one.
+ */
+export async function saveNew(file: string, xml: string): Promise<void> {
+  const tmp = `${file}.part`;
+  try {
+    await fs.writeFile(tmp, gzipSync(Buffer.from(xml, 'utf8')));
+    if (existsSync(file)) throw new Error(`"${path.basename(file)}" is already there: Ablecon never saves over a session`);
+    await fs.rename(tmp, file);
+  } catch (err) {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+    throw err;
+  }
 }
 
 /** Ids that must be unique across a set (the prep renumbers them). */
@@ -264,11 +280,12 @@ export async function prepSong(c: PrepConfig, dir: string, name: string, step: (
   const projectInfo = path.join(dir, 'Ableton Project Info');
   const madeProject = !existsSync(projectInfo);
   if (madeProject) await copyMissing(path.join(path.dirname(referencePath(c)), 'Ableton Project Info'), projectInfo);
+  await fs.mkdir(projectInfo, { recursive: true }); // (the reference may have none to copy)
   step('Setting the levels, Collect All and saving', 0.9);
   // Levels, then Collect All, then save.
   const leveled = report.levels ? applyLevels(result.xml, report.levels.gains) : result.xml;
   const { xml, collected, missing } = await collectAll(leveled, dir);
-  await fs.writeFile(out, gzipSync(Buffer.from(xml, 'utf8')), { flag: 'wx' });
+  await saveNew(out, xml);
   const check = missing.length ? [...report.check, `${missing.length} file${missing.length === 1 ? '' : 's'} the set uses ${missing.length === 1 ? "isn't" : "aren't"} on the drive: ${missing.map((m) => path.basename(m)).join(', ')}`] : [...report.check];
   if (madeProject) check.push('the song folder had no "Ableton Project Info" (MultiTracks downloads come with one): Ablecon added it so Live finds the stems');
   return { file: out, name: clean, samplesCopied, collected, missing, ...report, check };

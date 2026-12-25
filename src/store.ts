@@ -297,17 +297,49 @@ export function migrateKeys(store: StoreFile): StoreFile {
   return { ...store, songs, keysByMarker: true };
 }
 
-export async function loadStore(path: string): Promise<StoreFile> {
+/** The setlist file as it was when Ablecon last opened it without trouble. */
+export const backupOf = (path: string) => `${path}.backup`;
+
+/**
+ * Reads the setlist file. A damaged one must not keep Ablecon from opening before a service: it's kept
+ * under another name, the copy from the last good start is used (or an empty one), and `warn` says so.
+ */
+export async function loadStore(path: string, warn: (text: string) => void = () => {}): Promise<StoreFile> {
+  let text: string;
   try {
-    return parseStore(await fs.readFile(path, 'utf8'));
+    text = await fs.readFile(path, 'utf8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return emptyStore();
     throw new Error(`could not read setlist ${path}: ${(err as Error).message}`);
   }
+  try {
+    const store = parseStore(text);
+    await fs.writeFile(backupOf(path), text, 'utf8').catch(() => {});
+    return store;
+  } catch (err) {
+    // From a newer Ablecon: not damaged, and not to be replaced.
+    if (Number(safe(() => (JSON.parse(text) as { version?: unknown }).version)) > 2) throw new Error(`could not read setlist ${path}: ${(err as Error).message}`);
+    const aside = `${path}.damaged-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+    await fs.rename(path, aside);
+    const good = await fs.readFile(backupOf(path), 'utf8').then(parseStore).catch(() => null);
+    warn(good
+      ? 'Ablecon\'s setlist file was damaged, so it opened the copy from its last good start. Check your song order, tempos and keys.'
+      : 'Ablecon\'s setlist file was damaged, so it started with a new one. Check your song order, tempos and keys.');
+    return good ?? emptyStore();
+  }
 }
 
-export async function saveStore(path: string, store: StoreFile): Promise<void> {
-  const tmp = `${path}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(store, null, 2) + '\n', 'utf8');
-  await fs.rename(tmp, path);
+const saving = new Map<string, Promise<void>>();
+
+/** Saves one at a time and in order: two at once would write over each other's half-written file. */
+export function saveStore(path: string, store: StoreFile): Promise<void> {
+  const text = JSON.stringify(store, null, 2) + '\n';
+  const write = async () => {
+    const tmp = `${path}.tmp`;
+    await fs.writeFile(tmp, text, 'utf8');
+    await fs.rename(tmp, path);
+  };
+  const next = (saving.get(path) ?? Promise.resolve()).then(write, write);
+  saving.set(path, next.catch(() => {}));
+  return next;
 }

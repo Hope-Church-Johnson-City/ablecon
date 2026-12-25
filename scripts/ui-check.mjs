@@ -1072,6 +1072,81 @@ async function main() {
     tap($('#askClose'));
     return (before && !space.defaultPrevented && !position.playing && /Play "Morning Light" at 93 BPM/.test(text) && fits && $('#ask').classList.contains('hidden')) || [before, space.defaultPrevented, position.playing, text, fits].join(' / ');`);
 
+  // ---- found in the review before 1.25.1 ----------------------------------------------------
+  await check('a button pressed while Live reports something keeps its click: nothing is redrawn under the finger', `
+    const press = (n, type) => n.dispatchEvent(new PointerEvent(type, { bubbles: true, buttons: type === 'pointerdown' ? 1 : 0 }));
+    const btn = $('#sections button');
+    press(btn, 'pointerdown');
+    render(); renderPosition();
+    const kept = btn.isConnected;
+    press(btn, 'pointerup');
+    await until(() => !btn.isConnected); // drawn again once it's let go
+    $('[data-tmode="lvl"]').click();
+    const range = $('[data-vol-range="-1"]');
+    press(range, 'pointerdown');
+    range.focus();
+    render();
+    const fader = range.isConnected;
+    press(range, 'pointerup');
+    await until(() => document.activeElement !== range);
+    $('[data-tmode="mix"]').click();
+    return (kept && fader) || [kept, fader].join(' / ');`);
+  await check('Space held down starts or stops Live once; in a dialog it never does', `
+    const real = send; const sent = [];
+    send = (a) => sent.push(a);
+    const key = (repeat) => document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true, repeat }));
+    try {
+      key(false); key(true); key(true);
+      openSettings();
+      key(false);
+    } finally { send = real; $('#settings').close(); }
+    return sent.length === 1 || sent.join(', ');`);
+  await check('Session Builder: buttons that can\'t be used stay off, Enter presses nothing, typing keeps its place, messages show on top', `
+    openSessionBuilder();
+    $('[data-btab="set"]').click();
+    renderPosition();
+    const up = $('#builderList .bsong .bbtns button');
+    const off = up.disabled;
+    const id = state.rows[0].songId;
+    openSwaps.add(id);
+    renderBuilder();
+    const box = $('#builderList .bswap input');
+    box.focus();
+    render(); render();
+    const focus = document.activeElement === box && box.isConnected;
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    box.dispatchEvent(enter);
+    const open = $('#builder').open && enter.defaultPrevented;
+    toast('On top');
+    const t = $('#toasts').lastChild.getBoundingClientRect();
+    const top = $('#toasts').matches(':popover-open') && t.height > 0 && t.bottom <= innerHeight && t.left >= 0 && t.right <= innerWidth;
+    const still = getComputedStyle(document.documentElement).overflowY === 'hidden';
+    openSwaps.delete(id);
+    box.blur();
+    $('#builder').close();
+    return (off && focus && open && top && still && !openSwaps.size) || [off, focus, open, top, still].join(' / ');`);
+  await check('the prepped songs are looked for again after they couldn\'t be read', `
+    const real = sessionsList;
+    const row = state.rows[0];
+    forgetSwapChoices();
+    sessionsList = async () => { throw new Error('the drive isn\\'t there'); };
+    try {
+      const first = swapPanel(row);
+      await until(() => /drive/.test(first.textContent));
+      sessionsList = real;
+      const second = swapPanel(row);
+      await until(() => /prepped songs$/.test(second.querySelector('.hint').textContent));
+      return second !== first || 'the same panel, still with the error';
+    } finally { sessionsList = real; forgetSwapChoices(); }`);
+  for (const width of [880, 1000, 1090]) {
+    win.setContentSize(width, 900);
+    await check(`song names stay readable in a window ${width} wide`, `
+      await until(() => Math.abs(innerWidth - ${width}) < 3);
+      const bad = rows().filter((r) => r.querySelector('.name').getBoundingClientRect().width < 120 || r.scrollWidth > r.clientWidth + 1);
+      return bad.length === 0 || bad.map((r) => r.querySelector('.name').getBoundingClientRect().width + 'px').join(', ');`);
+  }
+  win.setContentSize(1280, 900);
+
   await check('the Sections area has no Next section button (removed in 1.10.0)', `
     return (!$('#nextSectionBtn') && !$$('.sections button, .stage button').some((b) => /^Next section/.test(b.textContent))) || 'a Next section button is still there';`);
 

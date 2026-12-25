@@ -123,12 +123,12 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 .now .meta .keynote { color: var(--muted); font-size: 0.9em; }
 .song .tag.tempo { min-width: 5.6em; text-align: center; }
 .song .dur { min-width: 2.6em; text-align: right; }
-@media (max-width: 600px) {
+@media (max-width: 600px), (min-width: 861px) and (max-width: 1100px) {
   .song .main { flex-wrap: wrap; }
   .song .num { order: 0; }
   .song .name { order: 1; flex: 1 1 calc(100% - 110px); }
   .song .row-spacer { order: 2; }
-  .song .tags { order: 3; margin-left: 32px; }
+  .song .tags { order: 3; margin-left: 32px; flex: 0 1 auto; flex-wrap: wrap; min-width: 0; max-width: calc(100% - 32px - 4em); }
   .song .dur { order: 4; margin-left: auto; }
 }
 /* Fixed height: a tag's text changing (e.g. "G" → "G → G#", the arrow is a taller glyph) must not
@@ -145,7 +145,7 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
    where it was (the negative margin takes back the gap before it). On a phone it keeps its whole size:
    there the tags have their own line, and the first line keeps its old layout. */
 .song .row-spacer { display: inline-block; visibility: hidden; width: 0; overflow: hidden; margin-left: -10px; padding: 6px 0; border: 1px solid transparent; border-left: 0; border-right: 0; font: inherit; }
-@media (max-width: 600px) {
+@media (max-width: 600px), (min-width: 861px) and (max-width: 1100px) {
   .song .row-spacer { width: auto; overflow: visible; margin-left: 0; padding: 6px 10px; border: 1px solid transparent; }
 }
 .editing .song .row-spacer { display: none; }
@@ -168,7 +168,7 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 #levelsFilter { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
 .builder-list .bswap { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 8px 34px; }
 .builder-list .bswap input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
-.builder-list .swaplist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
+.builder-list .swaplist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; overscroll-behavior: contain; }
 .builder-list .swaplist li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r-btn); }
 .builder-list .swaplist .sname { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .builder-list .swaplist .sname small { display: block; color: var(--muted); font-size: 12px; }
@@ -215,6 +215,8 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 .warnings ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
 
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); width: min(460px, calc(100vw - 32px)); }
+dialog { overscroll-behavior: contain; }
+html:has(dialog[open]) { overflow: hidden; } /* the page behind stays put */
 dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .settings { display: flex; flex-direction: column; gap: 12px; }
 .settings label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--muted); }
@@ -234,6 +236,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .work-progress.floating { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); width: min(520px, calc(100vw - 32px)); z-index: 11; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25); }
 .work-progress.floating.behind { display: none; }
 .toasts { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 10; width: min(520px, calc(100vw - 32px)); }
+.toasts:popover-open { inset: auto auto 20px 50%; margin: 0; border: 0; padding: 0; background: none; color: inherit; overflow: visible; }
 .toast { background: var(--panel2); border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: 8px; padding: 10px 12px; font-size: 14px; }
 .toast.warn { border-left-color: var(--accent); }
 .toast.error { border-left-color: var(--halt); }
@@ -290,6 +293,7 @@ html.has-ask body { padding-bottom: 84px; } /* room to scroll everything clear o
 .ask-btn.waiting::after { content: ''; position: absolute; top: 0; right: 0; width: 14px; height: 14px; border-radius: 50%; background: var(--halt); border: 2px solid var(--bg); }
 .ask { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgb(0 0 0 / 0.3); z-index: 8; -webkit-app-region: no-drag; }
 .ask header { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+@media (max-width: 500px) { html[data-app="mac"]:not(.fullscreen) .ask header { padding-left: 84px; } } /* clear of the traffic lights */
 .ask header h2 { flex: 1 1 auto; }
 .ask-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px; display: flex; flex-direction: column; gap: 12px; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
 .ask-log > * { flex-shrink: 0; } /* a long chat scrolls; nothing in it is squashed to fit */

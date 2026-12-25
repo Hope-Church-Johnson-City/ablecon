@@ -115,7 +115,9 @@ function clipPiece(text: string, c: ClipPart, ps: number, pe: number, at: number
     if (loop.on) {
       // A looped clip carries on round its loop: it starts that much further round.
       const len = loop.end - loop.start;
-      const rel = len > eps ? (((loop.rel + trim) % len) + len) % len : loop.rel;
+      // (Not round it yet while it's still in the run-up before the loop.)
+      const on = loop.rel + trim;
+      const rel = trim > eps && len > eps && on >= 0 ? on % len : on;
       body = setTag(body, 'StartRelative', fmt(rel));
     } else {
       // As Live does: the start marker moves on, and the end marker is the start plus the length.
@@ -124,9 +126,16 @@ function clipPiece(text: string, c: ClipPart, ps: number, pe: number, at: number
       body = setTag(body, 'LoopEnd', fmt(start + (pe - ps)));
     }
     out = out.slice(0, loop.at) + body + out.slice(loop.at + loop.text.length);
+    // A fade belongs to the clip's own start and end, not to where it was cut.
+    if (trim > eps) out = noFade(out, 'In');
+    if (pe < (c.end?.value ?? pe) - eps) out = noFade(out, 'Out');
   }
   return out;
 }
+
+const noFade = (text: string, side: 'In' | 'Out') => text
+  .replace(new RegExp(`(<Fade${side}Length Value=")[^"]*(")`), '$10$2')
+  .replace(new RegExp(`(<IsDefaultFade${side} Value=")[^"]*(")`), '$1true$2');
 
 /** An audio clip's Transpose (null for a MIDI clip). */
 const pitchOf = (text: string) => {
@@ -262,6 +271,8 @@ export function rebuildXml(
   // Locators.
   if (cur.parsed.locatorList) {
     const out: Array<{ time: number; text: string }> = [];
+    const idOf = (text: string) => Number(/<Locator\b[^>]*\bId="(\d+)"/.exec(text)?.[1] ?? 0);
+    let locatorId = 1 + Math.max(0, ...cur.parsed.locators.map((l) => idOf(xml.slice(l.from, l.to))));
     pieces.forEach((p, i) => {
       const s = srcOf(p);
       for (const loc of s.parsed.locators) {
@@ -271,7 +282,8 @@ export function rebuildXml(
         const first = s === cur && firstShows('set', loc.time) === i;
         if (!first && song) continue; // a song's own locator and STOPs are never copied
         const t = place(i, loc.time);
-        const text = s.xml.slice(loc.from, loc.to);
+        let text = s.xml.slice(loc.from, loc.to);
+        if (!first) text = text.replace(/(<Locator\b[^>]*\bId=")\d+(")/, `$1${locatorId++}$2`); // a copy has an Id of its own
         out.push({ time: t, text: Math.abs(t - loc.time) < 1e-9 ? text : text.replace(/<Time Value="[^"]*" \/>/, `<Time Value="${fmt(t)}" />`) });
         if (!first) report.locatorsAdded.push(loc.name);
       }
@@ -418,6 +430,7 @@ export function checkResult(before: string, after: string, edit: SectionEdit, le
   for (const name of new Set(songNames)) {
     const was = a.locators.filter((l) => l.name === name).map((l) => l.time);
     const now = b.locators.filter((l) => l.name === name).map((l) => l.time);
+    if (!was.length) fail(`Ablecon couldn't find the song's locator "${name}" in the saved set`);
     if (was.length !== now.length) fail(`the locator "${name}" went missing or was copied`);
     was.forEach((t, k) => {
       const want = name === stays && Math.abs(t - cutFrom) < eps ? t

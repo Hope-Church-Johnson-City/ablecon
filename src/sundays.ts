@@ -9,11 +9,10 @@
 
 import { promises as fs, existsSync } from 'node:fs';
 import path from 'node:path';
-import { gzipSync } from 'node:zlib';
 import { parseEmail, type EmailService } from './cameron.ts';
 import { downloads, matchSong } from './songmatch.ts';
 import { buildSunday, type BuildResult, type SetList } from './sundaybuild.ts';
-import { collectAll } from './prepsongs.ts';
+import { collectAll, saveNew } from './prepsongs.ts';
 import { find, iter, parseXml } from './xmltree.ts';
 import { gunzipSync } from 'node:zlib';
 
@@ -39,6 +38,7 @@ export interface PlannedService {
   songs: PlannedSong[];
   warnings: string[]; // the email may have a song Ablecon didn't read
   exists: boolean; // "<name> Project/<name>.als" is already there
+  unfinished: number; // stems a build that was cut short still has to copy in
   project: string;
 }
 
@@ -63,19 +63,33 @@ export async function groupReference(root: string, except?: string): Promise<str
   return null;
 }
 
+/** The stems a built Sunday was given (what copyStems copies), or none. */
+async function stemList(project: string): Promise<Array<[string, string]>> {
+  try {
+    const list = JSON.parse(await fs.readFile(path.join(project, '.stem_copies.json'), 'utf8')) as unknown;
+    return Array.isArray(list) ? list.filter((x): x is [string, string] => Array.isArray(x) && typeof x[0] === 'string' && typeof x[1] === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+/** Those not in the project yet (each is copied under another name first, so one that's there is whole). */
+const notCopied = (project: string, copies: Array<[string, string]>) => copies.filter(([, name]) => !existsSync(path.join(project, 'MultiTracks', name)));
+
 /** Reads the email and finds every song's session. */
 export async function planEmail(root: string, email: string, today = new Date()): Promise<PlannedService[]> {
   const services = parseEmail(email, today);
   const all = await downloads(root);
-  return services.map((sv: EmailService) => {
+  return Promise.all(services.map(async (sv: EmailService) => {
     const project = path.join(root, SESSIONS, `${sv.name} Project`);
+    const exists = existsSync(path.join(project, `${sv.name}.als`));
     return {
       name: sv.name,
       date: sv.date,
       heading: sv.heading,
       warnings: sv.warnings,
       project,
-      exists: existsSync(path.join(project, `${sv.name}.als`)),
+      exists,
+      unfinished: exists ? notCopied(project, await stemList(project)).length : 0,
       songs: sv.songs.map((s) => {
         const m = matchSong(s, all);
         const problem = !m.download ? `no MultiTracks download on the drive matches "${s.title}"`
@@ -87,7 +101,7 @@ export async function planEmail(root: string, email: string, today = new Date())
         };
       }),
     };
-  });
+  }));
 }
 
 export interface BuildProgress {
@@ -120,17 +134,29 @@ export async function copyStems(project: string, copies: Array<[string, string]>
 /**
  * Builds one service: writes its session (never over one), the click sounds, does a Collect All, then
  * copies the stems. `after` overrides what follows each song (Jeremy may change Cameron's notes).
+ * A build cut short while copying (the drive unplugged, Ablecon quit) is finished: only its stems are copied.
  */
 export async function buildService(
   root: string,
   service: PlannedService,
   after: Array<'stop' | 'flow'>,
   progress: (p: Partial<BuildProgress>) => void,
-): Promise<BuildResult> {
+): Promise<BuildResult | null> {
+  const file = path.join(service.project, `${service.name}.als`);
+  if (existsSync(file)) {
+    const left = notCopied(service.project, await stemList(service.project));
+    if (!left.length) throw new Error(`"${service.name}" is already built: Ablecon never saves over a session`);
+    needStems(left);
+    progress({ state: 'copying', total: left.length, copied: 0, file });
+    await copyStems(service.project, left, (n) => progress({ copied: n }));
+    progress({ state: 'done' });
+    return null;
+  }
   const bad = service.songs.find((s) => s.problem || !s.session);
   if (bad) throw new Error(`${bad.title}: ${bad.problem ?? 'no session'}`);
-  const file = path.join(service.project, `${service.name}.als`);
-  if (existsSync(file)) throw new Error(`"${service.name}" is already built: Ablecon never saves over a session`);
+  // A session saved there under another name uses the stems in that folder: don't touch them.
+  const other = (await fs.readdir(service.project).catch(() => [])).find((f) => f.endsWith('.als') && !f.startsWith('.'));
+  if (other) throw new Error(`"${path.basename(service.project)}" already has a session in it ("${other}"). Move or rename that folder first`);
   const groupRef = await groupReference(root, path.basename(service.project));
   if (!groupRef) throw new Error(`no finished Sunday in ${SESSIONS} to copy the song group track from`);
   const set: SetList = {
@@ -141,6 +167,7 @@ export async function buildService(
   };
   if (!existsSync(set.template)) throw new Error(`the template isn't there: ${set.template}`);
   const built = await buildSunday(set, { transpose: false });
+  needStems(built.copies);
   await fs.mkdir(path.join(built.project, 'MultiTracks'), { recursive: true });
   await fs.mkdir(path.join(built.project, 'Ableton Project Info'), { recursive: true });
   for (const [from, to] of built.samples) {
@@ -152,12 +179,18 @@ export async function buildService(
   // Collect All: anything else from outside the project (stems point into it already).
   const { xml, missing } = await collectAll(built.xml, built.project);
   if (missing.length) built.report.push(`   ! not on the drive: ${missing.map((m) => path.basename(m)).join(', ')}`);
-  await fs.writeFile(built.file, gzipSync(Buffer.from(xml, 'utf8')), { flag: 'wx' });
-  await fs.writeFile(path.join(built.project, '.stem_copies.json'), JSON.stringify(built.copies));
+  await fs.writeFile(path.join(built.project, '.stem_copies.json'), JSON.stringify(built.copies)); // first: how a build cut short is finished
+  await saveNew(built.file, xml);
   progress({ state: 'copying', total: built.copies.length, copied: 0, report: built.report, file: built.file });
   await copyStems(built.project, built.copies, (n) => progress({ copied: n }));
   progress({ state: 'done' });
   return built;
+}
+
+/** Every stem must be there before anything is written or copied. */
+function needStems(copies: Array<[string, string]>): void {
+  const gone = copies.filter(([src]) => !existsSync(src)).map(([src]) => src);
+  if (gone.length) throw new Error(`${gone.length === 1 ? 'a stem isn\'t' : `${gone.length} stems aren't`} on the drive: ${gone.slice(0, 3).join(', ')}${gone.length > 3 ? '…' : ''}`);
 }
 
 /** For the tests and the page: how many sessions in a set file use each kind of file (reads only). */

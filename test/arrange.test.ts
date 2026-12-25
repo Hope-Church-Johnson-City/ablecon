@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readdir, readFile, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -290,8 +290,12 @@ test('a removed section is remembered where it goes back when another is taken o
     const first = id('First'); // Verse 0–16, Chorus 16–40 (runs into Second)
     await controller.changeSection(first, 'remove', 1); // Chorus out: goes back at 16
     await controller.changeSection(first, 'remove', 0); // then the Verse (0–16) out too
-    assert.deepEqual(controller.snapshot().rows.find((r) => r.name === 'First')!.removed.map((r) => `${r.name} ${r.at}`), ['Chorus 0', 'Verse 0'],
-      'the Chorus now goes back at the song\'s start');
+    assert.deepEqual(controller.snapshot().rows.find((r) => r.name === 'First')!.removed.map((r) => `${r.name} ${r.at}`), ['Verse 0', 'Chorus 0'],
+      'the Chorus now goes back at the song\'s start, behind the Verse (listed in the song\'s order since 1.25.1)');
+    // Put back in either order, the Verse ends up before the Chorus.
+    const verse = controller.file.removed![first][0];
+    await controller.putBackSection(first, verse.id);
+    assert.deepEqual(controller.file.removed![first].map((r) => `${r.name} ${r.at}`), ['Chorus 16'], 'behind the Verse that is back');
   } finally {
     done();
   }
@@ -450,4 +454,46 @@ test('a set on the Desktop is found though Spotlight leaves it out, and a folder
     await chmod(file, 0o644);
     process.env.HOME = home;
   }
+});
+
+test('a set saved in Live, or Live started, while Ablecon works: nothing is written', async () => {
+  const { dir, file } = await project();
+  const before = await readFile(file);
+  const mine = { files: async () => [file], open: async () => {} };
+  await assert.rejects(separateOpenSet(openSet(), 200, { ...mine, playing: () => true }), /Live started playing meanwhile, so nothing was changed/);
+  assert.deepEqual(await readFile(file), before);
+  const saved = gzipSync(savedSet().replace('c3', 'saved in Live'));
+  await assert.rejects(separateOpenSet(openSet(), 200, { ...mine, step: (t) => { if (t === 'Saving the set') writeFileSync(file, saved); } }), /saved in Live meanwhile, so nothing was changed/);
+  assert.deepEqual(await readFile(file), saved, "Jeremy's save stays");
+  assert.deepEqual((await readdir(dir)).filter((f) => f.endsWith('tmp')), []);
+});
+
+test("if Live doesn't open the changed set, the change is still known (and can be undone)", async () => {
+  const { controller, id, done } = await setup();
+  try {
+    const { file } = await project();
+    const notices: string[] = [];
+    controller.on('notice', (n) => notices.push(n.text));
+    controller.sectionSet = async (_open, edit) => {
+      const r = await separateOpenSet(openSet(), 200, { files: async () => [file], open: async () => { throw new Error('no Live'); } });
+      return { ...r, report: { edit, length: 0, clipsCut: 0, clipsAdded: 0, clipsRemoved: 0, locatorsAdded: [], locatorsRemoved: [], pointsAdded: 0 } };
+    };
+    await controller.changeSection(id('First'), 'remove', 1);
+    assert.equal(controller.snapshot().rows.find((r) => r.name === 'First')!.removed.length, 1);
+    assert.ok(controller.lastSetChange);
+    assert.ok(notices.some((t) => /Live didn't open it again\. Open .*Sunday.* yourself, and don't save the one that's open now/.test(t)), notices.join(' | '));
+  } finally { done(); }
+});
+
+test('two copies of the open set just alike: Ablecon asks for a save rather than change the wrong one', async () => {
+  const { dir, file } = await project();
+  const copy = path.join(dir, 'Copy of Sunday.als');
+  await writeFile(copy, await readFile(file));
+  const files = async () => [file, copy, file];
+  const day = Date.now() / 1000 - 86400;
+  await utimes(file, day, day);
+  await utimes(copy, day + 60, day + 60);
+  assert.match((await findSavedSet(openSet(), { files }) as { error: string }).error, /saved in 2 places, all just alike .*Save the set in Live/);
+  await utimes(file, day + 86400, day + 86400); // saved in Live just now
+  assert.deepEqual(await findSavedSet(openSet(), { files }), { file });
 });

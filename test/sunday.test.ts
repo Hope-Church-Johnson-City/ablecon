@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterFromNote, parseEmail, parseLink } from '../src/cameron.ts';
@@ -161,7 +161,7 @@ test('a service is built from the email: the session, the click sounds, a Collec
   await assert.rejects(buildService(d.root, plan[1], ['stop', 'stop'], () => {}), /Nowhere: no MultiTracks download/);
 
   const seen: Array<Partial<BuildProgress>> = [];
-  const built = await buildService(d.root, sunday, ['flow', 'stop', 'stop'], (p) => seen.push(p));
+  const built = (await buildService(d.root, sunday, ['flow', 'stop', 'stop'], (p) => seen.push(p)))!;
   const project = path.join(d.root, 'Sessions & Temps', 'Sunday 12 06 26 Project');
   assert.equal(built.file, path.join(project, 'Sunday 12 06 26.als'));
   assert.deepEqual((await readdir(project)).sort(), ['.stem_copies.json', 'Ableton Project Info', 'MultiTracks', 'Samples', 'Sunday 12 06 26.als']);
@@ -192,4 +192,51 @@ test('an email without weekdays or song numbers is read too (December 27 2026: "
   assert.equal(parseEmail('December 24: Christmas Eve\nSlow (A)', today)[0].name, 'Christmas Eve 12 24 26');
   assert.deepEqual(parseEmail('December 27 will be a short one\nSlow (A)', today), [], 'a sentence isn\'t a heading');
   assert.deepEqual(parseEmail('Sunday, December 27\nWe tried this (A)\n1. Slow (A)\n', today)[0].songs.map((s) => s.title), ['Slow'], 'with numbered songs, only those count');
+});
+
+test('a build cut short while copying stems is finished later; the session is not touched, and nothing is written when a stem is missing', async () => {
+  const d = await prepped();
+  const plan = async () => (await planEmail(d.root, EMAIL, new Date('2026-11-24')))[0];
+  const project = path.join(d.root, 'Sessions & Temps', 'Sunday 12 06 26 Project');
+  const file = path.join(project, 'Sunday 12 06 26.als');
+  // A stem that isn't on the drive: said before anything is written.
+  const stems = path.join(d.dirs['Fast-Album-A-128.00bpm'], 'MultiTracks');
+  const [stem] = (await readdir(stems)).filter((f) => f.endsWith('.wav'));
+  await rename(path.join(stems, stem), path.join(stems, 'away'));
+  await assert.rejects(buildService(d.root, await plan(), ['flow', 'stop', 'stop'], () => {}), /isn't on the drive/);
+  assert.equal(existsSync(file), false);
+  await rename(path.join(stems, 'away'), path.join(stems, stem));
+  // The drive goes away while copying.
+  await assert.rejects(buildService(d.root, await plan(), ['flow', 'stop', 'stop'], (p) => { if (p.copied === 2) throw new Error('unplugged'); }), /unplugged/);
+  const half = await plan();
+  assert.equal(half.exists, true);
+  assert.ok(half.unfinished > 0);
+  const before = await readFile(file);
+  const seen: Array<Partial<BuildProgress>> = [];
+  await buildService(d.root, half, ['stop', 'stop', 'stop'], (p) => seen.push(p));
+  assert.equal(seen.at(-1)!.state, 'done');
+  assert.equal((await plan()).unfinished, 0);
+  assert.deepEqual(await readFile(file), before, 'the session itself is as it was');
+  await assert.rejects(buildService(d.root, await plan(), [], () => {}), /already built/);
+  // Renamed by hand: another build there would change the stems it uses.
+  await rename(file, path.join(project, 'Sunday 12 06 26 v1.als'));
+  await assert.rejects(buildService(d.root, await plan(), ['flow', 'stop', 'stop'], () => {}), /already has a session in it \("Sunday 12 06 26 v1\.als"\)/);
+});
+
+test('stems named alike but for capitals are two files, not one (a Mac\'s disk ignores capitals)', async () => {
+  const d = await prepped();
+  const dir = path.join(d.dirs['Fast-Album-A-128.00bpm']);
+  const session = path.join(dir, 'Fast.als');
+  const xml = gunzipSync(await readFile(session)).toString('utf8');
+  const name = /MultiTracks\/([^"]+\.wav)/.exec(xml)![1];
+  const loud = name.toUpperCase().replace('.WAV', '.wav');
+  assert.notEqual(loud, name);
+  await rename(path.join(dir, 'MultiTracks', name), path.join(dir, 'MultiTracks', 'x'));
+  await rename(path.join(dir, 'MultiTracks', 'x'), path.join(dir, 'MultiTracks', loud));
+  await writeFile(session, gzipSync(xml.replaceAll(`MultiTracks/${name}`, `MultiTracks/${loud}`)));
+  const r = await buildSunday({ name: 'Sunday 12 13 26', template: d.template, group_reference: d.groupRef,
+    songs: [{ title: 'Slow', key: 'A', after: 'stop', session: d.sessions.Slow }, { title: 'Fast', key: 'G', after: 'stop', session }] });
+  const names = r.copies.map(([, n]) => n.toLowerCase());
+  assert.equal(new Set(names).size, names.length, names.join(', '));
+  assert.ok(r.copies.some(([src]) => src.endsWith(loud)));
 });

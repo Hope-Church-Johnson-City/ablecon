@@ -325,3 +325,18 @@ test('the module is MIT licensed and packages for Companion; the packaged module
     await done();
   }
 });
+
+test('when Ablecon goes away mid-song, no key goes on saying Live plays', async () => {
+  const { server, companion, done } = await setup();
+  try {
+    await until(() => companion.variables.connected === 'Yes');
+    await companion.press('play');
+    await until(() => companion.feedback('playing'));
+    await server.close();
+    await until(() => companion.variables.connected === 'No');
+    assert.equal(companion.feedback('playing'), false);
+    assert.equal(companion.variables.transport, 'Stopped');
+  } finally {
+    await done().catch(() => {});
+  }
+});

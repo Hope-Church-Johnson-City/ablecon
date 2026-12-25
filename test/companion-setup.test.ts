@@ -43,7 +43,7 @@ interface FakeConn extends CompanionConnection {
 type KeyConfig = ControlConfig;
 
 async function fakeCompanion(start: {
-  installed?: string[]; connections?: FakeConn[]; refuseInstall?: string; pages?: FakePage[]; keys?: Record<string, KeyConfig>;
+  installed?: string[]; connections?: FakeConn[]; refuseInstall?: string; refusePages?: number; pages?: FakePage[]; keys?: Record<string, KeyConfig>;
 } = {}) {
   const state = {
     keys: new Map(Object.entries(start.keys ?? {})),
@@ -111,6 +111,7 @@ async function fakeCompanion(start: {
             pages: Object.fromEntries(state.pages.map((pg, i) => [`p${i}`, { id: `p${i}`, name: pg.name, controls: pg.controls }])),
           });
         case 'importExport.prepareImport.start':
+          if (start.refusePages && start.refusePages--) return fail('Session already exists');
           if (upload) return fail('Session already exists or size is invalid');
           upload = { id: 'u1', data: Buffer.alloc(input.size) };
           return reply('u1');
@@ -353,6 +354,24 @@ test('a fresh Companion gets the module, a connection and the buttons on page 1,
     const again = await ensureCompanion({ tgz, ablePort: 8420, url: fake.url, buttons: BUTTONS });
     assert.deepEqual(again.state === 'ok' && again.steps, [], 'the next minute: nothing to do');
     assert.ok(!fake.state.calls.some((p) => p.startsWith('importExport')), 'no second import');
+  } finally {
+    await fake.close();
+  }
+});
+
+test('if adding the button page fails, it is tried again the next minute', async () => {
+  const fake = await fakeCompanion({ refusePages: 1 });
+  try {
+    const stateFile = path.join(await mkdtemp(path.join(os.tmpdir(), 'ablecon-owed-')), 'state.json');
+    const opts = { tgz: await modulePackage(), ablePort: 8420, url: fake.url, buttons: BUTTONS, stateFile };
+    await assert.rejects(ensureCompanion(opts));
+    assert.equal(fake.state.connections.size, 1);
+    const again = await ensureCompanion(opts);
+    assert.equal(again.state === 'ok' && again.buttonPage, true);
+    assert.equal(fake.state.pages.filter((p) => p.name === 'Ablecon').length, 1);
+    fake.state.pages.length = 0; // the page taken out by hand stays out
+    const later = await ensureCompanion(opts);
+    assert.ok(later.state === 'ok' && !later.steps.some((s) => s.do === 'buttons'));
   } finally {
     await fake.close();
   }

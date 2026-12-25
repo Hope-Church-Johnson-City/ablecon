@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as st from '../src/store.ts';
@@ -138,4 +139,24 @@ test('songs taken out are kept with their set\'s setlist, and read back (a last 
   const broken = JSON.parse(JSON.stringify(store));
   broken.sets[index].removedSongs = [{ ...rec, song: null }, 'nope'];
   assert.equal(parseStore(JSON.stringify(broken)).sets[index].removedSongs, undefined, 'anything not a removed song is dropped');
+});
+
+test('two saves at once: both are written, the last one stays, and the file is always whole', async () => {
+  const file = path.join(await mkdtemp(path.join(os.tmpdir(), 'ablecon-store-')), 'setlist.json');
+  const store = (n: number): st.StoreFile => ({ ...emptyStore(), songs: Object.fromEntries(Array.from({ length: n }, (_, i) => [`s${i}`, { name: `S${i}`, tempo: null, semitones: null }])) });
+  await Promise.all(Array.from({ length: 40 }, (_, i) => st.saveStore(file, store(i % 2 ? 3 : 400))));
+  assert.equal(Object.keys((await st.loadStore(file)).songs).length, 3);
+});
+
+test('a damaged setlist file is put aside; the copy from the last good start is used; a newer one is left alone', async () => {
+  const file = path.join(await mkdtemp(path.join(os.tmpdir(), 'ablecon-store-')), 'setlist.json');
+  await st.saveStore(file, { ...emptyStore(), songs: { a: { name: 'A', tempo: 80, semitones: null } } });
+  await st.loadStore(file); // a good start
+  await writeFile(file, '{"version": 2, "so');
+  const said: string[] = [];
+  assert.equal((await st.loadStore(file, (t) => said.push(t))).songs.a.tempo, 80);
+  assert.match(said[0], /copy from its last good start/);
+  await writeFile(file, '{"version": 3, "what": 1}');
+  await assert.rejects(st.loadStore(file), /could not read setlist/);
+  assert.equal(await readFile(file, 'utf8'), '{"version": 3, "what": 1}');
 });
