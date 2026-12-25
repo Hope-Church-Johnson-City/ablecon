@@ -207,8 +207,8 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   - **Tests:** `test/shepherd.test.ts` (stand-in Shepherd) and two page checks. Checked read-only
     against the real Shepherd (Jeremy's key) and, 1.24.0, on a copy of his Christmas Eve set in real
     Live 12.4.17 (all 6 matched; two songs moved by a pretend plan and back, markers and clips identical).
-- Session Builder (`src/alsedit.ts`, `src/arrange.ts`, controller `separate`, page `#builderBtn`/
-  `#builder`; 1.11.0): Separate two songs that run together. Live's API can't move arrangement
+- Session Builder (`src/alsedit.ts`, `src/arrange.ts`, controller `separate`, page `#builder`, opened
+  by `window.openSessionBuilder` from the Mac app's Edit menu since 1.25.0; 1.11.0): Separate two songs that run together. Live's API can't move arrangement
   automation (tempo included) or insert time, so the **saved .als** is edited: every arrangement clip
   (not Session clips, grooves or clip envelopes), locator, track-level automation point and the
   transport playhead/loop at or after the song's start move later by whole bars (STOP after the first

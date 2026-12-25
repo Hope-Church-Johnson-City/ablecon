@@ -25,3 +25,13 @@ test('⌘, opens Settings in the Mac app, as in any Mac app', async () => {
   const page = await readFile(path.join(root, 'public/app.js'), 'utf8');
   assert.match(page, /window\.openSettings = openSettings;/);
 });
+
+test('Session Builder opens from the Edit menu, which keeps the usual editing items', async () => {
+  const main = await readFile(path.join(root, 'app/main.js'), 'utf8');
+  const edit = /label: 'Edit',\n\s+submenu: \[([\s\S]*?)\n      \],/.exec(main)?.[1] ?? '';
+  assert.match(edit, /label: 'Session Builder…', click: \(\) => win\?\.webContents\.executeJavaScript\('window\.openSessionBuilder && window\.openSessionBuilder\(\)'\)/);
+  // Without these, ⌘C, ⌘V and the rest stop working in the app's text boxes.
+  for (const role of ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll']) assert.ok(edit.includes(`{ role: '${role}' }`), role);
+  assert.match(await readFile(path.join(root, 'public/app.js'), 'utf8'), /window\.openSessionBuilder = openSessionBuilder;/);
+  assert.doesNotMatch(await readFile(path.join(root, 'public/index.html'), 'utf8'), /id="builderBtn"/);
+});

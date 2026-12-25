@@ -4,6 +4,11 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.25.0
+
+- **Session Builder is now in the menu bar:** Edit → Session Builder…. The button above the setlist is gone, so
+  it's only in the Mac app, not on phones or in a browser.
+
 ## 1.24.0
 
 - **The key in a song's marker is the key it's in.** `Song (G)` means the song plays in G. Ablecon no longer

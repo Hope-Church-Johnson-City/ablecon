@@ -1227,12 +1227,15 @@ $('#shepherdSave').onclick = () => {
   $('#shepherdKey').value = '';
   $('#shepherdKey').blur();
 };
-$('#builderBtn').onclick = () => {
+/** Opened from the Mac app's menu: Edit → Session Builder… (app/main.js). */
+function openSessionBuilder() {
+  if ($('#builder').open) return;
   $('#builder').showModal();
   if (state) renderProgress(state.builderProgress);
   renderBuilder();
   if (!$('#builderPrep').classList.contains('hidden')) loadPrep();
-};
+}
+window.openSessionBuilder = openSessionBuilder;
 document.querySelectorAll('[data-btab]').forEach((b) => {
   b.onclick = () => {
     document.querySelectorAll('[data-btab]').forEach((o) => o.classList.toggle('on', o === b));
