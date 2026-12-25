@@ -6,9 +6,9 @@ Deck setup, and a MAJOR version changes something you'll need to redo or reinsta
 
 ## 1.26.0
 
-- **Choose how each song goes into the next.** Press **Edit** and a round icon sits between each two songs. Tap it and pick from the menu: **■ Stop** stops at the end
+- **Choose how each song goes into the next.** Press **Edit**: there's a button between each two songs. Tap it and pick from the menu: **■ Stop** stops at the end
   and gets the next song ready; **→ AutoLink** goes straight into the next song with no gap. It's remembered for each set
-  and doesn't change the set in Live. Green means playback won't stop there; a chain means the two songs run together in Live.
+  and doesn't change the set in Live.
 - **Settings → When a song ends → Go straight into the next song** now has no gap either.
 
 ## 1.25.1

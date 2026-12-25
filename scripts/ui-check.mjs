@@ -1143,44 +1143,32 @@ async function main() {
     box.hidePopover();
     box.append(...kept);
     return (closed === nothing && shown === nothing && Math.abs(low - 20) < 2 && middle < 2) || [closed, shown, low, middle].join(' / ');`);
-  await check('a round icon on the line between two songs shows how one goes into the next, the boxes cut out around it; only in Edit; nothing is covered', `
+  await check('Edit: between two songs, a button says how one goes into the next, with what it means; in every look it fits; not outside Edit', `
     const items = () => $$('#setlist .trans');
-    const badge = (i) => items()[i].querySelector('.badge');
     const problems = [];
-    // On the line between the two songs, inside the list, and over none of their text or controls.
-    const placed = (when) => items().forEach((li, i) => {
-      const b = badge(i).getBoundingClientRect(), box = $('#setlist').getBoundingClientRect();
-      const up = li.previousElementSibling, down = li.nextElementSibling;
-      const line = (up.getBoundingClientRect().bottom + down.getBoundingClientRect().top) / 2;
-      if (Math.abs((b.top + b.bottom) / 2 - line) > 1.5) problems.push(when + ': not on the line');
-      if (Math.abs(b.width - b.height) > 0.5 || getComputedStyle(badge(i)).visibility !== 'visible') problems.push(when + ': not a visible circle');
-      if (b.left < box.left || b.right > box.right) problems.push(when + ': outside the list');
-      // The cut-out in the box above and below: around the icon's middle.
-      for (const [song, side] of [[up, '::after'], [down, '::before']]) {
-        const cut = getComputedStyle(song, side);
-        const mid = song.getBoundingClientRect().left + song.clientLeft + parseFloat(cut.left) + parseFloat(cut.width) / 2;
-        if (!/radial-gradient/.test(cut.backgroundImage) || Math.abs(mid - (b.left + b.right) / 2) > 1 || parseFloat(cut.width) < b.width + 6) problems.push(when + ': no cut-out ' + side);
-      }
-      for (const x of [...up.querySelectorAll('.name, .num, .tag, button, input, output'), ...down.querySelectorAll('.name, .num, .tag, button, input, output')]) {
-        const range = document.createRange(); range.selectNodeContents(x);
-        const r = x.matches('.name, .num') ? range.getBoundingClientRect() : x.getBoundingClientRect();
-        if (r.width && r.left < b.right && r.right > b.left && r.top < b.bottom - 0.5 && r.bottom > b.top + 0.5) problems.push(when + ': covers ' + (x.textContent || x.tagName));
-      }
-    });
     if (editing) tap($('#editBtn'));
     if (items().length) problems.push('shown outside Edit');
     tap($('#editBtn'));
-    if (items().length !== 2) problems.push('icons: ' + items().length);
+    if (items().length !== 2) problems.push('rows: ' + items().length);
+    if (items()[0].textContent !== '■StopStops at the end and gets the next song ready.') problems.push(items()[0].textContent);
+    const flow = items()[1].querySelector('button');
+    if (!flow.disabled || !/Runs togetherThese two run together/.test(items()[1].textContent)) problems.push('joined songs');
     const look = document.documentElement.dataset.look;
     for (const l of ['live', 'stage', 'blackout', 'daylight', 'sanctuary', 'compact']) {
       document.documentElement.dataset.look = l;
-      placed(l);
+      const box = $('#setlist').getBoundingClientRect();
+      for (const li of items()) {
+        const btn = li.querySelector('button'), r = li.getBoundingClientRect(), b = btn.getBoundingClientRect();
+        if (r.top < li.previousElementSibling.getBoundingClientRect().bottom - 0.5 || r.bottom > li.nextElementSibling.getBoundingClientRect().top + 0.5) problems.push(l + ': over a song');
+        if ([...li.querySelectorAll('*')].some((x) => x.getBoundingClientRect().right > box.right + 0.5)) problems.push(l + ': outside the list');
+        if (btn.querySelector('.tname').getBoundingClientRect().right > b.right) problems.push(l + ': name sticks out');
+      }
     }
     if (look) document.documentElement.dataset.look = look; else delete document.documentElement.dataset.look;
     tap($('#editBtn'));
     return problems.length === 0 || problems.join(' / ');`);
-  await check('a tap on that icon opens a menu; nothing changes until Stop or AutoLink is picked; a tap elsewhere only closes it', `
-    const badge = (i) => $$('#setlist .trans')[i].querySelector('.badge');
+  await check('a tap on that button opens a menu; nothing changes until Stop or AutoLink is picked; a tap elsewhere only closes it', `
+    const badge = (i) => $$('#setlist .trans')[i].querySelector('button');
     const menu = () => $('.trans-menu');
     const problems = [];
     const cued = state.cuedId;
@@ -1207,10 +1195,11 @@ async function main() {
     if (names() !== 'Stop,AutoLink*') problems.push('tick: ' + names());
     tap(menu().querySelector('.to-stop'));
     await until(() => state.rows[0].transition === 'stop' && $('#setlist .trans').classList.contains('to-stop'));
-    tap(badge(1)); // two that run together: says so, nothing to pick
-    if (menu().querySelector('button') || !/run together in Live/.test(menu().textContent)) problems.push('joined songs');
-    tap(badge(1));
-    if (menu()) problems.push('a second tap on the icon');
+    tap(badge(1)); // two that run together: nothing to pick
+    if (menu()) problems.push('joined songs');
+    tap(badge(0));
+    tap(badge(0));
+    if (menu()) problems.push('a second tap on the button');
     tap(badge(0));
     tap($('#editBtn'));
     if (menu() || $('#setlist .trans')) problems.push('open after Done');
