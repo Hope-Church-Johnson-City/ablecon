@@ -217,35 +217,99 @@ function renderSetlist() {
     list.append(songItem(row, i));
     if (!editing && !row.missing && i < last) list.append(transitionItem(row));
   });
+  placeTransMenu(); // still open while the list is drawn again
 }
 
 const TRANSITIONS = {
   stop: { icon: '<rect x="7.5" y="7.5" width="9" height="9" rx="1" fill="currentColor" stroke="none"/>', name: 'Stop', text: 'Stops at the end and gets the next song ready.' },
   link: { icon: '<path d="M5 12h10"/><path d="M13 7.5l6 4.5-6 4.5z" fill="currentColor"/>', name: 'AutoLink', text: 'Goes straight into the next song, with no gap.' },
-  flow: { icon: '<path d="M10.5 8.5H8a3.5 3.5 0 0 0 0 7h2.5M13.5 8.5H16a3.5 3.5 0 0 1 0 7h-2.5M9 12h6"/>', name: 'Joined', text: 'These two run together in Live. To stop between them, use Separate in Session Builder.' },
+  flow: { icon: '<path d="M10.5 8.5H8a3.5 3.5 0 0 0 0 7h2.5M13.5 8.5H16a3.5 3.5 0 0 1 0 7h-2.5M9 12h6"/>', name: 'Runs together', text: 'These two run together in Live. To stop between them, use Separate in Session Builder.' },
   continue: { icon: '<path d="M5 12h10"/><path d="M13 7.5l6 4.5-6 4.5z" fill="currentColor"/>', name: 'Keeps playing', text: 'Live plays on past the STOP (Settings: When a song ends).' },
+};
+
+const transitionIcon = (t) => {
+  const box = el('span', { 'aria-hidden': 'true' });
+  box.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${t.icon}</svg>`;
+  return box;
 };
 
 /**
  * The round icon on the line between two songs (as in MultiTracks Playback): how the first goes into
- * the second. A tap changes it. In the standard window only, not in Edit mode (Jeremy).
+ * the second. A tap opens a menu to choose. In the standard window only, not in Edit mode (Jeremy).
  */
 function transitionItem(row) {
   const t = TRANSITIONS[row.transition] || TRANSITIONS.stop;
-  const next = row.transition === 'stop' ? 'link' : 'stop';
-  const joined = row.transition === 'flow';
   const badge = el('button', {
-    type: 'button', class: 'badge',
-    'aria-label': `After ${row.name}: ${t.name}${joined ? '' : `. Change to ${TRANSITIONS[next].name}`}`,
-    onclick: () => {
-      const to = joined ? t : TRANSITIONS[next];
-      if (!joined) send('transition', { songId: row.songId, transition: next });
-      toast(`${to.name}: ${to.text}`);
-    },
-  });
-  badge.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${t.icon}</svg>`;
-  return el('li', { class: `trans ${row.transition}`, title: `${t.name}. ${t.text}` }, badge);
+    type: 'button', class: 'badge', 'aria-haspopup': 'menu',
+    'aria-label': `After ${row.name}: ${t.name}`,
+    onclick: () => (transMenu && transMenu.songId === row.songId ? closeTransMenu() : openTransMenu(row)),
+  }, transitionIcon(t));
+  return el('li', { class: `trans to-${row.transition}`, 'data-after': row.songId, title: `${t.name}. ${t.text}` }, badge);
 }
+
+let transMenu = null; // the open menu: { songId, box }
+const transBadge = (songId) => [...document.querySelectorAll('#setlist .trans')].find((li) => li.dataset.after === songId)?.querySelector('.badge');
+
+/** The menu under an icon: Stop or AutoLink, the present one ticked. Nothing changes until one is picked. */
+function openTransMenu(row) {
+  closeTransMenu();
+  const joined = row.transition === 'flow';
+  const box = el('div', { class: 'trans-menu', ...(joined ? { role: 'note' } : { role: 'menu', 'aria-label': `After ${row.name}` }) },
+    joined
+      ? el('p', {}, TRANSITIONS.flow.text)
+      : ['stop', 'link'].map((k) => el('button', {
+        type: 'button', class: `to-${k}`, role: 'menuitemradio', 'aria-checked': String(row.transition === k),
+        onclick: () => {
+          closeTransMenu(true);
+          send('transition', { songId: row.songId, transition: k });
+        },
+      }, transitionIcon(TRANSITIONS[k]), el('span', {}, TRANSITIONS[k].name, el('small', {}, TRANSITIONS[k].text)), el('span', { class: 'tick', 'aria-hidden': 'true' }, row.transition === k ? '✓' : ''))));
+  document.body.append(box);
+  transMenu = { songId: row.songId, box };
+  placeTransMenu();
+  (box.querySelector('[aria-checked="true"]') || box.querySelector('button'))?.focus({ preventScroll: true });
+}
+
+/** Under its icon, or above it when there's no room; closed when the icon is gone (Edit, another set). */
+function placeTransMenu() {
+  if (!transMenu) return;
+  const badge = transBadge(transMenu.songId);
+  if (!badge) { closeTransMenu(); return; }
+  const b = badge.getBoundingClientRect();
+  const { box } = transMenu;
+  const m = box.getBoundingClientRect();
+  const top = b.bottom + 8 + m.height <= innerHeight - 8 ? b.bottom + 8 : Math.max(8, b.top - 8 - m.height);
+  box.style.top = `${top}px`;
+  box.style.left = `${Math.max(8, Math.min(b.left - 12, innerWidth - m.width - 8))}px`;
+}
+
+function closeTransMenu(focusIcon = false) {
+  if (!transMenu) return;
+  const { songId, box } = transMenu;
+  transMenu = null;
+  box.remove();
+  if (focusIcon) transBadge(songId)?.focus({ preventScroll: true });
+}
+
+// A tap anywhere else closes the menu. Play, Stop, Oh CRAP! and the rest still do their job with that same
+// tap; only a song in the setlist isn't chosen by it.
+document.addEventListener('click', (e) => {
+  if (!transMenu || transMenu.box.contains(e.target) || e.target.closest?.('.trans .badge')) return;
+  closeTransMenu();
+  if (e.target.closest?.('#setlist .song')) { e.stopPropagation(); e.preventDefault(); }
+}, true);
+document.addEventListener('keydown', (e) => {
+  if (!transMenu) return;
+  if (e.key === 'Escape') { closeTransMenu(true); e.preventDefault(); return; }
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const all = [...transMenu.box.querySelectorAll('button')];
+  if (!all.length) return;
+  const i = all.indexOf(document.activeElement);
+  all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length].focus();
+  e.preventDefault();
+}, true);
+window.addEventListener('scroll', placeTransMenu, { passive: true });
+window.addEventListener('resize', placeTransMenu);
 
 /** What the Shepherd tag means for one song. */
 function shepherdText(shep) {
