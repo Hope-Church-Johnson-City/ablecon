@@ -194,6 +194,14 @@ test('a song joined to the one before can be separated; what Live has open is pa
     assert.ok(notices.some((n) => /Separated: STOP after "First", and "Second" and everything after it 12 beats later/.test(n)), notices.join(' | '));
     assert.ok(notices.some((n) => /Live is opening "x" again/.test(n)), 'says which saved set it changed');
 
+    // Picked as Stop in the setlist: First stops there, though AutoLink was chosen for it before they were joined.
+    const now = controller as unknown as { file: { transitions?: Record<string, string> } };
+    now.file = { ...now.file, transitions: { [id('First')]: 'link' } };
+    await controller.separate(id('Second'));
+    assert.equal(now.file.transitions![id('First')], 'link', "Session Builder's Separate leaves the choice alone");
+    await controller.separate(id('Second'), true);
+    assert.equal(now.file.transitions![id('First')], 'stop');
+
     await assert.rejects(controller.separate(id('First')), /doesn't run straight on from another song/);
     fake.set.playing = true;
     fake.pushPosition();

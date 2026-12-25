@@ -351,7 +351,9 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   the script for `jump_at` at the STOP up to `LINK_AHEAD` beats ahead (`wantedLink`/`syncLink`, kept right on every position:
   queue, order, loop, Next section, Oh CRAP!); `landing` keeps the moment before the next song's start from counting as another
   song (its STOP would stop playback). Jump missed or an old script → the old jump at the STOP. While Oh CRAP! fades out,
-  AutoLink waits. Tests: `test/transitions.test.ts`, page check.
+  AutoLink waits. 1.27.0 (Jeremy: "the same as how session builder puts the song on the end of the song before it"): the menu's
+  **Runs together** (chain) is `sessionChange(next, 'join')`, and Stop on a joined pair is `separateSong(next, true)` (`separate(id, stop)`
+  also sets the song before to 'stop'); only for songs next to each other in Live (`nextInLive`). Tests: `test/transitions.test.ts`, page checks.
 - The review before 1.25.1 (each with a test; keep):
   - Every change of the saved set is written by `replaceSet` (`src/arrange.ts`): re-reads the file and asks
     `playing()` just before the rename, `opened: false` instead of an error when Live didn't open it. Two saved

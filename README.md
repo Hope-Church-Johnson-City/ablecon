@@ -309,10 +309,12 @@ Ablecon only ever stops at a `STOP` (or `--`) marker. Every other boundary is pl
 - **A song's own ending:** press **Edit**. A button between two songs shows how the first goes into the second.
   Tap it and pick from the menu. **■ Stop** stops at the STOP and gets
   the next song ready; **→ AutoLink** goes straight into the next song in the setlist (or the one you queued), its
-  first beat right where the STOP is. It's kept for that Live set, wins over the setting above, and never
-  changes the set itself. Live is asked for the jump up to 16 beats ahead, so it's on time; the next song's own tempo,
-  if you gave it one, follows about a tenth of a second later. **Runs together** means the two songs have
-  no STOP between them and always run together (**Separate** in Session Builder puts one in). Looping a song's last section holds AutoLink back until the loop is off.
+  first beat right where the STOP is. It's kept for that Live set, wins over the setting above, and
+  AutoLink never changes the set itself. Live is asked for the jump up to 16 beats ahead, so it's on time; the next song's own tempo,
+  if you gave it one, follows about a tenth of a second later. **Runs together** (the chain) puts the
+  next song right on the end of this one in the Live set itself, exactly like **Join** in Session Builder; on two that run together,
+  **Stop** puts a STOP back, like **Separate**. Both ask first, need Live stopped and the set saved, and keep the set as it was in its
+  Backup folder. The chain can only be picked for songs that are next to each other in Live. Looping a song's last section holds AutoLink back until the loop is off.
 
 Under the transport buttons, **Up next** shows what follows the current song and how: "plays straight
 on" or "after the STOP".

@@ -4,6 +4,12 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.27.0
+
+- **Runs together, in the menu between two songs** (press **Edit**): the chain puts the next song right on the end of this one in
+  Live, the same as **Join** in Session Builder. On two songs that already run together, pick **Stop** to put a STOP back between
+  them (**Separate**). It asks first, needs Live stopped and the set saved, and keeps the set as it was in its Backup folder.
+
 ## 1.26.0
 
 - **Choose how each song goes into the next.** Press **Edit**: there's a button between each two songs. Tap it and pick from the menu: **■ Stop** stops at the end

@@ -1871,7 +1871,8 @@ export class Controller extends EventEmitter<ControllerEvents> {
     return open.cues.filter((c) => this.songs.some((s) => Math.abs(c.time - s.start) < 1e-3 && c.name.includes(s.name))).map((c) => c.name);
   }
 
-  separate(songId: string): Promise<void> {
+  /** `stop`: picked as Stop in the setlist, so the song before then stops, whatever was chosen for it earlier. */
+  separate(songId: string, stop = false): Promise<void> {
     return this.run(async () => {
       if (this.position.playing) throw new Error('Stop Live first: separating songs opens the set again.');
       const song = this.song(songId);
@@ -1880,6 +1881,8 @@ export class Controller extends EventEmitter<ControllerEvents> {
       const open = await this.openSet();
       this.notice('info', `Separating "${before}" and "${song.name}"…`);
       const done = await this.rewriteSet(`Separating "${before}" and "${song.name}"`, (step) => this.separateSet(open, song.start, step));
+      const first = this.songs.find((s) => flowsInto(this.songs, s)?.id === songId);
+      if (stop && first) await this.save(setlist.setTransition(this.file, first.id, 'stop'));
       const r = done.report;
       this.notice('info', `Separated: STOP after "${before}", and "${song.name}" and everything after it ${r.shift} beats later. Live is opening ${setName(done.file)} again; the set as it was is in its Backup folder.`);
     });

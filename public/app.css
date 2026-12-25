@@ -112,6 +112,7 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 .trans { display: flex; align-items: center; gap: 10px; padding: 2px 12px; }
 .trans button { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; width: 10.5em; white-space: nowrap; }
 .ticon { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); font-size: 11px; line-height: 1; }
+.ticon svg { width: 16px; height: 16px; }
 .to-stop .ticon { color: var(--halt); }
 .to-link .ticon, .to-flow .ticon, .to-continue .ticon { color: var(--go); border-color: var(--go); }
 .trans .ttext { flex: 1 1 0; min-width: 0; font-size: 13px; color: var(--muted); }
