@@ -223,10 +223,36 @@ function renderSetlist() {
 const TRANSITIONS = {
   stop: { icon: '■', name: 'Stop', text: 'Stops at the end and gets the next song ready.' },
   link: { icon: '→', name: 'AutoLink', text: 'Goes straight into the next song, with no gap.' },
-  flow: { icon: '→', name: 'Runs together', text: 'These two run together in Live. To stop between them, use Separate in Session Builder.' },
+  flow: { chain: true, name: 'Runs together', text: 'The next song starts at the end of this one in Live.' },
   continue: { icon: '→', name: 'Keeps playing', text: 'Live plays on past the STOP (Settings: When a song ends).' },
 };
-const transitionIcon = (t) => el('span', { class: 'ticon', 'aria-hidden': 'true' }, t.icon);
+const CHAIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 8.5H8a3.5 3.5 0 0 0 0 7h2.5M13.5 8.5H16a3.5 3.5 0 0 1 0 7h-2.5M9 12h6"/></svg>';
+function transitionIcon(t) {
+  const icon = el('span', { class: 'ticon', 'aria-hidden': 'true' }, t.icon);
+  if (t.chain) icon.innerHTML = CHAIN;
+  return icon;
+}
+
+/** The song after this one in the Live set (the setlist can be in another order). */
+const nextInLive = (row) => state.rows.filter((r) => !r.missing && r.start !== null && r.start > row.start).sort((a, b) => a.start - b.start)[0] || null;
+const nextInList = (row) => state.rows.slice(state.rows.indexOf(row) + 1).find((r) => !r.missing) || null;
+
+/** What can be picked after a song. Runs together and back are Session Builder's Join and Separate. */
+function transitionChoices(row) {
+  if (row.transition === 'flow') return [{ k: 'stop', text: 'Puts a STOP back between them in Live (Separate).' }, { k: 'flow' }];
+  const next = nextInLive(row);
+  const together = next && nextInList(row) === next;
+  return [{ k: 'stop' }, { k: 'link' }, together
+    ? { k: 'flow', text: 'Starts the next song at this one\u2019s Ending in Live (Join).' }
+    : { k: 'flow', off: true, text: 'Only when the two are next to each other in Live. Move them in Session Builder first.' }];
+}
+
+function pickTransition(row, k) {
+  if (k === 'flow') {
+    if (row.transition !== 'flow') sessionChange(nextInLive(row), 'join');
+  } else if (row.transition === 'flow') separateSong(nextInLive(row), true);
+  else send('transition', { songId: row.songId, transition: k });
+}
 
 /**
  * Between two songs: how the first goes into the second, and what that means. A tap opens a menu to
@@ -234,10 +260,10 @@ const transitionIcon = (t) => el('span', { class: 'ticon', 'aria-hidden': 'true'
  */
 function transitionItem(row) {
   const t = TRANSITIONS[row.transition] || TRANSITIONS.stop;
-  const joined = row.transition === 'flow';
+  const stuck = row.transition === 'flow' && !nextInLive(row)?.joinedTo; // no song there to separate
   return el('li', { class: `trans to-${row.transition}`, 'data-after': row.songId },
     el('button', {
-      type: 'button', class: 'small', disabled: joined, 'aria-haspopup': joined ? null : 'menu',
+      type: 'button', class: 'small', disabled: stuck, 'aria-haspopup': stuck ? null : 'menu',
       'aria-label': `After ${row.name}: ${t.name}`,
       onclick: () => (transMenu && transMenu.songId === row.songId ? closeTransMenu() : openTransMenu(row)),
     }, transitionIcon(t), el('span', { class: 'tname' }, t.name)),
@@ -247,17 +273,17 @@ function transitionItem(row) {
 let transMenu = null; // the open menu: { songId, box }
 const transBadge = (songId) => [...document.querySelectorAll('#setlist .trans')].find((li) => li.dataset.after === songId)?.querySelector('button');
 
-/** The menu under that button: Stop or AutoLink, the present one ticked. Nothing changes until one is picked. */
+/** The menu under that button: Stop, AutoLink or Runs together, the present one ticked. Nothing changes until one is picked. */
 function openTransMenu(row) {
   closeTransMenu();
   const box = el('div', { class: 'trans-menu', role: 'menu', 'aria-label': `After ${row.name}` },
-    ['stop', 'link'].map((k) => el('button', {
-      type: 'button', class: `to-${k}`, role: 'menuitemradio', 'aria-checked': String(row.transition === k),
+    transitionChoices(row).map(({ k, off, text }) => el('button', {
+      type: 'button', class: `to-${k}`, disabled: !!off, role: 'menuitemradio', 'aria-checked': String(row.transition === k),
       onclick: () => {
         closeTransMenu(true);
-        send('transition', { songId: row.songId, transition: k });
+        pickTransition(state.rows.find((r) => r.songId === row.songId) || row, k);
       },
-    }, transitionIcon(TRANSITIONS[k]), el('span', {}, TRANSITIONS[k].name, el('small', {}, TRANSITIONS[k].text)), el('span', { class: 'tick', 'aria-hidden': 'true' }, row.transition === k ? '✓' : ''))));
+    }, transitionIcon(TRANSITIONS[k]), el('span', {}, TRANSITIONS[k].name, el('small', {}, text || TRANSITIONS[k].text)), el('span', { class: 'tick', 'aria-hidden': 'true' }, row.transition === k ? '✓' : ''))));
   document.body.append(box);
   transMenu = { songId: row.songId, box };
   placeTransMenu();
@@ -296,7 +322,7 @@ document.addEventListener('keydown', (e) => {
   if (!transMenu) return;
   if (e.key === 'Escape') { closeTransMenu(true); e.preventDefault(); return; }
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-  const all = [...transMenu.box.querySelectorAll('button')];
+  const all = [...transMenu.box.querySelectorAll('button:not(:disabled)')];
   if (!all.length) return;
   const i = all.indexOf(document.activeElement);
   all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length].focus();
@@ -624,7 +650,7 @@ function sessionChange(row, what) {
     return;
   }
   const words = {
-    join: `Let “${row.name}” follow straight on from the song before it? The STOP between them goes, and “${row.name}” starts where that song's music ends (its stems ring on into it).`,
+    join: `Let “${row.name}” follow straight on from the song before it? The STOP between them goes, and “${row.name}” starts where that song's Ending starts, with its stems ringing on underneath (or, without an Ending, where its music ends). The Ending's section name, click and guide give way; they come back if you separate the two.`,
     up: `Move “${row.name}” one place earlier in the set?`,
     down: `Move “${row.name}” one place later in the set?`,
     remove: `Take “${row.name}” out of the set? Its clips, locators and tempo go, and the songs after it move up. Its tracks stay, empty. Ablecon remembers it, so you can put it back.`,
@@ -637,8 +663,8 @@ Everything that belongs to each song (stems, Sections, click, guide, locators an
   if (ok) send('session', { songId: row.songId, what });
 }
 
-/** Separate a song from the one that runs into it, after saying what will happen. */
-function separateSong(row) {
+/** Separate a song from the one that runs into it, after saying what will happen. `stop`: the one before then ends with Stop, whatever was chosen for it earlier. */
+function separateSong(row, stop = false) {
   if (position.playing) {
     toast('Stop Live first.', 'error');
     return;
@@ -648,7 +674,7 @@ function separateSong(row) {
 Ablecon adds a STOP after “${row.joinedTo}” and moves “${row.name}” and everything after it later in the set: stems, Sections, click, guide, locators and tempo.
 
 Save the set in Live first (⌘S). Live opens it again afterwards; the set as it was is kept in its Backup folder.`);
-  if (ok) send('separate', { songId: row.songId });
+  if (ok) send('separate', { songId: row.songId, stop });
 }
 
 function keyStepper(row) {

@@ -47,7 +47,7 @@ export function isOlderScript(running: string | null): boolean {
   }
   return false;
 }
-import type { EndOfSong, Cue, KeyOp, MixerTrack, OutputChoices, OutputPreset, Position, RemovedSection, RemovedSong, SetlistFile, SwapRecord, SetlistSettings, Song, TrackInfo, TrackOutput, TrackVolume } from './types.ts';
+import type { EndOfSong, Cue, JoinRecord, KeyOp, MixerTrack, OutputChoices, OutputPreset, Position, RemovedSection, RemovedSong, SetlistFile, SwapRecord, SetlistSettings, Song, TrackInfo, TrackOutput, TrackVolume } from './types.ts';
 
 /** The parts of LiveClient the controller uses (so tests can pass a stub). */
 export interface LiveLink extends EventEmitter {
@@ -130,7 +130,8 @@ export class Controller extends EventEmitter<ControllerEvents> {
   private shepherdWaiting = false; // keys from Shepherd wait until Live stops
   private shepherdFailed = new Map<string, string>(); // songs that couldn't be moved to this key of Shepherd's: not tried again every minute
   /** Separates two songs in the saved set and opens it again in Live (src/arrange.ts; tests stand in). */
-  separateSet: (open: OpenSet, at: number, step?: Step) => Promise<SeparateResult> = (open, at, step) => separateOpenSet(open, at, { step, playing: () => this.position.playing });
+  separateSet: (open: OpenSet, at: number, step?: Step, joined?: JoinRecord) => Promise<SeparateResult> =
+    (open, at, step, joined) => separateOpenSet(open, at, { step, joined, sectionsTrack: this.file.settings.sectionsTrack, playing: () => this.position.playing });
   /** Song swaps in the saved set, opened again in Live (tests stand in). */
   swapSet: (open: OpenSet, songs: SongSpan[], k: number, source: Parameters<typeof swapOpenSet>[3], step?: Step) => Promise<{ file?: string; backup: string; opened?: boolean; copied: number }> =
     (open, songs, k, source, step) => swapOpenSet(open, songs, k, source, { step, playing: () => this.position.playing });
@@ -197,13 +198,13 @@ export class Controller extends EventEmitter<ControllerEvents> {
       if (this.position.playing) throw new Error('Stop Live first: undoing opens the set again.');
       const open = await this.openSet();
       const done = await this.rewriteSet(`Undoing: ${what}`, (step) => this.restoreSetFile(open, was.file, was.backup, step));
-      const { removed, swaps, removedSongs, handKeys, shepherdMoved, markersChecked } = was.setlist;
+      const { removed, swaps, removedSongs, joins, handKeys, shepherdMoved } = was.setlist;
       const now = new Map(this.file.entries.map((e) => [e.songId, e]));
       await this.save({
         version: 1, settings: this.file.settings,
         entries: was.setlist.entries.map((e) => ({ ...e, ...(now.has(e.songId) ? { tempo: now.get(e.songId)!.tempo } : {}) })),
         ...(removed ? { removed } : {}), ...(swaps ? { swaps } : {}), ...(removedSongs ? { removedSongs } : {}),
-        ...(handKeys ? { handKeys } : {}), ...(shepherdMoved ? { shepherdMoved } : {}), ...(markersChecked ? { markersChecked } : {}),
+        ...(joins ? { joins } : {}), ...(handKeys ? { handKeys } : {}), ...(shepherdMoved ? { shepherdMoved } : {}),
         ...(this.file.transitions ? { transitions: this.file.transitions } : {}), // Ablecon's own, not in the set: as they are now
       });
       this.notice('info', `Undone: ${what}. Live is opening ${setName(done.file ?? was.file)} again, exactly as it was before.`);
@@ -310,15 +311,15 @@ export class Controller extends EventEmitter<ControllerEvents> {
     return this.liveTransposes.get(songId) ?? this.entry(songId)?.applied ?? 0;
   }
 
-  /** Read the Transpose each song's stems have in Live (the marker's key counts it). */
-  async readTransposes(): Promise<void> {
-    if (!this.songs.length || !this.live.connected) return;
+  /** Read the Transpose each song's stems have in Live (the marker's key counts it). False: it couldn't be read. */
+  async readTransposes(): Promise<boolean> {
+    if (!this.songs.length || !this.live.connected) return false;
     const end = Math.max(...this.songs.map((s) => s.end));
     let tracks: TrackInfo[];
     try {
       ({ tracks } = await this.live.call<{ tracks: TrackInfo[] }>('tracks', { start: 0, end }));
     } catch {
-      return; // an older Remote Script or a busy Live: try again next time
+      return false; // an older Remote Script or a busy Live: try again next time
     }
     const next = new Map<string, number>();
     for (const song of this.songs) {
@@ -328,6 +329,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
     const same = next.size === this.liveTransposes.size && [...next].every(([id, t]) => this.liveTransposes.get(id) === t);
     this.liveTransposes = next;
     if (!same) this.emit('state');
+    return true;
   }
 
   snapshot() {
@@ -1581,7 +1583,10 @@ export class Controller extends EventEmitter<ControllerEvents> {
         this.emit('state');
         return;
       }
-      await this.checkMarkers();
+      if (!(await this.checkMarkers())) {
+        this.emit('state');
+        return; // the next look at Shepherd tries again
+      }
       const moves: Array<{ song: Song; move: number; key: string }> = [];
       for (const song of this.songs) {
         const planned = match.matches.get(song.id);
@@ -1635,20 +1640,38 @@ export class Controller extends EventEmitter<ControllerEvents> {
   }
 
   /**
-   * Once per Live set: markers Ablecon left behind when it moved the clips before 1.24.0 get the key the
-   * song has been playing in since (markerNamesRecording). No clip is touched. Waits while Live plays.
+   * Markers Ablecon left behind when it moved the clips before 1.24.0 get the key the song has been
+   * playing in since (markerNamesRecording). No clip is touched. Every time a set is read, not once per
+   * set: a set closed without saving comes back with its old marker, and Shepherd's key would then be
+   * counted from the wrong one (Here I Am To Worship, 12/27/26: moved down twice). Waits while Live plays.
+   * False: it couldn't be looked at or put right, so no key may be counted from a marker yet.
    */
-  private async checkMarkers(): Promise<void> {
-    if (this.file.markersChecked || !this.songs.length || this.position.playing) return;
+  private async checkMarkers(): Promise<boolean> {
+    if (this.position.playing) return true;
+    const old = (s: Song) => this.store.songs[s.id]?.old;
+    if (!this.songs.some((s) => s.key && old(s))) return true;
+    if (!(await this.readTransposes())) return false; // from where the clips are now
     for (const song of this.songs) {
-      const behind = markerNamesRecording(song.key, this.liveTransposes.get(song.id) ?? 0, this.store.songs[song.id]?.old);
+      const mark = old(song);
+      const now = this.liveTransposes.get(song.id);
+      if (!mark || !song.key || now === undefined) continue;
+      if (now === 0 && keyName(song.key) !== mark.from) {
+        // Not moved, and in another key: a different recording, which the old note says nothing about.
+        const { old: _old, ...rest } = this.store.songs[song.id];
+        this.store = { ...this.store, songs: { ...this.store.songs, [song.id]: rest } };
+        await this.save(this.file);
+        continue;
+      }
+      const behind = markerNamesRecording(song.key, now, mark);
       if (!behind) continue;
       const op = await this.markerOp(song, behind);
       const [error] = op ? await this.applyOps([op]) : [];
-      if (error) return; // an older Remote Script: again next time
+      if (error) return false; // an older Remote Script: again next time
+      const was = keyName(song.key);
       this.songs = this.songs.map((s) => (s.id === song.id ? { ...s, key: transposeKey(s.key!, behind), ...(s.keyEnd ? { keyEnd: transposeKey(s.keyEnd, behind) } : {}) } : s));
+      this.notice('info', `The marker of "${song.name}" said ${was}, but its stems are in ${keyName(transposeKey(song.key, behind))}: the marker is put right. Save the set in Live to keep it.`);
     }
-    await this.save({ ...this.file, markersChecked: true });
+    return true;
   }
 
   /** The song that runs straight into this one (no STOP between them), by name. */
@@ -1709,6 +1732,10 @@ export class Controller extends EventEmitter<ControllerEvents> {
       // A marker in the bars cut off (a note, a section's name) goes with them: never without saying so.
       const lost = what === 'join' || what === 'gapLess' ? done.report.locatorsRemoved.filter((l) => !/^(stop|--)$/i.test(l.trim())) : [];
       if (lost.length) this.notice('warn', `Taken out with the bars before "${song.name}": the marker${lost.length > 1 ? 's' : ''} ${lost.map((l) => `"${l}"`).join(', ')}.`);
+      if (what === 'join' && done.report.joined && done.backup) {
+        const joins = (this.file.joins ?? []).filter((j) => j.name !== prev);
+        await this.save(setlist.setJoins(this.file, [...joins, { name: prev, backup: done.backup, ...done.report.joined }]));
+      }
       if (what === 'remove' && done.backup) {
         // Remembered, so it can be put back where it was (from the set as it was).
         const rec: RemovedSong = {
@@ -1871,15 +1898,20 @@ export class Controller extends EventEmitter<ControllerEvents> {
     return open.cues.filter((c) => this.songs.some((s) => Math.abs(c.time - s.start) < 1e-3 && c.name.includes(s.name))).map((c) => c.name);
   }
 
-  separate(songId: string): Promise<void> {
+  /** `stop`: picked as Stop in the setlist, so the song before then stops, whatever was chosen for it earlier. */
+  separate(songId: string, stop = false): Promise<void> {
     return this.run(async () => {
       if (this.position.playing) throw new Error('Stop Live first: separating songs opens the set again.');
       const song = this.song(songId);
       const before = this.joinedTo(songId);
       if (!before) throw new Error(`"${song.name}" doesn't run straight on from another song.`);
       const open = await this.openSet();
+      const joined = this.file.joins?.find((j) => j.name === before); // its Ending comes back
       this.notice('info', `Separating "${before}" and "${song.name}"…`);
-      const done = await this.rewriteSet(`Separating "${before}" and "${song.name}"`, (step) => this.separateSet(open, song.start, step));
+      const done = await this.rewriteSet(`Separating "${before}" and "${song.name}"`, (step) => this.separateSet(open, song.start, step, joined));
+      const first = this.songs.find((s) => flowsInto(this.songs, s)?.id === songId);
+      if (joined) await this.save(setlist.setJoins(this.file, this.file.joins!.filter((j) => j !== joined)));
+      if (stop && first) await this.save(setlist.setTransition(this.file, first.id, 'stop'));
       const r = done.report;
       this.notice('info', `Separated: STOP after "${before}", and "${song.name}" and everything after it ${r.shift} beats later. Live is opening ${setName(done.file)} again; the set as it was is in its Backup folder.`);
     });

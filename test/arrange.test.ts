@@ -194,12 +194,50 @@ test('a song joined to the one before can be separated; what Live has open is pa
     assert.ok(notices.some((n) => /Separated: STOP after "First", and "Second" and everything after it 12 beats later/.test(n)), notices.join(' | '));
     assert.ok(notices.some((n) => /Live is opening "x" again/.test(n)), 'says which saved set it changed');
 
+    // Picked as Stop in the setlist: First stops there, though AutoLink was chosen for it before they were joined.
+    const now = controller as unknown as { file: { transitions?: Record<string, string> } };
+    now.file = { ...now.file, transitions: { [id('First')]: 'link' } };
+    await controller.separate(id('Second'));
+    assert.equal(now.file.transitions![id('First')], 'link', "Session Builder's Separate leaves the choice alone");
+    await controller.separate(id('Second'), true);
+    assert.equal(now.file.transitions![id('First')], 'stop');
+
     await assert.rejects(controller.separate(id('First')), /doesn't run straight on from another song/);
     fake.set.playing = true;
     fake.pushPosition();
     const until = Date.now() + 2000;
     while (!controller.position.playing && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
     await assert.rejects(controller.separate(id('Second')), /Stop Live first/);
+  } finally {
+    done();
+  }
+});
+
+test('a join at the Ending is remembered, and separating those songs asks for that Ending back', async () => {
+  const { controller, id, done } = await setup();
+  try {
+    const file = () => (controller as unknown as { file: { joins?: unknown[] } }).file;
+    const cut = { cut: 28, stop: 32, next: 40 };
+    controller.changeSet = async (_open, _songs, change) => ({
+      file: '/x.als', backup: '/Backup/before.als',
+      report: { change, clipsMoved: 0, clipsRemoved: 0, locatorsRemoved: ['STOP'], pointsAdded: 0, pointsRemoved: 0, starts: [], joined: cut },
+    });
+    await controller.changeSession(id('Second'), 'join');
+    await controller.changeSession(id('Second'), 'join'); // joined again later: only the newest counts
+    assert.deepEqual(file().joins, [{ name: 'First', backup: '/Backup/before.als', ...cut }]);
+    const got: unknown[] = [];
+    controller.separateSet = async (_open, at, _step, joined) => {
+      got.push(joined);
+      if (got.length === 1) throw new Error('no');
+      return { file: '/x.als', backup: '/Backup/x.als', report: { at, shift: 12, stopAt: at, clips: 3, locators: 1, automationPoints: 0, heldPoints: 0, tails: [] } };
+    };
+    await assert.rejects(controller.separate(id('Second')), /no/);
+    assert.equal(file().joins?.length, 1, 'still remembered when it failed');
+    await controller.separate(id('Second'), true);
+    assert.deepEqual(got[1], { name: 'First', backup: '/Backup/before.als', ...cut });
+    assert.equal(file().joins, undefined, 'put back: forgotten');
+    await controller.separate(id('Second'));
+    assert.equal(got[2], undefined, "songs Ablecon didn't join: plain Separate");
   } finally {
     done();
   }

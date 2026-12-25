@@ -91,7 +91,7 @@ function loopOf(text: string) {
  * The text of a clip cut to [ps, pe) (arrangement beats) and placed at `at`, as Live writes a clip cut
  * in the arrangement. `id` is a new Id for a second piece.
  */
-function clipPiece(text: string, c: ClipPart, ps: number, pe: number, at: number, id: number | null): string {
+export function clipPiece(text: string, c: ClipPart, ps: number, pe: number, at: number, id: number | null): string {
   const cs = c.start?.value ?? c.time.value;
   const trim = ps - cs;
   // Untouched: not moved, not cut, the same Id. Its text stays exactly as it was.

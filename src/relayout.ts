@@ -14,9 +14,12 @@
 
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { attrNum, fmt, tags, type Num, type Tag } from './alsedit.ts';
+import { clearShared, endingOf, type JoinCut } from './joinsong.ts';
 import { decode } from './xmltree.ts';
 
 const eps = 1e-6;
+/** A clip starting a hair before its song (a Guide clip at 981.99996 for a song at 982) is that song's. */
+const near = 1e-3;
 const STOP = /^(stop|--)$/i;
 
 /** A song as Ablecon reads it from Live: its locator, and where it stops (its STOP, or the next song). */
@@ -44,6 +47,7 @@ export interface RelayoutReport {
   pointsAdded: number; // automation points added at song starts and ends
   pointsRemoved: number;
   starts: Array<{ name: string; from: number; to: number | null }>; // each song's locator, before and after
+  joined?: JoinCut; // a join at the first song's Ending: what was cut off, to put back when they're separated
 }
 
 // ---- reading the parts of the set that move ---------------------------------------------------
@@ -201,7 +205,7 @@ export function musicEnds(xml: string, songs: SongSpan[], sectionsTrack = 'Secti
   const sections = sectionsTrack.trim().toLowerCase();
   return songs.map((s, k) => {
     const next = songs[k + 1]?.start ?? Infinity;
-    const mine = clips.filter((c) => c.time.value >= s.start - eps && c.time.value < next - eps && c.end);
+    const mine = clips.filter((c) => c.time.value >= s.start - near && c.time.value < next - near && c.end);
     // The tracks every song shares: Sections, click and guide. The next song can't start before all
     // of them have finished (they'd be on top of each other); stems can ring on.
     const shared = (n: string) => (sections && n === sections) || n.includes('click') || n.includes('guide');
@@ -214,7 +218,8 @@ export function musicEnds(xml: string, songs: SongSpan[], sectionsTrack = 'Secti
 const onBar = (start: number, oldStart: number, bar: number) => oldStart + Math.ceil((start - oldStart) / bar - eps) * bar;
 
 /**
- * Where each song's block goes for a change. Songs are in arrangement order. Throws, in words for
+ * Where each song's block goes for a change. Songs are in arrangement order. `musicEnd`: where each song's music
+ * ends, or for a join, where the next one comes in. Throws, in words for
  * Jeremy, when the change can't be made (e.g. moving a song that runs into another).
  */
 export function planChange(songs: SongSpan[], change: Change, musicEnd: number[], bar = 4): Placement[] {
@@ -238,7 +243,7 @@ export function planChange(songs: SongSpan[], change: Change, musicEnd: number[]
       if (!songs[k - 1].stopAtEnd) throw new Error(`${name(k - 1)} already runs straight into ${name(k)}`);
       content[k - 1] = musicEnd[k - 1] - songs[k - 1].start;
       gaps[k - 1] = 0;
-      snap = false; // exactly where the music ends, as multitrack sets have it
+      snap = false; // exactly at the Ending (or where the music ends), as multitrack sets have it
       break;
     case 'move': {
       const j = k + change.by;
@@ -316,7 +321,7 @@ export function relayoutXml(
   const after: Array<{ track: number; name: string; start: number; end: number }> = [];
   const lists = parsed.clipLists.map(() => [] as Array<{ start: number; text: string }>);
   for (const c of parsed.clips) {
-    const b = blockOf(c.time.value);
+    const b = blockOf(c.time.value + near);
     const t = map(b, c.time.value, true);
     if (t === null) {
       clipsRemoved++;
@@ -456,12 +461,19 @@ export function relayoutXml(
 /** Makes a change to the set's text: plans the layout, applies it, and says what happened. */
 export function changeXml(xml: string, songs: SongSpan[], change: Change, opts: { sectionsTrack?: string; bar?: number } = {}) {
   const sorted = [...songs].sort((a, b) => a.start - b.start);
-  const place = planChange(sorted, change, musicEnds(xml, sorted, opts.sectionsTrack), opts.bar ?? 4);
+  const ends = musicEnds(xml, sorted, opts.sectionsTrack);
   const joinedFrom = change.do === 'join' ? change.song - 1 : -1;
+  // A join: at the first song's Ending, as Build Sundays does it (src/joinsong.ts).
+  const first = sorted[joinedFrom];
+  const cut = first?.stopAtEnd && sorted[change.song] ? endingOf(xml, sorted, joinedFrom, opts.sectionsTrack) : null;
+  if (cut !== null) ends[joinedFrom] = cut;
+  const place = planChange(sorted, change, ends, opts.bar ?? 4);
+  const joined = cut === null ? undefined : { cut, stop: first.end, next: sorted[change.song].start };
+  if (joined) xml = clearShared(xml, first.start, joined.cut, joined.next, opts.sectionsTrack);
   const drop = (b: number, _offset: number, name: string) => b === joinedFrom && STOP.test(name.trim());
   const { xml: out, report } = relayoutXml(xml, sorted, place, drop);
   const starts = sorted.map((s, i) => ({ name: s.name, from: s.start, to: place[i]?.start ?? null }));
-  return { xml: out, report: { change, starts, ...report } as RelayoutReport };
+  return { xml: out, report: { change, starts, ...report, ...(joined ? { joined } : {}) } as RelayoutReport };
 }
 
 /** The same, on a .als file's bytes (gzipped XML). */

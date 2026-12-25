@@ -169,8 +169,9 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   (`putKeyBack`). `semitones` is then only a change not in Live yet (null once applied; kept with `applied` for
   songs with Pitch devices), stored per set (`StoredSet.keys`), never carried to another set. `(B-Db)` = starts
   in B, ends in Db (`keyEnd`). `liveTranspose` (`src/planning.ts`) is where the clips are now, for − / +. Coming
-  from ≤1.23.0: `migrateKeys` drops old changes; `checkMarkers` renames, once per set, a marker still naming the
-  recorded key when the clips are exactly where Ablecon put them. Sections put back come back in the song's
+  from ≤1.23.0: `migrateKeys` drops old changes; `checkMarkers` renames, every time a set is read and before Shepherd's keys (once
+  per set until 1.27.0: closed without saving, the old marker came back and Here I Am To Worship moved twice), a marker still naming
+  the recorded key when the clips are exactly where Ablecon put them; the old note is dropped when the song is seen at 0 in another key. Sections put back come back in the song's
   present key (`movedSince`). Tests: `test/shepherd.test.ts`, `test/keys.test.ts`, `test/sectionedit.test.ts`.
 - Faders (Tracks panel **Levels**; Remote Script `set_volume`, `mixer` reports `volume {value, text}`):
   every channel, groups and the master; sent ~15 times a second while dragging (not only when let go);
@@ -351,7 +352,12 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   the script for `jump_at` at the STOP up to `LINK_AHEAD` beats ahead (`wantedLink`/`syncLink`, kept right on every position:
   queue, order, loop, Next section, Oh CRAP!); `landing` keeps the moment before the next song's start from counting as another
   song (its STOP would stop playback). Jump missed or an old script → the old jump at the STOP. While Oh CRAP! fades out,
-  AutoLink waits. Tests: `test/transitions.test.ts`, page check.
+  AutoLink waits. 1.27.0 (Jeremy: "the same as how session builder puts the song on the end of the song before it"): the menu's
+  **Runs together** (chain) is `sessionChange(next, 'join')`, and Stop on a joined pair is `separateSong(next, true)` (`separate(id, stop)`
+  also sets the song before to 'stop'); only for songs next to each other in Live (`nextInLive`).
+  Join starts the next song at the first one's Ending (Jeremy; as Build Sundays; `src/joinsong.ts`: `endingOf`, else `musicEnds`): Sections, click
+  and guide are cut there, stems ring on. `joins` per stored set remembers the backup and beats, and Separate (`unjoinXml`) puts the Ending back
+  exactly (12/27 and Christmas Eve sets: identical, also twice). Clips up to 1e-3 beats before a song are that song's. Tests: `test/joinsong.test.ts`. Tests: `test/transitions.test.ts`, page checks.
 - The review before 1.25.1 (each with a test; keep):
   - Every change of the saved set is written by `replaceSet` (`src/arrange.ts`): re-reads the file and asks
     `playing()` just before the rename, `opened: false` instead of an error when Live didn't open it. Two saved

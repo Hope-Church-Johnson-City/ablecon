@@ -8,8 +8,8 @@
 // with mostly different songs, like next Sunday's, gets a new one.
 
 import { promises as fs } from 'node:fs';
-import { DEFAULT_SETTINGS, parseRemoved, parseRemovedSong, parseSwap, parseSetlistFile, setSettings, validateSemitones, validateTempo } from './setlist.ts';
-import type { HandKey, OutputPreset, RemovedSection, RemovedSong, SwapRecord, SetlistEntry, SetlistFile, SetlistSettings, ShepherdMark, Song, Transition } from './types.ts';
+import { DEFAULT_SETTINGS, parseJoin, parseRemoved, parseRemovedSong, parseSwap, parseSetlistFile, setSettings, validateSemitones, validateTempo } from './setlist.ts';
+import type { HandKey, JoinRecord, OutputPreset, RemovedSection, RemovedSong, SwapRecord, SetlistEntry, SetlistFile, SetlistSettings, ShepherdMark, Song, Transition } from './types.ts';
 
 export interface SongSettings {
   name: string;
@@ -27,10 +27,10 @@ export interface StoredSet {
   swaps?: SwapRecord[]; // songs swapped for others in this set (Session Builder)
   keys?: Record<string, { semitones: number; applied?: number }>; // key changes not in Live yet, or (Pitch devices) set at every cue
   removedSongs?: RemovedSong[]; // songs taken out of this set (Session Builder)
+  joins?: JoinRecord[]; // songs joined to the next one at their Ending (Session Builder)
   handKeys?: Record<string, HandKey>; // keys changed by hand in Ablecon
   shepherdMoved?: Record<string, string>; // songs moved to Shepherd's key, and that key
   transitions?: Record<string, Transition>; // what songs do at their STOP in this set
-  markersChecked?: true;
 }
 
 export interface StoreFile {
@@ -95,8 +95,8 @@ export function activeSetlist(store: StoreFile, index: number): SetlistFile {
   const set = index >= 0 ? store.sets[index] : undefined;
   if (set?.handKeys && Object.keys(set.handKeys).length) file.handKeys = set.handKeys;
   if (set?.shepherdMoved) file.shepherdMoved = set.shepherdMoved;
+  if (set?.joins?.length) file.joins = set.joins;
   if (set?.transitions) file.transitions = set.transitions;
-  if (set?.markersChecked) file.markersChecked = true;
   return withSongSettings(file, store);
 }
 
@@ -140,10 +140,10 @@ export function commit(store: StoreFile, index: number, file: SetlistFile, now =
   if (file.removed && Object.keys(file.removed).length) entry.removed = file.removed;
   if (file.swaps?.length) entry.swaps = file.swaps;
   if (file.removedSongs?.length) entry.removedSongs = file.removedSongs;
+  if (file.joins?.length) entry.joins = file.joins;
   if (file.handKeys && Object.keys(file.handKeys).length) entry.handKeys = file.handKeys;
   if (file.shepherdMoved) entry.shepherdMoved = file.shepherdMoved;
   if (file.transitions && Object.keys(file.transitions).length) entry.transitions = file.transitions;
-  if (file.markersChecked) entry.markersChecked = true;
   const keys = file.entries.filter((e) => e.semitones !== null).map((e) => [e.songId, { semitones: e.semitones!, ...(e.applied !== undefined ? { applied: e.applied } : {}) }]);
   if (keys.length) entry.keys = Object.fromEntries(keys);
   if (index >= 0 && index < sets.length) {
@@ -222,11 +222,14 @@ export function parseStore(text: string): StoreFile {
       const songs = raw.removedSongs.map(parseRemovedSong).filter((r): r is RemovedSong => !!r);
       if (songs.length) set.removedSongs = songs;
     }
+    if (Array.isArray(raw.joins)) {
+      const joins = raw.joins.map(parseJoin).filter((r): r is JoinRecord => !!r);
+      if (joins.length) set.joins = joins;
+    }
     if (Array.isArray(raw.swaps)) {
       const swaps = raw.swaps.map(parseSwap).filter((r): r is SwapRecord => !!r);
       if (swaps.length) set.swaps = swaps;
     }
-    if (raw.markersChecked === true) set.markersChecked = true;
     if (raw.transitions && typeof raw.transitions === 'object') {
       const ok = Object.entries(raw.transitions).filter(([, t]) => t === 'stop' || t === 'link');
       if (ok.length) set.transitions = Object.fromEntries(ok);

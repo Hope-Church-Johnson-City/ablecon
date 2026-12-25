@@ -119,7 +119,7 @@ async function dispatch(c: Controller, cmd: Command, shepherd: ShepherdSync): Pr
     case 'solo': return c.setSolo(n(cmd.track), String(cmd.name ?? ''), Boolean(cmd.soloed));
     case 'clearSolos': return c.clearSolos();
     case 'panic': return c.pressPanic();
-    case 'separate': return c.separate(id);
+    case 'separate': return c.separate(id, cmd.stop === true);
     case 'session': return c.changeSession(id, String(cmd.what ?? '') as 'join');
     case 'sectionRemove': return c.changeSection(id, 'remove', n(cmd.section));
     case 'sectionRepeat': return c.changeSection(id, 'repeat', n(cmd.section), n(cmd.after));

@@ -12,6 +12,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { unjoinAls, type JoinCut } from './joinsong.ts';
 import { readArrangement, separateAls, type SavedArrangement, type SeparateReport } from './alsedit.ts';
 import { collectAll } from './prepsongs.ts';
 import { changeAls, type Change, type RelayoutReport, type SongSpan } from './relayout.ts';
@@ -191,13 +192,21 @@ export interface SeparateResult {
 
 /**
  * Separates the song starting at `at` from the one before it in the saved set that is open in Live,
- * keeping a backup, then opens the set in Live again.
+ * keeping a backup, then opens the set in Live again. `joined`: Ablecon joined them at the first song's
+ * Ending; that Ending is put back from the set as it was then.
  */
 export async function separateOpenSet(
   open: OpenSet,
   at: number,
-  opts: RewriteOptions = {},
+  opts: RewriteOptions & { joined?: JoinCut & { backup: string }; sectionsTrack?: string } = {},
 ): Promise<SeparateResult> {
+  const { joined } = opts;
+  if (joined) {
+    const old = await fs.readFile(joined.backup).catch(() => {
+      throw new Error(`the set as it was before they were joined (${path.basename(joined.backup)}) can't be read from the Backup folder, so the first song's Ending can't be put back`);
+    });
+    return rewriteOpenSet(open, (als) => unjoinAls(als, at, old, joined, opts.sectionsTrack), opts);
+  }
   return rewriteOpenSet(open, (als) => separateAls(als, { at }), opts);
 }
 

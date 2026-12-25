@@ -1152,7 +1152,7 @@ async function main() {
     if (items().length !== 2) problems.push('rows: ' + items().length);
     if (items()[0].textContent !== '■StopStops at the end and gets the next song ready.') problems.push(items()[0].textContent);
     const flow = items()[1].querySelector('button');
-    if (!flow.disabled || !/Runs togetherThese two run together/.test(items()[1].textContent)) problems.push('joined songs');
+    if (flow.disabled || !flow.querySelector('svg') || !/Runs togetherThe next song starts at the end of this one/.test(items()[1].textContent)) problems.push('joined songs');
     const look = document.documentElement.dataset.look;
     for (const l of ['live', 'stage', 'blackout', 'daylight', 'sanctuary', 'compact']) {
       document.documentElement.dataset.look = l;
@@ -1167,7 +1167,7 @@ async function main() {
     if (look) document.documentElement.dataset.look = look; else delete document.documentElement.dataset.look;
     tap($('#editBtn'));
     return problems.length === 0 || problems.join(' / ');`);
-  await check('a tap on that button opens a menu; nothing changes until Stop or AutoLink is picked; a tap elsewhere only closes it', `
+  await check('a tap on that button opens a menu; nothing changes until one is picked; a tap elsewhere only closes it', `
     const badge = (i) => $$('#setlist .trans')[i].querySelector('button');
     const menu = () => $('.trans-menu');
     const problems = [];
@@ -1177,7 +1177,7 @@ async function main() {
     const m = menu().getBoundingClientRect(), b = badge(0).getBoundingClientRect();
     if (m.left < 0 || m.right > innerWidth || m.top < 0 || m.bottom > innerHeight || (m.top < b.bottom && m.bottom > b.top)) problems.push('badly placed');
     const names = () => [...menu().querySelectorAll('button')].map((x) => x.querySelector('span:nth-child(2)').firstChild.textContent + (x.getAttribute('aria-checked') === 'true' ? '*' : '')).join();
-    if (names() !== 'Stop*,AutoLink') problems.push('choices: ' + names());
+    if (names() !== 'Stop*,AutoLink,Runs together') problems.push('choices: ' + names());
     render(); // Live reports all the time: the menu stays
     if (!menu() || state.rows[0].transition !== 'stop') problems.push('closed or changed by itself');
     tap($$('#setlist .song')[2].querySelector('.main')); // elsewhere: closes, and chooses no song
@@ -1192,11 +1192,12 @@ async function main() {
     if (menu()) problems.push('open after a choice');
     await until(() => state.rows[0].transition === 'link' && $('#setlist .trans').classList.contains('to-link'));
     tap(badge(0));
-    if (names() !== 'Stop,AutoLink*') problems.push('tick: ' + names());
+    if (names() !== 'Stop,AutoLink*,Runs together') problems.push('tick: ' + names());
     tap(menu().querySelector('.to-stop'));
     await until(() => state.rows[0].transition === 'stop' && $('#setlist .trans').classList.contains('to-stop'));
-    tap(badge(1)); // two that run together: nothing to pick
-    if (menu()) problems.push('joined songs');
+    tap(badge(1)); // two that run together
+    if (names() !== 'Stop,Runs together*') problems.push('joined songs: ' + names());
+    tap(badge(1));
     tap(badge(0));
     tap(badge(0));
     if (menu()) problems.push('a second tap on the button');
@@ -1205,6 +1206,42 @@ async function main() {
     if (menu() || $('#setlist .trans')) problems.push('open after Done');
     if (state.cuedId !== cued) problems.push('a song was chosen');
     return problems.length === 0 || problems.join(' / ');`);
+
+  const asksBefore = { changed: changed.length, separated: separated.length };
+  await check('Runs together (the chain) in that menu is Session Builder\'s Join, and Stop on two that run together is Separate; both ask first, and only for songs next to each other in Live', `
+    await until(() => !position.playing);
+    const badge = (i) => $$('#setlist .trans')[i].querySelector('button');
+    const pick = (i, k) => { tap(badge(i)); tap($('.trans-menu .to-' + k)); };
+    const problems = [];
+    const asked = [];
+    let answer = false;
+    window.confirm = (text) => { asked.push(text); return answer; };
+    if (!editing) tap($('#editBtn'));
+    pick(0, 'flow'); // No: nothing is sent (checked below by what the server was asked)
+    pick(1, 'stop');
+    pick(1, 'flow'); // already so: doesn't even ask
+    if (asked.length !== 2) problems.push('asked ' + asked.length);
+    answer = true;
+    pick(0, 'flow');
+    await until(() => /"River Wide" now runs straight on from "Morning Light"/.test($('#toasts').textContent));
+    const last = $('#toasts').lastElementChild;
+    pick(1, 'stop');
+    await until(() => $('#toasts').lastElementChild !== last && /Separated: STOP after "River Wide"/.test($('#toasts').lastElementChild.textContent));
+    if (!/Let “River Wide” follow straight on/.test(asked[2]) || !/Separate “Still Waters” from “River Wide”/.test(asked[3]) || !asked.every((a) => /Save the set in Live first/.test(a))) problems.push(asked.join(' | '));
+    // In another order than Live's: the chain can't be picked, and says why.
+    const was = state.rows;
+    state.rows = [was[0], was[2], was[1]];
+    render();
+    tap(badge(0));
+    const chain = $('.trans-menu .to-flow');
+    if (!chain.disabled || !/next to each other in Live/.test(chain.textContent)) problems.push('another order');
+    tap(badge(0));
+    state.rows = was;
+    render();
+    tap($('#editBtn'));
+    return problems.length === 0 || problems.join(' / ');`);
+  record('The setlist\'s menu asked for one Join (River Wide) and one Separate (Still Waters)', changed.length === asksBefore.changed + 1 && changed.at(-1).do === 'join' && changed.at(-1).song === 1
+    && separated.length === asksBefore.separated + 1 && separated.at(-1).at === 263, JSON.stringify([changed.slice(asksBefore.changed), separated.slice(asksBefore.separated)]));
   await check('the prepped songs are looked for again after they couldn\'t be read', `
     const real = sessionsList;
     const row = state.rows[0];

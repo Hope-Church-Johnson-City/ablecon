@@ -141,6 +141,17 @@ test('songs taken out are kept with their set\'s setlist, and read back (a last 
   assert.equal(parseStore(JSON.stringify(broken)).sets[index].removedSongs, undefined, 'anything not a removed song is dropped');
 });
 
+test('songs joined at their Ending are kept with their set\'s setlist, and read back', () => {
+  const rec = { name: 'First', backup: '/Sets/Backup/x.als', cut: 92, stop: 104, next: 112 };
+  const file = { ...activeSetlist(emptyStore(), -1), entries: [{ songId: 'first', name: 'First', tempo: null, semitones: null }], joins: [rec] };
+  const { store, index } = commit(emptyStore(), -1, file);
+  const back = parseStore(JSON.stringify(store));
+  assert.deepEqual(activeSetlist(back, index).joins, [rec]);
+  const broken = JSON.parse(JSON.stringify(store));
+  broken.sets[index].joins = [{ ...rec, cut: 'x' }, { ...rec, stop: 1 }, null];
+  assert.equal(parseStore(JSON.stringify(broken)).sets[index].joins, undefined, 'anything not a join is dropped');
+});
+
 test('two saves at once: both are written, the last one stays, and the file is always whole', async () => {
   const file = path.join(await mkdtemp(path.join(os.tmpdir(), 'ablecon-store-')), 'setlist.json');
   const store = (n: number): st.StoreFile => ({ ...emptyStore(), songs: Object.fromEntries(Array.from({ length: n }, (_, i) => [`s${i}`, { name: `S${i}`, tempo: null, semitones: null }])) });

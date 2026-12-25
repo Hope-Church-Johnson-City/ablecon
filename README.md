@@ -309,10 +309,12 @@ Ablecon only ever stops at a `STOP` (or `--`) marker. Every other boundary is pl
 - **A song's own ending:** press **Edit**. A button between two songs shows how the first goes into the second.
   Tap it and pick from the menu. **■ Stop** stops at the STOP and gets
   the next song ready; **→ AutoLink** goes straight into the next song in the setlist (or the one you queued), its
-  first beat right where the STOP is. It's kept for that Live set, wins over the setting above, and never
-  changes the set itself. Live is asked for the jump up to 16 beats ahead, so it's on time; the next song's own tempo,
-  if you gave it one, follows about a tenth of a second later. **Runs together** means the two songs have
-  no STOP between them and always run together (**Separate** in Session Builder puts one in). Looping a song's last section holds AutoLink back until the loop is off.
+  first beat right where the STOP is. It's kept for that Live set, wins over the setting above, and
+  AutoLink never changes the set itself. Live is asked for the jump up to 16 beats ahead, so it's on time; the next song's own tempo,
+  if you gave it one, follows about a tenth of a second later. **Runs together** (the chain) starts the
+  next song at this one's Ending in the Live set itself, exactly like **Join** in Session Builder; on two that run together,
+  **Stop** puts a STOP and the Ending back, like **Separate**. Both ask first, need Live stopped and the set saved, and keep the set as it was in its
+  Backup folder. The chain can only be picked for songs that are next to each other in Live. Looping a song's last section holds AutoLink back until the loop is off.
 
 Under the transport buttons, **Up next** shows what follows the current song and how: "plays straight
 on" or "after the STOP".
@@ -450,7 +452,7 @@ what's between each two: **STOP** (and how many beats of silence follow it), or 
 | Button | Where | What it does |
 |---|---|---|
 | **Separate** | between two songs that run together | a STOP between them (below) |
-| **Join** | at a STOP | the STOP goes; the next song starts where the song before's music ends (when its Sections, click and guide have all finished), so its stems ring on into it, the way multitrack sets come |
+| **Join** | at a STOP | the STOP goes; the next song starts where the song before's **Ending** section starts, with that song's stems ringing on underneath, as Build Sundays does it (a song without an Ending: where its music ends). From there the section names, click and guide are the next song's. **Separate** puts the Ending back as it was |
 | **−1 bar / +1 bar** | at a STOP | 4 beats less or more silence before the next song |
 | **↑ / ↓** | on a song | swaps it with the song before or after it |
 | **Remove** | on a song | takes it out: its clips, locators and tempo go and the songs after it move up (its tracks stay, empty) |
