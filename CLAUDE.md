@@ -344,6 +344,13 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   key, because Anthropic doesn't allow apps to sign in with a Claude plan. Only for pages on this Mac
   (`onThisMac`: address, Host and Origin). `ABLECON_CLAUDE_URL`/`ABLECON_CLAUDE_KEY` for testing. Tests:
   `test/assistant.test.ts` with `test/fake-claude.mjs`, three page checks. Not yet tried with the real Claude.
+- Song transitions (1.26.0; Jeremy, from MultiTracks Playback: Stop and AutoLink first; Overlap and Crossfade would have to
+  change the saved set, not built): `transitions` per stored set (`setTransition`, `endOfSongFor`: own choice, else Settings'
+  `endOfSong`), command `transition`, row `transition` ('stop'/'link'/'flow'/'continue'), page `transitionItem`. AutoLink asks
+  the script for `jump_at` at the STOP up to `LINK_AHEAD` beats ahead (`wantedLink`/`syncLink`, kept right on every position:
+  queue, order, loop, Next section, Oh CRAP!); `landing` keeps the moment before the next song's start from counting as another
+  song (its STOP would stop playback). Jump missed or an old script → the old jump at the STOP. While Oh CRAP! fades out,
+  AutoLink waits. Tests: `test/transitions.test.ts`, page check.
 - The review before 1.25.1 (each with a test; keep):
   - Every change of the saved set is written by `replaceSet` (`src/arrange.ts`): re-reads the file and asks
     `playing()` just before the rename, `opened: false` instead of an error when Live didn't open it. Two saved

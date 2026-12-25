@@ -108,6 +108,15 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 .list-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .list-btns { display: flex; gap: 8px; }
 .setlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+/* Between two songs: how one goes into the next. Out of Edit mode, a small arrow on the gap that takes no room. */
+.trans { display: flex; align-items: center; gap: 10px; padding: 2px 12px; }
+.trans button { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; width: 11.5em; white-space: nowrap; }
+.trans .ticon { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); font-size: 11px; line-height: 1; }
+.trans.stop .ticon { color: var(--halt); }
+.trans.link .ticon, .trans.flow .ticon, .trans.continue .ticon { color: var(--go); border-color: var(--go); }
+.trans .ttext { flex: 1 1 0; min-width: 0; font-size: 13px; color: var(--muted); }
+.trans.mini { height: 0; margin: -3px 0; padding: 0 0 0 20px; position: relative; z-index: 1; pointer-events: none; }
+.trans.mini.stop { visibility: hidden; }
 .song { background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r-btn); }
 .song.cued { border-color: var(--accent); }
 .song.current { border-color: var(--go); }

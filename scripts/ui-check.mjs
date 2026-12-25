@@ -1143,6 +1143,29 @@ async function main() {
     box.hidePopover();
     box.append(...kept);
     return (closed === nothing && shown === nothing && Math.abs(low - 20) < 2 && middle < 2) || [closed, shown, low, middle].join(' / ');`);
+  await check('Edit: the icon between two songs changes Stop to AutoLink and back; out of Edit an arrow shows it, taking no room', `
+    const items = () => $$('#setlist .trans');
+    if (editing) tap($('#editBtn'));
+    const tops = () => $$('#setlist .song').map((x) => Math.round(x.getBoundingClientRect().top - $('#setlist').getBoundingClientRect().top)).join();
+    const before = tops();
+    const hidden = getComputedStyle(items()[0]).visibility === 'hidden';
+    tap($('#editBtn'));
+    const n = items().length;
+    const btn = () => items()[0].querySelector('button');
+    const was = btn().textContent;
+    const flow = items()[1].querySelector('button');
+    tap(btn());
+    await until(() => state.rows[0].transition === 'link' && btn().textContent === '→AutoLink');
+    const box = $('#setlist').getBoundingClientRect();
+    const inside = $$('#setlist .trans *').every((x) => { const r = x.getBoundingClientRect(); return r.left >= box.left && r.right <= box.right + 0.5; });
+    tap($('#editBtn'));
+    const arrow = getComputedStyle(items()[0]).visibility === 'visible' && items()[0].textContent === '→' && !items()[0].querySelector('button');
+    const after = tops();
+    tap($('#editBtn'));
+    tap(btn());
+    await until(() => state.rows[0].transition === 'stop' && btn().textContent === '■Stop');
+    tap($('#editBtn'));
+    return (n === 2 && hidden && was === '■Stop' && flow.disabled && /Runs straight in/.test(flow.textContent) && inside && arrow && before === after) || [n, hidden, was, flow.textContent, inside, arrow, before, after].join(' / ');`);
   await check('the prepped songs are looked for again after they couldn\'t be read', `
     const real = sessionsList;
     const row = state.rows[0];

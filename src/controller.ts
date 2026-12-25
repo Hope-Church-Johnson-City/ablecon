@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { classify, detectStyle, parseLocators, type SectionClip } from './locators.ts';
-import { barBeats, crossedEnd, endOfSongAction, flowsInto, liveTranspose, nextSectionJumpPoint, planKey, planTempo, sectionIndexAt, songAt, splitKeyPlan } from './planning.ts';
+import { barBeats, crossedEnd, endOfSongAction, flowsInto, linkArrived, LINK_AHEAD, type Link, liveTranspose, nextSectionJumpPoint, planKey, planTempo, sectionIndexAt, songAt, splitKeyPlan } from './planning.ts';
 import * as setlist from './setlist.ts';
 import * as store from './store.ts';
 import { planPreset, presetFromTracks, presetKey } from './outputs.ts';
@@ -47,7 +47,7 @@ export function isOlderScript(running: string | null): boolean {
   }
   return false;
 }
-import type { Cue, KeyOp, MixerTrack, OutputChoices, OutputPreset, Position, RemovedSection, RemovedSong, SetlistFile, SwapRecord, SetlistSettings, Song, TrackInfo, TrackOutput, TrackVolume } from './types.ts';
+import type { EndOfSong, Cue, KeyOp, MixerTrack, OutputChoices, OutputPreset, Position, RemovedSection, RemovedSong, SetlistFile, SwapRecord, SetlistSettings, Song, TrackInfo, TrackOutput, TrackVolume } from './types.ts';
 
 /** The parts of LiveClient the controller uses (so tests can pass a stub). */
 export interface LiveLink extends EventEmitter {
@@ -204,6 +204,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
         entries: was.setlist.entries.map((e) => ({ ...e, ...(now.has(e.songId) ? { tempo: now.get(e.songId)!.tempo } : {}) })),
         ...(removed ? { removed } : {}), ...(swaps ? { swaps } : {}), ...(removedSongs ? { removedSongs } : {}),
         ...(handKeys ? { handKeys } : {}), ...(shepherdMoved ? { shepherdMoved } : {}), ...(markersChecked ? { markersChecked } : {}),
+        ...(this.file.transitions ? { transitions: this.file.transitions } : {}), // Ablecon's own, not in the set: as they are now
       });
       this.notice('info', `Undone: ${what}. Live is opening ${setName(done.file ?? was.file)} again, exactly as it was before.`);
     });
@@ -343,6 +344,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
           key: this.keyStatus.get(r.songId) ?? null,
           liveTranspose: transposed || null, // the clips' Transpose in Live
           shepherdKey: this.shepherdKeyOf(r.songId),
+          transition: this.transitionOf(r.songId), // how it ends: 'stop', 'link', 'flow' (no STOP) or 'continue'
           joinedTo: this.joinedTo(r.songId), // the song this one runs straight on from, if any
         };
       }),
@@ -365,6 +367,15 @@ export class Controller extends EventEmitter<ControllerEvents> {
     };
   }
 
+  /** How a song ends, for the page. */
+  private transitionOf(songId: string): 'stop' | 'link' | 'flow' | 'continue' | null {
+    const song = this.songs.find((s) => s.id === songId);
+    if (!song) return null;
+    if (!song.stopAtEnd) return 'flow';
+    const mode = setlist.endOfSongFor(this.file, songId);
+    return mode === 'next' ? 'link' : mode;
+  }
+
   /** Next playable setlist entry after `songId`, or null at the end. */
   nextSongId(songId: string): string | null {
     const ids = this.file.entries.map((e) => e.songId);
@@ -378,6 +389,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
 
   refresh(): Promise<void> {
     return this.run(async () => {
+      this.linkUnavailable = false; // Live may have a newer script now
       const [cueReply, state] = await Promise.all([
         this.live.call<{ cues: Cue[]; songLength: number }>('cues'),
         this.live.call<Position>('state'),
@@ -812,9 +824,19 @@ export class Controller extends EventEmitter<ControllerEvents> {
         this.emit('state');
       }
     }
-    const wasIn = songAt(this.songs, prev.beats);
-    const nowIn = songAt(this.songs, pos.beats);
-    const action = endOfSongAction(prev, pos, wasIn, this.file.settings.endOfSong);
+    let wasIn = songAt(this.songs, prev.beats);
+    let nowIn = songAt(this.songs, pos.beats);
+    if (this.link && linkArrived(this.link, prev, pos)) this.linked();
+    if (this.landing) {
+      // Live jumps in a moment before the song's start: that moment belongs to no other song.
+      const { song, from } = this.landing;
+      if (pos.playing && pos.beats >= song.start - 2 && pos.beats < song.end) {
+        wasIn = song;
+        nowIn = song;
+      }
+      if (!pos.playing || pos.beats >= song.start || pos.beats < from) this.landing = null;
+    }
+    const action = endOfSongAction(prev, pos, wasIn, this.endMode(wasIn));
     if (nowIn) this.noteTempo(nowIn, pos);
     if (wasIn && !wasIn.stopAtEnd && crossedEnd(prev, pos, wasIn)) {
       this.onFlow(wasIn);
@@ -841,12 +863,90 @@ export class Controller extends EventEmitter<ControllerEvents> {
         }
       }).catch((err) => this.notice('error', err.message));
     }
+    this.syncLink();
     if (!pos.playing && this.pendingKeys.size > 0 && !this.flushing) {
       this.flushing = true;
       void this.run(() => this.flushPendingKeys())
         .catch((err) => this.notice('error', err.message))
         .finally(() => (this.flushing = false));
     }
+  }
+
+  // ---- AutoLink: straight into the next song at a song's STOP -------------------------------------
+
+  /** The jump into the next song that Live has been asked to make at this song's STOP. */
+  private link: Link | null = null;
+  /** Just jumped by a link: the song whose start is about to be reached. */
+  private landing: { song: Song; from: number } | null = null;
+  private linkBusy = false;
+  private linkUnavailable = false; // an older Remote Script: jump once the STOP is reached instead
+
+  /** What playback does at a song's STOP. While Oh CRAP! fades the song out, a song's own AutoLink waits. */
+  private endMode(song: Song | null): EndOfSong {
+    if (!song) return this.file.settings.endOfSong;
+    if (this.panicPhase === 'fadingOut' && this.file.transitions?.[song.id] === 'link') return 'stop';
+    return setlist.endOfSongFor(this.file, song.id);
+  }
+
+  /** The link that should be waiting in Live now, or null. */
+  private wantedLink(): Link | null {
+    const pos = this.position;
+    if (!pos.playing || this.pendingJump || this.linkUnavailable || this.landing || this.panicPhase === 'fadingOut' || this.panicPhase === 'stopped') return null;
+    const song = songAt(this.songs, pos.beats);
+    if (!song?.stopAtEnd || this.endMode(song) !== 'next' || song.end - pos.beats > LINK_AHEAD) return null;
+    // A loop that ends in this song comes round again: no leaving it.
+    const loopEnd = pos.loop.start + pos.loop.length;
+    if (pos.loop.enabled && loopEnd > pos.beats && loopEnd <= song.end + 1e-3) return null;
+    const queued = this.cuedId && this.cuedId !== song.id ? this.songs.find((s) => s.id === this.cuedId) : undefined;
+    const nextId = queued?.id ?? this.nextSongId(song.id);
+    const next = nextId ? this.songs.find((s) => s.id === nextId) : undefined;
+    return next ? { from: song.start, at: song.end, to: next.start, next: next.id } : null;
+  }
+
+  /** Keep Live's waiting jump as it should be: made ready some beats ahead, moved or taken back when something changes. */
+  private syncLink(): void {
+    const same = (a: Link | null, b: Link | null) => a === b || (!!a && !!b && a.at === b.at && a.to === b.to && a.next === b.next);
+    if (this.linkBusy || same(this.wantedLink(), this.link)) return;
+    this.linkBusy = true;
+    void this.run(async () => {
+      const next = this.wantedLink();
+      // Its stems get their key now, while they aren't playing.
+      if (next && !same(next, this.link) && (this.entry(next.next)?.semitones ?? null) !== null) await this.applyKey(next.next, { clipsOnly: true });
+      const want = this.wantedLink(); // time has passed
+      if (same(want, this.link)) return;
+      const had = this.link;
+      this.link = null;
+      if (want) {
+        // The next song starts right at the STOP: Live plays into it by itself.
+        if (Math.abs(want.to - want.at) > 1e-3) await this.live.call('jump_at', { at: want.at, to: want.to });
+        else if (had) await this.live.call('cancel_jump');
+        this.link = want;
+      } else if (had && !this.pendingJump) {
+        await this.live.call('cancel_jump');
+      }
+    }).catch((err) => {
+      // Too late for a jump on time, or an older script: at the STOP, Ablecon jumps itself.
+      if (/unknown method/.test((err as Error).message)) this.linkUnavailable = true;
+    }).finally(() => (this.linkBusy = false));
+  }
+
+  /** Live jumped: the next song is playing. */
+  private linked(): void {
+    const { next } = this.link!;
+    this.link = null;
+    const song = this.songs.find((s) => s.id === next);
+    if (!song) return;
+    this.landing = { song, from: song.start - 2 };
+    void this.run(() => this.prepare(next, { jump: false })).catch((err) => this.notice('error', err.message));
+  }
+
+  /** Choose how a song ends in this set: 'stop' or 'link'. */
+  setTransition(songId: string, transition: unknown): Promise<void> {
+    return this.run(async () => {
+      const song = this.song(songId);
+      if (!song.stopAtEnd) throw new Error(`"${song.name}" runs straight into the next song: Session Builder's Separate puts a STOP between them.`);
+      await this.save(setlist.setTransition(this.file, songId, transition));
+    });
   }
 
   /**
@@ -1342,6 +1442,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
         this.notice('info', `${next.name} starts within ${bars} bar${bars === 1 ? '' : 's'} anyway.`);
         return;
       }
+      this.link = null; // Live keeps one waiting jump: this one takes its place
       try {
         await this.live.call('jump_at', { at, to: next.start });
       } catch (err) {
@@ -1361,8 +1462,9 @@ export class Controller extends EventEmitter<ControllerEvents> {
   }
 
   private async dropPendingJump(): Promise<void> {
-    if (!this.pendingJump) return;
+    if (!this.pendingJump && !this.link) return;
     this.pendingJump = null;
+    this.link = null;
     this.emit('state');
     try {
       await this.live.call('cancel_jump');
@@ -1683,7 +1785,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
         oldName: song.name, newName: session.song, backup: done.backup, start: song.start,
         next: songs[k + 1]?.start ?? null, stopAtEnd: song.stopAtEnd, swappedAt: new Date().toISOString(),
       };
-      await this.save(setlist.setSwaps(this.file, [...(this.file.swaps ?? []), rec]));
+      await this.save(setlist.keepTransition(setlist.setSwaps(this.file, [...(this.file.swaps ?? []), rec]), songId, session.song));
       this.notice('info', `Done: "${session.song}" is in the set where "${song.name}" was${done.copied ? ` (${done.copied} stems copied into the project)` : ''}. Ablecon remembers it: Swap back in Session Builder brings "${song.name}" back. Live is opening ${setName(done.file ?? '')} again; the set as it was is in its Backup folder.`);
     });
   }
@@ -1702,7 +1804,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
       if (rec.next !== null) then.push({ name: '', start: rec.next, end: Infinity, stopAtEnd: true });
       const open = await this.openSet();
       const done = await this.rewriteSet(`Swapping "${song.name}" back for "${rec.oldName}"`, (step) => this.swapSet(open, spans, k, { backup: rec.backup, songs: then, index: 0, title: rec.oldName }, step));
-      await this.save(setlist.setSwaps(this.file, (this.file.swaps ?? []).filter((r) => r !== rec)));
+      await this.save(setlist.keepTransition(setlist.setSwaps(this.file, (this.file.swaps ?? []).filter((r) => r !== rec)), songId, rec.oldName));
       this.notice('info', `Done: "${rec.oldName}" is back where "${song.name}" was, exactly as it was. Live is opening ${setName(done.file ?? '')} again; the set as it was is in its Backup folder.`);
     });
   }

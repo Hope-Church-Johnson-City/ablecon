@@ -212,7 +212,33 @@ function renderSetlist() {
     list.append(el('li', { class: 'hint' }, state.connected ? 'No songs found. Name a locator like "*Song Title" to start one.' : 'Waiting for Live…'));
     return;
   }
-  state.rows.forEach((row, i) => list.append(songItem(row, i)));
+  const last = state.rows.findLastIndex((r) => !r.missing);
+  state.rows.forEach((row, i) => {
+    list.append(songItem(row, i));
+    if (!row.missing && i < last) list.append(transitionItem(row));
+  });
+}
+
+const TRANSITIONS = {
+  stop: { icon: '■', name: 'Stop', text: 'Stops at the end and gets the next song ready.' },
+  link: { icon: '→', name: 'AutoLink', text: 'Goes straight into the next song, with no gap.' },
+  flow: { icon: '→', name: 'Runs straight in', text: 'These two run together in Live. To stop between them, use Separate in Session Builder.' },
+  continue: { icon: '→', name: 'Keeps playing', text: 'Live plays on past the STOP (Settings: When a song ends).' },
+};
+
+/** Between two songs: how the first goes into the second. In Edit mode a tap changes it. */
+function transitionItem(row) {
+  const t = TRANSITIONS[row.transition] || TRANSITIONS.stop;
+  const next = row.transition === 'stop' ? 'link' : 'stop';
+  // Out of Edit mode it's only a small arrow on the line between the two, where playback won't stop.
+  if (!editing) return el('li', { class: `trans mini ${row.transition}`, title: `${t.name}. ${t.text}` }, el('span', { class: 'ticon', role: 'img', 'aria-label': t.name }, t.icon));
+  return el('li', { class: `trans ${row.transition}` },
+    el('button', {
+      type: 'button', class: 'small', disabled: row.transition === 'flow',
+      'aria-label': `After ${row.name}: ${t.name}${row.transition === 'flow' ? '' : `. Change to ${TRANSITIONS[next].name}`}`,
+      onclick: () => send('transition', { songId: row.songId, transition: next }),
+    }, el('span', { class: 'ticon', 'aria-hidden': 'true' }, t.icon), el('span', { class: 'tname' }, t.name)),
+    el('span', { class: 'ttext' }, t.text));
 }
 
 /** What the Shepherd tag means for one song. */
@@ -1181,13 +1207,13 @@ function renderPosition() {
     const flow = here.stopAtEnd ? null : playable().find((r) => Math.abs(r.start - here.end) < 1e-6) || null;
     if (state.cuedId && state.cuedId !== here.songId) {
       upNext = rowById(state.cuedId);
-      how = flow && flow.songId === state.cuedId ? ' · plays straight on' : here.stopAtEnd ? ' · after the STOP' : ' · jumps there at the end of this song';
+      how = flow && flow.songId === state.cuedId ? ' · plays straight on' : here.transition === 'link' ? ' · AutoLink, no gap' : here.stopAtEnd ? ' · after the STOP' : ' · jumps there at the end of this song';
     } else if (flow) {
       upNext = flow;
       how = ' · plays straight on';
     } else {
       upNext = nextAfter(here.songId);
-      how = here.stopAtEnd ? ' · after the STOP' : '';
+      how = here.transition === 'link' ? ' · AutoLink, no gap' : here.stopAtEnd ? ' · after the STOP' : '';
     }
   }
   $('#upNext').replaceChildren(...(upNext ? ['Up next: ', el('strong', {}, upNext.name), how] : []));

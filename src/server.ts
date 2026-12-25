@@ -99,6 +99,7 @@ async function dispatch(c: Controller, cmd: Command, shepherd: ShepherdSync): Pr
     case 'start': return c.start(id, cmd.section === undefined ? undefined : n(cmd.section));
     case 'section': return c.jumpToSection(id, n(cmd.section));
     case 'loop': return c.toggleLoop(id, n(cmd.section));
+    case 'transition': return c.setTransition(id, cmd.transition);
     case 'loopOff': return c.loopOff();
     case 'nextSection': return c.nextSection();
     case 'cancelJump': return c.cancelJump();

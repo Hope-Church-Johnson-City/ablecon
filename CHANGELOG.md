@@ -4,6 +4,13 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.26.0
+
+- **Choose how each song goes into the next.** In **Edit**, tap the icon between two songs: **■ Stop** stops at the end
+  and gets the next song ready; **→ AutoLink** goes straight into the next song with no gap. It's remembered for each set
+  and doesn't change the set in Live. A small green arrow shows where playback won't stop.
+- **Settings → When a song ends → Go straight into the next song** now has no gap either.
+
 ## 1.25.1
 
 - **Fixed: your messages in the assistant were cut off** once the chat got longer than the panel.

@@ -91,6 +91,9 @@ export interface SwapRecord {
   swappedAt: string; // ISO time
 }
 
+/** What happens at a song's STOP, chosen for that song: stop, or go straight into the next song (AutoLink). */
+export type Transition = 'stop' | 'link';
+
 export type EndOfSong = 'stop' | 'next' | 'continue';
 
 export interface SetlistSettings {
@@ -109,6 +112,7 @@ export interface SetlistFile {
   removedSongs?: RemovedSong[]; // songs taken out of this set (newest last)
   handKeys?: Record<string, HandKey>; // by song id: keys changed by hand in Ablecon
   shepherdMoved?: Record<string, string>; // by song id: the key Ablecon moved it to because Shepherd said so
+  transitions?: Record<string, Transition>; // by song id, chosen for this set (missing: as Settings says)
   markersChecked?: true; // markers from before 1.24.0 were looked at (see markerNamesRecording)
 }
 
