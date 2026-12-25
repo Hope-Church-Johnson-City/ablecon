@@ -486,14 +486,15 @@ rest 20 beats later, the tempo lane moved with it, and Live reopened the set by 
 
 The round button in the bottom right corner opens a chat with an assistant, answered by Claude. Ask in
 your own words: "What's in this set?", "Prep the new songs", "Put Joy to the World in A", "Take the second
-chorus out of Emmanuel", or paste the set email and ask for the Sundays to be built.
+chorus out of Emmanuel", "Turn the BGVs down 3 dB in every song", or paste the set email and ask for the Sundays to be built.
 
 - **It asks before every change.** The chat shows exactly what will be done, with **No** and **Yes, do it**.
   Nothing happens until **Yes**. Ablecon writes that description itself, and checks again after **Yes** that
   it's still the same change.
 - **What it can do:** look at the open set and the MultiTracks drive; prep songs; build Sundays; change keys
   and tempos; move, remove, put back, join and separate songs; change the gaps; take out, repeat and put back
-  sections; swap songs and swap them back. It uses the same code as **Edit** and **Session Builder**, with the
+  sections; swap songs and swap them back; mute, solo, move faders (in dB) and change outputs, on tracks, groups
+  or the master. It uses the same code as **Edit** and **Session Builder**, with the
   same checks and backups, and never saves over a session.
 - **What it can't do:** play or stop Live, use Oh CRAP!, change anything while Live plays, or touch files any
   other way.

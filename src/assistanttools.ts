@@ -10,6 +10,8 @@ import type { WaitingSong } from './prepsongs.ts';
 import type { BuildProgress, PlannedService } from './sundays.ts';
 import { keyMove, newTranspose, parseKey } from './shepherd.ts';
 import { keyName } from './keys.ts';
+import { normalType, outputLabel, usefulTypes } from './outputs.ts';
+import type { MixerTrack } from './types.ts';
 
 export type Input = Record<string, unknown>;
 
@@ -99,6 +101,83 @@ export function assistantTools(d: ToolDeps): AssistantTool[] {
         : 'Done, but Live hasn\'t opened the changed set again yet (it may be asking something on screen). Don\'t make another change until get_set shows this one.';
     },
   });
+  // ---- the mixer: tracks by "index:name", so a track that moved or was renamed is never taken for another ----
+  const trackId = (t: MixerTrack) => `${t.index}:${t.name}`;
+  const called = (t: MixerTrack) => (t.parents.length ? `${t.name} (${t.parents.join(', ')})` : t.name);
+  const sectionsTrack = () => c.snapshot().settings.sectionsTrack.trim().toLowerCase();
+  const mixerTracks = () => c.tracks.filter((t) => t.name.trim().toLowerCase() !== sectionsTrack());
+  const trackOf = (id: unknown): MixerTrack => {
+    const t = mixerTracks().find((x) => trackId(x) === id);
+    if (!t) throw new Error(`There's no track "${String(id)}". Call get_tracks again: the tracks may have changed.`);
+    return t;
+  };
+  const listOf = (input: Input, name: string): unknown[] => {
+    const v = input[name];
+    if (!Array.isArray(v) || !v.length) throw new Error(`${name} must be a list with at least one track`);
+    return v;
+  };
+  const once = (ids: unknown[]) => { if (new Set(ids).size !== ids.length) throw new Error('The same track is in the list twice'); };
+  const nTracks = (n: number) => `${n} tracks`;
+  /** Several tracks changed one by one: what was done is said even when one of them fails. */
+  const eachTrack = (jobs: Array<{ name: string; run: () => Promise<void> }>) => async () => {
+    const done: string[] = [];
+    for (const j of jobs) {
+      try {
+        await j.run();
+      } catch (err) {
+        throw new Error(`${j.name}: ${(err as Error).message}${done.length ? ` Already changed: ${done.join(', ')}.` : ' Nothing was changed.'}`);
+      }
+      done.push(j.name);
+    }
+    return 'Done. Not saved in Live yet.';
+  };
+  const KEEP = 'Save the set in Live to keep it.';
+  const decibels = (volume: MixerTrack['volume']): number | null => {
+    const said = (volume?.text ?? '').replace(/\s*dB$/, '').replace('−', '-');
+    if (/^-inf/i.test(said)) return -Infinity;
+    return said && Number.isFinite(Number(said)) ? Number(said) : null;
+  };
+  const say = (db: number | null) => (db === null ? '?' : db === -Infinity ? '−∞ dB' : `${db < 0 ? '−' : db > 0 ? '+' : ''}${Math.abs(Math.round(db * 10) / 10).toFixed(1)} dB`);
+  /** Move a fader to a level in dB. Live only takes positions: 40 dB per 1.0 down to -18 dB, and below
+   * that a curve, so there it's found by reading back what Live shows (never louder than -18 on the way). */
+  const setLevel = async (index: number, name: string, db: number) => {
+    const read = () => decibels(index === -1 ? c.masterVolume : c.tracks.find((t) => t.index === index)?.volume);
+    const before = (index === -1 ? c.masterVolume : c.tracks.find((t) => t.index === index)?.volume)?.value;
+    if (db === -Infinity) return c.setVolume(index, name, 0);
+    if (db >= -18) {
+      await c.setVolume(index, name, 0.85 + db / 40);
+    } else {
+      let [low, high] = [0, 0.4];
+      for (let i = 0; i < 14; i++) {
+        const middle = (low + high) / 2;
+        await c.setVolume(index, name, middle);
+        const now = read();
+        if (now === null || Math.abs(now - db) < 0.05) break;
+        if (now < db) low = middle; else high = middle;
+      }
+    }
+    const now = read();
+    if (now === null || Math.abs(now - db) > 0.5) {
+      if (before !== undefined) await c.setVolume(index, name, before);
+      throw new Error(`Live didn't take ${say(db)}, so the fader was put back.`);
+    }
+  };
+  const external = () => c.outputChoices?.external ?? null;
+  /** The outputs a track can be sent to, by the names the Tracks panel shows, with what Live calls them. */
+  const outputsFor = (t: MixerTrack | null): Map<string, { type: string; channel: string | null }> => {
+    const ext = external();
+    const types = t ? usefulTypes(t, c.outputChoices?.types[t.index], ext) : ext ? [ext] : [];
+    const normal = t && normalType(t, types);
+    const out = new Map<string, { type: string; channel: string | null }>();
+    if (normal) out.set('normal', { type: normal, channel: null });
+    for (const type of types) {
+      if (type === ext) for (const channel of c.outputChoices?.channels ?? []) out.set(`out ${channel}`.toLowerCase(), { type, channel });
+      else out.set(type.toLowerCase(), { type, channel: null });
+    }
+    return out;
+  };
+  const tracksList = { type: 'array', items: { type: 'string' }, description: 'The tracks\' ids, from get_tracks' };
+
   const change = (name: string, label: string, description: string, input_schema: AssistantTool['input_schema'], propose: (input: Input) => Promise<Proposal>): AssistantTool =>
     ({ name, label, description, input_schema, propose });
 
@@ -121,6 +200,25 @@ export function assistantTools(d: ToolDeps): AssistantTool[] {
           })),
           removedSongs: s.removedSongs, warnings: s.warnings,
           shepherdPlan: s.shepherd ? { state: s.shepherd.state, message: s.shepherd.message, plan: s.shepherd.plan } : null,
+        };
+      },
+    },
+    {
+      name: 'get_tracks', label: 'Looking at the tracks',
+      description: 'The open Live set\'s tracks: each with its id, the song group it\'s in, whether it\'s muted or soloed, its fader level and its output, plus the master and the outputs there are. Call it before proposing a mute, solo, level or output change, and again after one. A group is a track too: changing it changes everything in it.',
+      input_schema: schema({ search: { type: 'string', description: 'Part of a track\'s or song group\'s name; "" for all' } }),
+      read: async (input) => {
+        if (!c.snapshot().connected) throw new Error('Ablecon isn\'t connected to Live. Open the set in Live first.');
+        await c.refreshTracks();
+        const q = String(input.search ?? '').toLowerCase().trim();
+        return {
+          master: { id: 'master', level: say(decibels(c.masterVolume)), output: outputLabel(c.masterOutput, external()) },
+          interfaceOutputs: (c.outputChoices?.channels ?? []).map((x) => `Out ${x}`),
+          tracks: mixerTracks().filter((t) => [t.name, ...t.parents].join(' ').toLowerCase().includes(q)).map((t) => ({
+            id: trackId(t), name: t.name, in: t.parents[0] ?? null, ...(t.isGroup ? { group: true } : {}),
+            muted: t.muted, soloed: t.soloed ?? false, ...(t.mutedViaSolo ? { silentBecauseOfASolo: true } : {}),
+            level: say(decibels(t.volume)), output: outputLabel(t.output, external()),
+          })),
         };
       },
     },
@@ -196,6 +294,107 @@ export function assistantTools(d: ToolDeps): AssistantTool[] {
           title: bpm === null ? `Play "${r.name}" at the Live set's own tempo` : `Play "${r.name}" at ${bpm} BPM`,
           detail: 'Kept in Ablecon\'s setlist; the Live set itself isn\'t changed.',
           run: async () => { await c.setTempo(r.songId, bpm); return 'Done.'; },
+        };
+      }),
+    change('mute_tracks', 'Muting',
+      'Mute or unmute tracks or whole groups in the open Live set.',
+      schema({ tracks: tracksList, muted: { type: 'boolean', description: 'true to mute, false to unmute' } }),
+      async (input) => {
+        inLive();
+        await c.refreshTracks();
+        const { muted } = input;
+        if (typeof muted !== 'boolean') throw new Error('muted must be true or false');
+        const ids = listOf(input, 'tracks');
+        once(ids);
+        const tracks = ids.map(trackOf).filter((t) => t.muted !== muted);
+        if (!tracks.length) throw new Error(`Already ${muted ? 'muted' : 'unmuted'}`);
+        const word = muted ? 'Mute' : 'Unmute';
+        return {
+          title: tracks.length === 1 ? `${word} ${called(tracks[0])}` : `${word} ${nTracks(tracks.length)}`,
+          detail: `${tracks.length === 1 ? '' : `${tracks.map(called).join('\n')}\n`}${KEEP}`,
+          run: eachTrack(tracks.map((t) => ({ name: called(t), run: () => c.setMute(t.index, t.name, muted) }))),
+        };
+      }),
+    change('solo_tracks', 'Changing solos',
+      'Solo or unsolo tracks or whole groups in the open Live set. While anything is soloed, every other track is silent.',
+      schema({ tracks: tracksList, soloed: { type: 'boolean', description: 'true to solo, false to unsolo' } }),
+      async (input) => {
+        inLive();
+        await c.refreshTracks();
+        const { soloed } = input;
+        if (typeof soloed !== 'boolean') throw new Error('soloed must be true or false');
+        const ids = listOf(input, 'tracks');
+        once(ids);
+        const tracks = ids.map(trackOf).filter((t) => (t.soloed ?? false) !== soloed);
+        if (!tracks.length) throw new Error(`Already ${soloed ? 'soloed' : 'not soloed'}`);
+        const word = soloed ? 'Solo' : 'Unsolo';
+        return {
+          title: tracks.length === 1 ? `${word} ${called(tracks[0])}` : `${word} ${nTracks(tracks.length)}`,
+          detail: `${tracks.length === 1 ? '' : `${tracks.map(called).join('\n')}\n`}${soloed ? 'Every other track is silent until the solo is cleared.' : KEEP}`,
+          run: eachTrack(tracks.map((t) => ({ name: called(t), run: () => c.setSolo(t.index, t.name, soloed) }))),
+        };
+      }),
+    change('set_levels', 'Moving the faders',
+      'Move faders in the open Live set to levels in dB. For "3 dB down", work the new level out from the one in get_tracks. If a fader is at −∞ and the person says "up a bit", ask what level.',
+      schema({
+        levels: {
+          type: 'array', description: 'One for each fader',
+          items: {
+            type: 'object', additionalProperties: false, required: ['track', 'db'],
+            properties: { track: { type: 'string', description: 'The track\'s id, from get_tracks, or "master"' }, db: { type: ['number', 'null'], description: 'From -60 to 6 (0 is the normal place); null for all the way down' } },
+          },
+        },
+      }),
+      async (input) => {
+        inLive();
+        await c.refreshTracks();
+        const levels = (listOf(input, 'levels') as Array<{ track?: unknown; db?: unknown } | null>).map((l) => {
+          const db = l?.db;
+          if (db !== null && (typeof db !== 'number' || !(db >= -60 && db <= 6))) throw new Error('db must be from -60 to 6, or null for all the way down');
+          const t = l?.track === 'master' ? null : trackOf(l?.track);
+          const now = t ? t.volume : c.masterVolume;
+          if (!now) throw new Error(`${t ? called(t) : 'The master'} has no fader Ablecon can move`);
+          return { id: l?.track, index: t?.index ?? -1, track: t?.name ?? 'Master', name: t ? called(t) : 'the master', now: decibels(now), db: db ?? -Infinity };
+        });
+        once(levels.map((l) => l.id));
+        const from = (l: (typeof levels)[number]) => `from ${say(l.now)} to ${say(l.db)}`;
+        return {
+          title: levels.length === 1 ? `Move ${levels[0].name} ${from(levels[0])}` : `Move ${levels.length} faders`,
+          detail: `${levels.length === 1 ? '' : `${levels.map((l) => `${l.name}: ${from(l)}`).join('\n')}\n`}${KEEP}`,
+          run: eachTrack(levels.map((l) => ({ name: l.name, run: () => setLevel(l.index, l.track, l.db) }))),
+        };
+      }),
+    change('set_outputs', 'Changing the outputs',
+      'Change where tracks\' audio goes (Live\'s Audio To) in the open Live set.',
+      schema({
+        outputs: {
+          type: 'array', description: 'One for each track',
+          items: {
+            type: 'object', additionalProperties: false, required: ['track', 'to'],
+            properties: { track: { type: 'string', description: 'The track\'s id, from get_tracks, or "master"' }, to: { type: 'string', description: 'One of interfaceOutputs, such as "Out 5" or "Out 3/4"; "Main"; "Sends Only"; or "Normal" for its own group (or Main outside a group). The master only goes to interfaceOutputs.' } },
+          },
+        },
+      }),
+      async (input) => {
+        inLive();
+        await c.refreshTracks();
+        if (!c.outputChoices) throw new Error('Changing outputs needs the newer Remote Script: choose File → Install Remote Script in Ableton Live…, then restart Live.');
+        const all = (listOf(input, 'outputs') as Array<{ track?: unknown; to?: unknown } | null>).map((o) => {
+          const t = o?.track === 'master' ? null : trackOf(o?.track);
+          const name = t ? called(t) : 'the master';
+          const can = outputsFor(t);
+          const to = can.get(String(o?.to ?? '').trim().toLowerCase());
+          if (!to) throw new Error(`${name} can't go to "${String(o?.to)}". ${can.size ? `It can go to: ${[...can.keys()].join(', ')}.` : 'It has no audio output to change.'}`);
+          const now = t ? t.output : c.masterOutput;
+          return { id: o?.track, index: t?.index ?? -1, track: t?.name ?? 'Master', name, to, from: outputLabel(now, external()), into: outputLabel(to as { type: string; channel: string }, external()) };
+        });
+        once(all.map((o) => o.id));
+        const moves = all.filter((o) => o.from !== o.into);
+        if (!moves.length) throw new Error('Already going there');
+        return {
+          title: moves.length === 1 ? `Send ${moves[0].name} to ${moves[0].into}` : `Change ${moves.length} outputs`,
+          detail: `${moves.length === 1 ? `It goes to ${moves[0].from} now. ` : `${moves.map((o) => `${o.name}: ${o.from} → ${o.into}`).join('\n')}\n`}${KEEP}`,
+          run: eachTrack(moves.map((o) => ({ name: o.name, run: () => c.setOutput(o.index, o.track, o.to.type, o.to.channel) }))),
         };
       }),
     change('change_song', 'Changing the set',

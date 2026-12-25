@@ -331,7 +331,8 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   ws actions `assistant*`, page `#ask`): Claude (`claude-opus-5-6`, `@anthropic-ai/sdk`) with only Ablecon's own
   tools. A tool is either `read` or `propose`; a proposal's text is written by Ablecon, runs only after Yes, and is
   proposed again after Yes (different text = not done). Never while Live plays or Oh CRAP! is in use; no tools for
-  playback, Oh CRAP! or files. The conversation is only ever added to (thinking blocks are tied to it), and every
+  playback, Oh CRAP! or files. Mutes, solos, faders (in dB) and outputs (`mute_tracks`, `solo_tracks`, `set_levels`,
+  `set_outputs`; asked for by Jeremy) use the Tracks panel's own calls, on tracks named by "index:name". The conversation is only ever added to (thinking blocks are tied to it), and every
   tool call gets a result, also after Stop. Key in `claude.json` (mode 600), last 4 characters to the page; an API
   key, because Anthropic doesn't allow apps to sign in with a Claude plan. Only for pages on this Mac
   (`onThisMac`: address, Host and Origin). `ABLECON_CLAUDE_URL`/`ABLECON_CLAUDE_KEY` for testing. Tests:

@@ -302,9 +302,85 @@ test('on the MultiTracks drive: it preps a new song and builds the Sunday from t
   } finally { await t.done(); }
 });
 
+test('mutes, solos, faders and outputs: each waits for Yes, then changes just those tracks', async () => {
+  const t = await setup();
+  try {
+    // One request: nothing in Live differs until Yes, then exactly what the card said.
+    const ask = async (tool: string, input: unknown, title: string | RegExp) => {
+      const live = () => JSON.stringify([[...t.fake.muted], [...t.fake.soloed], [...t.fake.volumes], [...t.fake.outputs]]);
+      const before = live();
+      t.claude.replies.push({ tools: [[tool, input]] }, { text: 'OK.' });
+      t.say(tool);
+      const q = await t.waitAsked();
+      if (typeof title === 'string') assert.equal(q.text, title); else assert.match(q.text, title);
+      await new Promise((r) => setTimeout(r, 50));
+      assert.equal(live(), before, `${tool}: nothing before Yes`);
+      t.send('assistantAnswer', { question: q.id, yes: true });
+      await until('the change', () => !t.view().busy && !t.asked());
+      assert.equal(t.view().items.findLast((i) => i.who === 'change')!.state, 'done', t.results()[0].content);
+      return q.detail!;
+    };
+    t.claude.replies.push({ tools: [['get_tracks', { search: 'keys' }]] }, { text: 'Keys.' });
+    t.say('How loud is Keys?');
+    await until('the answer', () => t.view().items.at(-1)?.text === 'Keys.' && !t.view().busy);
+    const seen = JSON.parse(t.results()[0].content);
+    assert.deepEqual(seen.tracks, [{ id: '1:Keys', name: 'Keys', in: null, muted: false, soloed: false, level: '0.0 dB', output: 'Main' }]);
+    assert.ok(seen.interfaceOutputs.includes('Out 5'));
+
+    assert.match(await ask('mute_tracks', { tracks: ['1:Keys', '2:Synth'], muted: true }, 'Mute 2 tracks'), /Keys\nSynth/);
+    assert.deepEqual([...t.fake.muted], [1, 2]);
+    await ask('mute_tracks', { tracks: ['1:Keys', '2:Synth'], muted: false }, 'Unmute 2 tracks');
+    assert.equal(t.fake.muted.size, 0);
+    await ask('solo_tracks', { tracks: ['1:Keys'], soloed: true }, 'Solo Keys');
+    assert.deepEqual([...t.fake.soloed], [1]);
+    await ask('solo_tracks', { tracks: ['1:Keys'], soloed: false }, 'Unsolo Keys');
+    assert.equal(t.fake.soloed.size, 0);
+
+    await ask('set_levels', { levels: [{ track: '1:Keys', db: -3 }] }, 'Move Keys from 0.0 dB to −3.0 dB');
+    assert.equal(t.fake.volumeOf(1).text, '-3.0 dB');
+    await ask('set_levels', { levels: [{ track: '1:Keys', db: -30 }, { track: 'master', db: null }] }, 'Move 2 faders');
+    assert.ok(Math.abs(Number.parseFloat(t.fake.volumeOf(1).text) + 30) < 0.06, 'the curve below -18 dB');
+    assert.equal(t.fake.volumeOf(-1).text, '-inf dB');
+    assert.equal(t.fake.volumeOf(2).text, '0.0 dB', 'the other track is left alone');
+
+    await ask('set_outputs', { outputs: [{ track: '1:Keys', to: 'Out 5' }] }, 'Send Keys to Out 5');
+    assert.deepEqual(t.fake.outputOf(1), { type: 'Ext. Out', channel: '5' });
+    await ask('set_outputs', { outputs: [{ track: '1:Keys', to: 'Normal' }] }, 'Send Keys to Main');
+    assert.equal(t.fake.outputOf(1).type, 'Main');
+  } finally { await t.done(); }
+});
+
+test('mixer changes that make no sense are refused before anything is asked, and none are made while Live plays', async () => {
+  const t = await setup();
+  try {
+    const wrong: Array<[string, unknown, RegExp]> = [
+      ['mute_tracks', { tracks: ['2:Keys'], muted: true }, /no track "2:Keys"/],
+      ['mute_tracks', { tracks: [], muted: true }, /at least one track/],
+      ['mute_tracks', { tracks: ['1:Keys'], muted: false }, /Already unmuted/],
+      ['mute_tracks', { tracks: ['1:Keys'] }, /true or false/],
+      ['set_levels', { levels: [{ track: '1:Keys', db: 12 }] }, /-60 to 6/],
+      ['set_levels', { levels: [{ track: '1:Keys', db: -3 }, { track: '1:Keys', db: -6 }] }, /twice/],
+      ['set_outputs', { outputs: [{ track: '1:Keys', to: 'Out 99' }] }, /can't go to "Out 99"/],
+      ['set_outputs', { outputs: [{ track: '1:Keys', to: 'Synth' }] }, /can't go to "Synth"/],
+    ];
+    t.claude.replies.push({ tools: wrong.map(([name, input]) => [name, input]) }, { text: 'No.' });
+    t.say('Do odd things');
+    await until('the answer', () => t.view().items.at(-1)?.text === 'No.' && !t.view().busy);
+    wrong.forEach(([, , why], i) => assert.match(t.results()[i].content, why));
+    await t.c.play();
+    await until('playing', () => t.c.position.playing);
+    t.claude.replies.push({ tools: [['mute_tracks', { tracks: ['1:Keys'], muted: true }], ['set_levels', { levels: [{ track: 'master', db: -6 }] }]] }, { text: 'Playing.' });
+    t.say('Mute Keys');
+    await until('the answer', () => t.view().items.at(-1)?.text === 'Playing.' && !t.view().busy);
+    for (const r of t.results()) assert.match(r.content, /Live is playing/);
+    assert.ok(!t.view().items.some((i) => i.who === 'change'));
+    assert.deepEqual([t.fake.muted.size, t.fake.volumes.size], [0, 0]);
+  } finally { await t.done(); }
+});
+
 test('there is no tool that plays, stops, or touches Oh CRAP!, and every tool either looks or asks', () => {
   const tools = assistantTools({ controller: {} } as never);
-  assert.deepEqual(tools.map((t) => t.name), ['get_set', 'list_prepped_songs', 'list_new_songs', 'preview_prep', 'read_set_email', 'build_progress',
-    'change_key', 'change_tempo', 'change_song', 'put_back_song', 'remove_section', 'repeat_section', 'put_back_section', 'swap_song', 'swap_back', 'prep_song', 'build_sunday']);
+  assert.deepEqual(tools.map((t) => t.name), ['get_set', 'get_tracks', 'list_prepped_songs', 'list_new_songs', 'preview_prep', 'read_set_email', 'build_progress',
+    'change_key', 'change_tempo', 'mute_tracks', 'solo_tracks', 'set_levels', 'set_outputs', 'change_song', 'put_back_song', 'remove_section', 'repeat_section', 'put_back_section', 'swap_song', 'swap_back', 'prep_song', 'build_sunday']);
   for (const t of tools) assert.equal(Number(!!t.read) + Number(!!t.propose), 1, t.name);
 });
