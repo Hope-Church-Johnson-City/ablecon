@@ -71,19 +71,31 @@ export function setSavedSetFolders(folders: () => Promise<string[]>): void {
   setFolders = folders;
 }
 
-async function walkSets(dir: string, depth: number, into: string[]): Promise<void> {
-  for (const e of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+/** Is this macOS (or the file's own permissions) not letting Ablecon in, rather than nothing there? */
+const notAllowed = (err: unknown) => ['EPERM', 'EACCES'].includes((err as NodeJS.ErrnoException)?.code ?? '');
+
+/** `denied` gets the folders macOS doesn't let Ablecon read. */
+async function walkSets(dir: string, depth: number, into: string[], denied: string[]): Promise<void> {
+  const inside = await fs.readdir(dir, { withFileTypes: true }).catch((err) => {
+    if (notAllowed(err)) denied.push(dir);
+    return [];
+  });
+  for (const e of inside) {
     const full = path.join(dir, e.name);
-    if (e.isDirectory() && depth > 0 && !e.name.startsWith('.') && !['Backup', 'MultiTracks', 'Samples', 'Ableton Project Info'].includes(e.name)) await walkSets(full, depth - 1, into);
+    if (e.isDirectory() && depth > 0 && !e.name.startsWith('.') && !['Backup', 'MultiTracks', 'Samples', 'Ableton Project Info'].includes(e.name)) await walkSets(full, depth - 1, into, denied);
     else if (e.isFile() && e.name.endsWith('.als') && !e.name.startsWith('.')) into.push(full);
   }
 }
 
 /**
- * Where Ablecon looks for saved sets: Spotlight's list of .als files (else the usual folders), and
- * always the MultiTracks folder (Sessions & Temps and Songs), in case Spotlight doesn't index that drive.
+ * Where Ablecon looks for saved sets: Spotlight's list of .als files, and always the usual folders and
+ * the MultiTracks folder (Sessions & Temps and Songs), in case Spotlight doesn't index that drive.
+ *
+ * The Desktop and Documents are looked in even when Spotlight answers: Spotlight leaves out what macOS
+ * doesn't let Ablecon read, without saying so. macOS forgets that permission with every new version of
+ * Ablecon, and only asks for it again when Ablecon really looks in the folder.
  */
-export async function savedSets(): Promise<string[]> {
+export async function savedSets(denied: string[] = []): Promise<string[]> {
   const found = await new Promise<string[]>((resolve) => {
     const p = spawn('mdfind', ['kMDItemFSName == "*.als"'], { stdio: ['ignore', 'pipe', 'ignore'] });
     let out = '';
@@ -92,19 +104,20 @@ export async function savedSets(): Promise<string[]> {
     p.on('close', () => resolve(out.split('\n').filter(Boolean)));
   });
   const files = [...found];
-  if (!found.length) for (const d of ['Desktop', 'Music', 'Documents']) await walkSets(path.join(os.homedir(), d), 3, files);
-  for (const root of await setFolders().catch(() => [])) await walkSets(root, 6, files);
+  for (const d of ['Desktop', 'Music', 'Documents']) await walkSets(path.join(os.homedir(), d), 3, files, denied);
+  for (const root of await setFolders().catch(() => [])) await walkSets(root, 6, files, denied);
   return [...new Set(files)];
 }
 
 export interface FindOptions {
-  files?: () => Promise<string[]>; // candidate .als files (default: savedSets)
+  files?: (denied: string[]) => Promise<string[]>; // candidate .als files (default: savedSets)
   maxAgeDays?: number; // only sets saved this recently (default 60)
 }
 
 /** The saved set that is the one open in Live, or why there isn't one. */
 export async function findSavedSet(open: OpenSet, opts: FindOptions = {}): Promise<{ file: string } | { error: string }> {
-  const files = (await (opts.files ?? savedSets)()).filter((f) => !f.split(path.sep).includes('Backup'));
+  const denied: string[] = []; // what macOS didn't let Ablecon read
+  const files = (await (opts.files ?? savedSets)(denied)).filter((f) => !f.split(path.sep).includes('Backup'));
   const since = Date.now() - (opts.maxAgeDays ?? 60) * 86400_000;
   const candidates: Array<{ file: string; mtime: number }> = [];
   for (const file of files) {
@@ -118,12 +131,17 @@ export async function findSavedSet(open: OpenSet, opts: FindOptions = {}): Promi
     let saved: SavedArrangement;
     try {
       saved = readArrangement(gunzipSync(await fs.readFile(file)).toString('utf8'));
-    } catch {
+    } catch (err) {
+      if (notAllowed(err)) denied.push(path.dirname(file));
       continue; // not a set Ablecon can read
     }
     const why = differences(saved, open);
     if (!why) return { file };
     if (!closest && saved.locators.some((l) => names.has(decode(l.name)) && !/^(stop|--)$/i.test(l.name))) closest = `${path.basename(file)}: ${why}`;
+  }
+  if (!closest && denied.length) {
+    const names = [...new Set(denied.map((d) => `"${path.basename(d)}"`))].join(', ');
+    return { error: `macOS isn't letting Ablecon look in ${names}, so it can't find this set. In System Settings → Privacy & Security → Files & Folders, turn on every folder under Ablecon, then quit Ablecon, open it and try again.` };
   }
   return {
     error: closest
@@ -336,4 +354,24 @@ export async function putBackOpenSet(
     checkSwap(xml, plan, songs, -1, project, new Set());
     return { als: gzipSync(Buffer.from(plan.xml, 'utf8')), report: plan };
   }, opts);
+}
+
+/**
+ * Undo: the saved set open in Live (`file`) back to exactly how it was, byte for byte, from the copy kept
+ * in its Backup folder before a change. The set as it is now is kept there too, so nothing is lost.
+ */
+export async function restoreOpenSet(
+  open: OpenSet,
+  file: string,
+  backup: string,
+  opts: RewriteOptions = {},
+): Promise<{ file: string; backup: string; report: null }> {
+  let old: Buffer;
+  try {
+    old = await fs.readFile(backup);
+    readArrangement(gunzipSync(old).toString('utf8'));
+  } catch {
+    throw new Error(`the set as it was (${path.basename(backup)}) isn't in the Backup folder any more, or can't be read, so this can't be undone`);
+  }
+  return rewriteOpenSet(open, () => ({ als: old, report: null }), { ...opts, files: async () => [file], maxAgeDays: Infinity });
 }

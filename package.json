@@ -1,6 +1,6 @@
 {
   "name": "ablecon",
-  "version": "1.24.0",
+  "version": "1.25.0",
   "private": true,
   "description": "Setlist and remote control for Ableton Live, from any browser on your network.",
   "type": "module",
@@ -25,6 +25,7 @@
     "companion:package": "node scripts/companion-package.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {
@@ -79,7 +80,12 @@
             "x64"
           ]
         }
-      ]
+      ],
+      "extendInfo": {
+        "NSDesktopFolderUsageDescription": "Ablecon looks here for the saved copy of the set open in Live, to change songs and sections.",
+        "NSDocumentsFolderUsageDescription": "Ablecon looks here for the saved copy of the set open in Live, to change songs and sections.",
+        "NSRemovableVolumesUsageDescription": "Ablecon looks here for the saved copy of the set open in Live, to change songs and sections."
+      }
     },
     "dmg": {
       "title": "Ablecon ${version}",

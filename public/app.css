@@ -282,3 +282,29 @@ select.out.moved { border-color: var(--accent); color: var(--accent); font-weigh
 .tgroup-body .tgroup { background: var(--panel); }
 
 /* The popup that asks before Shepherd's keys are used */
+
+/* The assistant: a round button in the corner that opens a chat down the right side. */
+html.has-ask body { padding-bottom: 84px; } /* room to scroll everything clear of the button */
+.ask-btn { position: fixed; right: 20px; bottom: 20px; width: 54px; height: 54px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); border-color: var(--accent); box-shadow: 0 4px 16px rgb(0 0 0 / 0.35); z-index: 7; }
+.ask-btn.hidden, .ask.hidden { display: none; }
+.ask-btn.waiting::after { content: ''; position: absolute; top: 0; right: 0; width: 14px; height: 14px; border-radius: 50%; background: var(--halt); border: 2px solid var(--bg); }
+.ask { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgb(0 0 0 / 0.3); z-index: 8; -webkit-app-region: no-drag; }
+.ask header { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.ask header h2 { flex: 1 1 auto; }
+.ask-log { flex: 1 1 auto; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.ask-log p { margin: 0 0 6px; }
+.ask-log .li { display: flex; gap: 8px; }
+.ask-log .mark { flex: 0 0 auto; color: var(--muted); }
+.ask-you { align-self: flex-end; max-width: 88%; max-height: 220px; overflow-y: auto; white-space: pre-wrap; padding: 8px 12px; border-radius: 12px; background: var(--accent); color: var(--on-accent); }
+.ask-change { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-btn); background: var(--panel2); }
+.ask-change.asking { border-color: var(--accent); }
+.ask-change.failed { border-color: var(--halt); }
+.ask-change .hint { white-space: pre-line; margin: 4px 0 8px; }
+.ask-yn { display: flex; justify-content: flex-end; gap: 8px; }
+.ask-yn .yes { background: var(--go); color: var(--on-go); border-color: var(--go); }
+.ask-state, .ask-doing { color: var(--muted); font-size: 14px; }
+.ask-error { padding: 8px 12px; border-left: 4px solid var(--halt); background: var(--panel2); }
+.ask-hello { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.ask form { display: flex; gap: 8px; padding: 10px 14px 0; border-top: 1px solid var(--line); }
+.ask textarea { flex: 1 1 auto; min-width: 0; resize: none; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-btn); padding: 8px 10px; }
+.ask > .hint { margin: 6px 14px 10px; font-size: 12px; }

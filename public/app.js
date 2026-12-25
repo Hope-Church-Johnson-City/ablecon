@@ -62,6 +62,7 @@ function keyLabel(row) {
 function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   socket = new WebSocket(`${proto}://${location.host}/ws`);
+  socket.onopen = () => send('assistantWatch');
   socket.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
     if (msg.type === 'state') {
@@ -72,6 +73,9 @@ function connect() {
       const was = position.playing;
       position = msg.position;
       renderPosition();
+    } else if (msg.type === 'assistant') {
+      assistant = msg.view;
+      renderAssistant();
     } else if (msg.type === 'notice') {
       toast(msg.notice.text, msg.notice.level);
     } else if (msg.type === 'result' && !msg.ok) {
@@ -1227,12 +1231,15 @@ $('#shepherdSave').onclick = () => {
   $('#shepherdKey').value = '';
   $('#shepherdKey').blur();
 };
-$('#builderBtn').onclick = () => {
+/** Opened from the Mac app's menu: Edit → Session Builder… (app/main.js). */
+function openSessionBuilder() {
+  if ($('#builder').open) return;
   $('#builder').showModal();
   if (state) renderProgress(state.builderProgress);
   renderBuilder();
   if (!$('#builderPrep').classList.contains('hidden')) loadPrep();
-};
+}
+window.openSessionBuilder = openSessionBuilder;
 document.querySelectorAll('[data-btab]').forEach((b) => {
   b.onclick = () => {
     document.querySelectorAll('[data-btab]').forEach((o) => o.classList.toggle('on', o === b));
@@ -1441,6 +1448,101 @@ $('#shepherdCheck').onclick = () => {
   toast('Asking Shepherd for its keys…');
   send('shepherdRefresh');
 };
+
+// ---- the assistant (src/assistant.ts): only on the Mac Ablecon runs on ----
+
+let assistant = null; // null: not offered on this device
+const ASK_FIRST = ["What's in this set?", 'Are there new songs to prep?', 'How do I build a Sunday from the email?'];
+
+/** Claude's plain paragraphs, "- " and "1. " lists and **bold**, as elements (never as HTML). */
+function askText(text) {
+  const bold = (line) => line.split(/\*\*(.+?)\*\*/).map((part, i) => (i % 2 ? el('b', {}, part) : part));
+  const out = [];
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    const item = /^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$/.exec(line);
+    out.push(item ? el('p', { class: 'li' }, el('span', { class: 'mark' }, item[1] ? `${item[1]}.` : '•'), el('span', {}, bold(item[2]))) : el('p', {}, bold(line)));
+  }
+  return out;
+}
+
+function askItem(item) {
+  if (item.who === 'you') return el('div', { class: 'ask-you' }, item.text);
+  if (item.who === 'claude') return el('div', { class: 'ask-claude' }, askText(item.text));
+  if (item.who === 'error') return el('div', { class: 'ask-error' }, item.text);
+  const said = { working: 'Working…', done: '✓ Done', no: 'Not done', failed: '⚠ Didn’t work' }[item.state];
+  const answer = (yes) => () => send('assistantAnswer', { question: item.id, yes });
+  return el('div', { class: `ask-change ${item.state}` },
+    el('b', {}, item.text), el('p', { class: 'hint' }, item.detail || ''),
+    item.state === 'asking'
+      ? el('div', { class: 'ask-yn' }, el('button', { type: 'button', class: 'small ghost', onclick: answer(false) }, 'No'), el('button', { type: 'button', class: 'small yes', onclick: answer(true) }, 'Yes, do it'))
+      : el('span', { class: 'ask-state' }, said));
+}
+
+function renderAssistant() {
+  const a = assistant;
+  $('#askBtn').classList.toggle('hidden', !a);
+  $('#claudeSet').classList.toggle('hidden', !a);
+  document.documentElement.classList.toggle('has-ask', !!a);
+  if (!a) { openAsk(false); return; }
+  $('#claudeForget').disabled = !a.configured;
+  $('#claudeStatus').textContent = a.configured ? `Ready. Key saved: ${a.keyHint}` : 'No key yet. Paste one and press Save key.';
+  const log = $('#askLog');
+  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+  const rows = a.items.map(askItem);
+  if (!a.configured) {
+    rows.push(el('div', { class: 'ask-hello' }, el('p', {}, 'The assistant needs a Claude key before it can answer.'), el('button', { type: 'button', class: 'small', onclick: openSettings }, 'Open Settings')));
+  } else if (!a.items.length) {
+    rows.push(el('div', { class: 'ask-hello' }, el('p', {}, 'Ask me to prep songs, build a Sunday, or change the set that’s open. I’ll always check with you before changing anything.'),
+      ASK_FIRST.map((q) => el('button', { type: 'button', class: 'small ghost', onclick: () => send('assistantSend', { text: q }) }, q))));
+  }
+  if (a.activity) rows.push(el('div', { class: 'ask-doing' }, `${a.activity}…`));
+  log.replaceChildren(...rows);
+  if (atEnd) log.scrollTop = log.scrollHeight;
+  $('#askSend').textContent = a.busy ? 'Stop' : 'Send';
+  $('#askSend').disabled = !a.configured;
+  // Closed with a change waiting for an answer: the button says so.
+  $('#askBtn').classList.toggle('waiting', a.items.some((i) => i.state === 'asking'));
+}
+
+function openAsk(open) {
+  $('#ask').classList.toggle('hidden', !open);
+  $('#askBtn').setAttribute('aria-expanded', String(open));
+  if (open) {
+    $('#askLog').scrollTop = $('#askLog').scrollHeight;
+    $('#askText').focus();
+  }
+}
+$('#askBtn').onclick = () => openAsk($('#ask').classList.contains('hidden'));
+$('#askClose').onclick = () => { openAsk(false); $('#askBtn').focus(); };
+$('#askNew').onclick = () => { send('assistantNew'); $('#askText').focus(); };
+$('#askForm').onsubmit = (e) => {
+  e.preventDefault();
+  if (!assistant) return;
+  if (assistant.busy) { send('assistantStop'); return; }
+  const text = $('#askText').value.trim();
+  if (!text || !socket || socket.readyState !== WebSocket.OPEN) return;
+  send('assistantSend', { text });
+  $('#askText').value = '';
+  $('#askLog').scrollTop = $('#askLog').scrollHeight;
+};
+$('#ask').addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === ',') return;
+  e.stopPropagation(); // Space on a button here presses it; it never plays or stops Live
+  if (e.key === 'Escape') $('#askClose').click();
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target === $('#askText')) {
+    e.preventDefault();
+    if (assistant && !assistant.busy) $('#askForm').requestSubmit();
+  }
+});
+$('#claudeSave').onclick = () => {
+  const apiKey = $('#claudeKey').value.trim();
+  if (!apiKey) return;
+  $('#claudeStatus').textContent = 'Checking the key with Claude…';
+  send('assistantKey', { apiKey });
+  $('#claudeKey').value = '';
+};
+$('#claudeForget').onclick = () => send('assistantKey', { apiKey: null });
 
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === ',') { e.preventDefault(); openSettings(); return; }

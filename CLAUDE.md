@@ -207,8 +207,8 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   - **Tests:** `test/shepherd.test.ts` (stand-in Shepherd) and two page checks. Checked read-only
     against the real Shepherd (Jeremy's key) and, 1.24.0, on a copy of his Christmas Eve set in real
     Live 12.4.17 (all 6 matched; two songs moved by a pretend plan and back, markers and clips identical).
-- Session Builder (`src/alsedit.ts`, `src/arrange.ts`, controller `separate`, page `#builderBtn`/
-  `#builder`; 1.11.0): Separate two songs that run together. Live's API can't move arrangement
+- Session Builder (`src/alsedit.ts`, `src/arrange.ts`, controller `separate`, page `#builder`, opened
+  by `window.openSessionBuilder` from the Mac app's Edit menu since 1.25.0; 1.11.0): Separate two songs that run together. Live's API can't move arrangement
   automation (tempo included) or insert time, so the **saved .als** is edited: every arrangement clip
   (not Session clips, grooves or clip envelopes), locator, track-level automation point and the
   transport playhead/loop at or after the song's start move later by whole bars (STOP after the first
@@ -313,7 +313,9 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   left out entirely** (Jeremy: "Dont touch Oh Crap cause it works"): its stop (`panicSelf`) records no song
   and its resume mutes nothing. Tests: `test/bleed.test.ts` (fake Live with a Pad ringing 8 beats into
   the next song), `test/panic.test.ts` (Oh CRAP! resuming into the next song mutes nothing).
-- Any Mac (1.20.1): `savedSets` also walks the MultiTracks folder's Sessions & Temps and Songs
+- Any Mac (1.20.1; 1.25.0: `savedSets` always looks in Desktop/Documents/Music itself, because Spotlight silently leaves
+  out folders macOS hasn't let this build of Ablecon read, and only a real look makes macOS ask; `denied` names
+  them in the error): `savedSets` also walks the MultiTracks folder's Sessions & Temps and Songs
   (`setSavedSetFolders`, set by the server from the Prep config; Spotlight knew 132 of 347 drive sets here);
   `collectAll` uses the project's own copy (RelativePath inside the project) when an outside Path is missing
   instead of flagging it. Built Sundays are self-contained (every sound inside the project: checked 11/29 to
@@ -327,6 +329,21 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   progress; controller `withProgress`/`showProgress` (`builderProgress` in the snapshot, sent at most every
   150 ms); page `renderProgress` (`#builderProgress` in Session Builder, `#workProgress` over the page while
   it's closed). Tests: `test/arrange.test.ts`, `test/songprep.test.ts`, page check.
+- Assistant (1.25.0; Jeremy: a chat in the corner like Shep in Shepherd; `src/assistant.ts`, `src/assistanttools.ts`,
+  ws actions `assistant*`, page `#ask`): Claude (`claude-opus-5-6`, `@anthropic-ai/sdk`) with only Ablecon's own
+  tools. A tool is either `read` or `propose`; a proposal's text is written by Ablecon, runs only after Yes, and is
+  proposed again after Yes (different text = not done). Never while Live plays or Oh CRAP! is in use; no tools for
+  playback, Oh CRAP! or files. Mutes, solos, faders (in dB) and outputs (`mute_tracks`, `solo_tracks`, `set_levels`,
+  `set_outputs`; asked for by Jeremy) use the Tracks panel's own calls, on tracks named by "index:name".
+  `undo_last` (asked for by Jeremy) undoes the chat's changes, last first, until Ablecon quits: every change of
+  the saved set goes through the controller's `rewriteSet`, which notes the file, its backup, what was written
+  and the setlist before (`lastSetChange`); `restoreSet` writes the backup back byte for byte (`restoreOpenSet`,
+  keeping another backup) and restores removed/swaps/removedSongs/handKeys/shepherdMoved and the order. A new
+  kind of set change must use `rewriteSet`; a new in-Live tool must be `undoable`. The conversation is only ever added to (thinking blocks are tied to it), and every
+  tool call gets a result, also after Stop. Key in `claude.json` (mode 600), last 4 characters to the page; an API
+  key, because Anthropic doesn't allow apps to sign in with a Claude plan. Only for pages on this Mac
+  (`onThisMac`: address, Host and Origin). `ABLECON_CLAUDE_URL`/`ABLECON_CLAUDE_KEY` for testing. Tests:
+  `test/assistant.test.ts` with `test/fake-claude.mjs`, three page checks. Not yet tried with the real Claude.
 - Section loops, six looks (per device; **Ableton** is the default), outdated Remote Script warning,
   phone layout.
 - One-click updates (`src/update.ts`, `app/main.js`): newer GitHub release found at launch and every 6 h,

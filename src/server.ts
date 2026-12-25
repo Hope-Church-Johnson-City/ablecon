@@ -16,6 +16,9 @@ import { setSavedSetFolders } from './arrange.ts';
 import { configFile, loadConfig, prepSong, previewPrep, referencePath, saveConfig, waitingSongs } from './prepsongs.ts';
 import { buildService, planEmail, type BuildProgress } from './sundays.ts';
 import { existsSync } from 'node:fs';
+import { Assistant, claudeKeyFile } from './assistant.ts';
+import { assistantTools } from './assistanttools.ts';
+import type { PlannedService } from './sundays.ts';
 
 export interface ServerOptions {
   port?: number; // web UI port (default 8420)
@@ -26,6 +29,8 @@ export interface ServerOptions {
   waveformDir?: string; // where read audio is remembered (default: next to the setlist)
   log?: (msg: string) => void;
   shepherdUrl?: string; // Shepherd's address (default https://shepherd.hopejc.org; ABLECON_SHEPHERD_URL)
+  claudeUrl?: string; // Claude's address (default https://api.anthropic.com; ABLECON_CLAUDE_URL)
+  claudeKey?: string | null; // a key to use instead of the saved one (ABLECON_CLAUDE_KEY; testing)
   shepherdKey?: string | null; // a key to use instead of the saved one (ABLECON_SHEPHERD_KEY; testing)
 }
 
@@ -56,6 +61,18 @@ export function lanUrls(port: number): string[] {
     }
   }
   return urls.length ? urls : [`http://localhost:${port}`];
+}
+
+/**
+ * Is this page open on the Mac Ablecon runs on? The assistant spends money and changes sets, so it isn't
+ * offered to phones and other computers, nor to a web page from somewhere else open in this Mac's browser.
+ */
+export function onThisMac(req: http.IncomingMessage): boolean {
+  const from = req.socket.remoteAddress ?? '';
+  if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(from)) return false;
+  const host = req.headers.host ?? '';
+  if (!/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host)) return false;
+  return req.headers.origin === undefined || req.headers.origin === `http://${host}`;
 }
 
 type Command = { id?: number; action: string; [key: string]: unknown };
@@ -226,6 +243,23 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     req.on('data', (d) => { if (data.length < 100_000) data += d; });
     req.on('end', () => { try { resolve(JSON.parse(data || '{}')); } catch { resolve({}); } });
   });
+  /** Only songs Ablecon listed as waiting can be prepped. */
+  async function waitingConfig(dir: string) {
+    const c = await loadConfig(prepConfigFile);
+    if (!(await waitingSongs(c.root)).some((w) => w.dir === dir)) throw new Error('That song isn\'t waiting to be prepped (already prepped, or not in the MultiTracks folder)');
+    return c;
+  }
+  async function previewSong(dir: string) {
+    const c = await waitingConfig(dir);
+    const p = await controller.withProgress(`Prepping "${path.basename(dir)}"`, (step) => previewPrep(c, dir, step));
+    return { name: p.name, report: p.report };
+  }
+  async function runPrep(dir: string, name: string) {
+    const c = await waitingConfig(dir);
+    const r = await controller.withProgress(`Prepping and saving "${name}"`, (step) => prepSong(c, dir, name, step));
+    log(`Prepped ${r.name}`);
+    return r;
+  }
   async function prepApi(req: http.IncomingMessage, res: http.ServerResponse, route: string) {
     try {
       const c = await loadConfig(prepConfigFile);
@@ -246,17 +280,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       }
       // Only songs Ablecon listed as waiting, in the MultiTracks folder.
       const dir = String(body.dir ?? '');
-      const waiting = await waitingSongs(c.root);
-      if (!waiting.some((w) => w.dir === dir)) return json(res, 400, { error: 'That song isn\'t waiting to be prepped (already prepped, or not in the MultiTracks folder)' });
-      if (route === '/api/prep/preview') {
-        const p = await controller.withProgress(`Prepping "${path.basename(dir)}"`, (step) => previewPrep(c, dir, step));
-        return json(res, 200, { name: p.name, report: p.report });
-      }
-      if (route === '/api/prep/run') {
-        const r = await controller.withProgress(`Prepping and saving "${String(body.name ?? '')}"`, (step) => prepSong(c, dir, String(body.name ?? ''), step));
-        log(`Prepped ${r.name}`);
-        return json(res, 200, r);
-      }
+      if (route === '/api/prep/preview') return json(res, 200, await previewSong(dir));
+      if (route === '/api/prep/run') return json(res, 200, await runPrep(dir, String(body.name ?? '')));
       return json(res, 404, { error: 'not found' });
     } catch (err) {
       return json(res, 400, { error: (err as Error).message });
@@ -266,6 +291,26 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   // ---- Session Builder's Build Sundays (src/sundays.ts): one build at a time, in the background ----
   const builds = new Map<string, BuildProgress>();
   let building: string | null = null;
+  function startBuild(services: PlannedService[], name: string, wanted?: Array<'stop' | 'flow'>): void {
+    if (building) throw new Error(`Still building ${building}`);
+    const sv = services.find((s) => s.name === name);
+    if (!sv) throw new Error('That service isn\'t in the email');
+    const after = wanted ?? sv.songs.map((s) => s.after);
+    building = sv.name;
+    builds.set(sv.name, { name: sv.name, state: 'building', copied: 0, total: 0, error: null, report: [], file: null });
+    const update = (p: Partial<BuildProgress>) => {
+      const now = { ...builds.get(sv.name)!, ...p };
+      builds.set(sv.name, now);
+      // Session Builder's progress bar: building, then copying the stems.
+      if (now.state === 'building') controller.showProgress({ title: `Building ${sv.name}`, step: 'Building the session', fraction: 0.05 });
+      else if (now.state === 'copying') controller.showProgress({ title: `Building ${sv.name}`, step: `Copying stems: ${now.copied} of ${now.total}`, fraction: 0.1 + (0.9 * now.copied) / Math.max(1, now.total) });
+    };
+    update({});
+    void loadConfig(prepConfigFile).then((c) => buildService(c.root, sv, after, update))
+      .then(() => log(`Built ${sv.name}`))
+      .catch((err) => update({ state: 'failed', error: (err as Error).message }))
+      .finally(() => { building = null; controller.showProgress(null); });
+  }
   async function sundaysApi(req: http.IncomingMessage, res: http.ServerResponse, route: string) {
     try {
       const c = await loadConfig(prepConfigFile);
@@ -281,23 +326,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       }
       if (route === '/api/sundays/build') {
         if (building) return json(res, 409, { error: `Still building ${building}` });
-        const sv = services.find((s) => s.name === body.name);
-        if (!sv) return json(res, 400, { error: 'That service isn\'t in the email' });
-        const after = Array.isArray(body.after) ? body.after.map((a) => (a === 'flow' ? 'flow' : 'stop')) as Array<'stop' | 'flow'> : sv.songs.map((s) => s.after);
-        building = sv.name;
-        builds.set(sv.name, { name: sv.name, state: 'building', copied: 0, total: 0, error: null, report: [], file: null });
-        const update = (p: Partial<BuildProgress>) => {
-          const now = { ...builds.get(sv.name)!, ...p };
-          builds.set(sv.name, now);
-          // Session Builder's progress bar: building, then copying the stems.
-          if (now.state === 'building') controller.showProgress({ title: `Building ${sv.name}`, step: 'Building the session', fraction: 0.05 });
-          else if (now.state === 'copying') controller.showProgress({ title: `Building ${sv.name}`, step: `Copying stems: ${now.copied} of ${now.total}`, fraction: 0.1 + (0.9 * now.copied) / Math.max(1, now.total) });
-        };
-        update({});
-        void buildService(c.root, sv, after, update)
-          .then(() => log(`Built ${sv.name}`))
-          .catch((err) => update({ state: 'failed', error: (err as Error).message }))
-          .finally(() => { building = null; controller.showProgress(null); });
+        startBuild(services, String(body.name ?? ''), Array.isArray(body.after) ? body.after.map((a) => (a === 'flow' ? 'flow' : 'stop')) : undefined);
         return json(res, 200, { ok: true });
       }
       return json(res, 404, { error: 'not found' });
@@ -319,6 +348,52 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     }
   }
 
+  // ---- the assistant (src/assistant.ts): the same work, asked for in words ----
+  const drive = async () => {
+    const c = await loadConfig(prepConfigFile);
+    if (!existsSync(c.root)) throw new Error(`The MultiTracks folder isn't there (${c.root}). Is the drive plugged in?`);
+    return c.root;
+  };
+  const watching = new Set<WebSocket>(); // pages on this Mac showing the chat
+  let telling: NodeJS.Timeout | null = null;
+  const tellAssistant = () => {
+    if (telling) return;
+    telling = setTimeout(() => {
+      telling = null;
+      const msg = JSON.stringify({ type: 'assistant', view: assistant.view() });
+      for (const ws of watching) if (ws.readyState === WebSocket.OPEN) ws.send(msg);
+    }, 60);
+  };
+  const assistant = new Assistant({
+    keyFile: claudeKeyFile(opts.setlistPath),
+    envKey: opts.claudeKey ?? process.env.ABLECON_CLAUDE_KEY ?? null,
+    baseUrl: opts.claudeUrl ?? process.env.ABLECON_CLAUDE_URL ?? undefined,
+    tools: (userTexts) => assistantTools({
+      controller, userTexts, previewPrep: previewSong, runPrep, startBuild,
+      waitingSongs: async () => waitingSongs(await drive()),
+      preppedSongs: async () => levelSessions(await drive()),
+      planEmail: async (email) => planEmail(await drive(), email),
+      builds: () => ({ building, builds: [...builds.values()] }),
+    }),
+    onChange: tellAssistant,
+  });
+  async function assistantCommand(ws: WebSocket, local: boolean, cmd: Command): Promise<void> {
+    if (cmd.action === 'assistantWatch') {
+      if (local) watching.add(ws);
+      ws.send(JSON.stringify({ type: 'assistant', view: local ? assistant.view() : null }));
+      return;
+    }
+    if (!local) throw new Error('The assistant only works on the Mac Ablecon runs on');
+    switch (cmd.action) {
+      case 'assistantSend': return assistant.send(String(cmd.text ?? ''));
+      case 'assistantAnswer': return assistant.answer(Number(cmd.question), cmd.yes === true);
+      case 'assistantStop': return assistant.stop();
+      case 'assistantNew': return assistant.clear();
+      case 'assistantKey': return assistant.setKey(typeof cmd.apiKey === 'string' ? cmd.apiKey : null);
+      default: throw new Error(`unknown action "${cmd.action}"`);
+    }
+  }
+
   const wss = new WebSocketServer({ server, path: '/ws' });
   const broadcast = (msg: unknown) => {
     const text = JSON.stringify(msg);
@@ -328,7 +403,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   controller.on('position', (position) => broadcast({ type: 'position', position }));
   controller.on('notice', (notice) => broadcast({ type: 'notice', notice }));
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
+    const local = onThisMac(req);
+    ws.on('close', () => watching.delete(ws));
     ws.send(JSON.stringify({ type: 'state', state: snapshot() }));
     ws.on('message', async (data) => {
       let cmd: Command;
@@ -338,7 +415,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         return;
       }
       try {
-        await dispatch(controller, cmd, shepherd);
+        if (String(cmd.action).startsWith('assistant')) await assistantCommand(ws, local, cmd);
+        else await dispatch(controller, cmd, shepherd);
         ws.send(JSON.stringify({ type: 'result', id: cmd.id, ok: true }));
       } catch (err) {
         ws.send(JSON.stringify({ type: 'result', id: cmd.id, ok: false, error: (err as Error).message }));
@@ -356,6 +434,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
   live.on('connection', (up) => log(up ? `Connected to Live ${live.liveVersion ?? ''}`.trim() : 'Waiting for Live (is the Ablecon control surface selected?)'));
   await live.start();
+  await assistant.start();
   void shepherd.start().catch(() => {}); // problems show in Settings
 
   const running: RunningServer = {
@@ -368,6 +447,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     },
     close: async () => {
       shepherd.stop();
+      assistant.stop();
       live.stop();
       for (const client of wss.clients) client.terminate();
       await new Promise<void>((resolve) => wss.close(() => resolve()));

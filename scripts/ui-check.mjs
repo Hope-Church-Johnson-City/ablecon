@@ -15,6 +15,7 @@ import { gzipSync } from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { CLAUDE_TEST_KEY, startFakeClaude } from '../test/fake-claude.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const results = [];
@@ -22,6 +23,7 @@ const consoleErrors = [];
 let fake = null;
 let server = null;
 let shepherd = null;
+let claude = null;
 
 /**
  * A stand-in for Shepherd's Integration API (/api/v1, Bearer key, scope services:read): one Sunday
@@ -129,9 +131,11 @@ async function main() {
 <MainSequencer><Sample><ArrangerAutomation><Events><AudioClip Id="0" Time="0"><Disabled Value="false" /><SampleRef><FileRef><RelativePath Value="MultiTracks/Keys.wav" /></FileRef></SampleRef><SampleVolume Value="1" /></AudioClip></Events></ArrangerAutomation></Sample></MainSequencer></DeviceChain></AudioTrack></Tracks></LiveSet></Ableton>`));
   await writeFile(path.join(dir, 'songprep.json'), JSON.stringify({ root: prepRoot, reference: 'reference.als' }));
   shepherd = await startFakeShepherd();
+  claude = await startFakeClaude();
   server = await startServer({
     port: 0, host: '127.0.0.1', livePort, setlistPath: path.join(dir, 'setlist.json'), publicDir: path.join(root, 'public'), log: () => {},
     shepherdUrl: `http://127.0.0.1:${shepherd.address().port}`, shepherdKey: null,
+    claudeUrl: claude.url, claudeKey: null,
   });
   server.controller.scanSettleMs = 40;
   server.controller.panicFadeMs = 400; // PANIC's 2-bar fade, shortened for the checks
@@ -766,9 +770,10 @@ async function main() {
 
   await check('Session Builder lists the songs in order, with Separate where two run together', `
     await until(() => !position.playing);
-    const btn = $('#builderBtn');
-    const beside = btn.parentElement === $('#editBtn').parentElement && btn.textContent === 'Session Builder';
-    tap(btn);
+    // Since 1.25.0 it's opened from the Mac app's Edit menu; there's no button on the page.
+    const noButton = ![...document.querySelectorAll('.list-btns button')].some((b) => b.textContent === 'Session Builder');
+    window.openSessionBuilder();
+    window.openSessionBuilder(); // chosen again while it's open: nothing happens
     await until(() => $('#builder').open && $$('#builderList li').length >= 5);
     const lines = $$('#builderList li').map((li) => li.textContent.replace(/\\s+/g, ' ').trim());
     // (Since 1.12.0 each line also has its buttons: ↑ ↓ Remove on songs, −1 bar +1 bar Join at a STOP;
@@ -780,11 +785,11 @@ async function main() {
     tap($('#builderList .between.joined button'));
     await until(() => !!$('#toasts').textContent.match(/Separated: STOP after "River Wide"/));
     $('#builder').close();
-    return (beside && JSON.stringify(lines) === JSON.stringify(expected) && /Save the set in Live first/.test(asked)) || [beside, lines.join(' | '), asked.slice(0, 40)].join(' / ');`);
+    return (noButton && JSON.stringify(lines) === JSON.stringify(expected) && /Save the set in Live first/.test(asked)) || [noButton, lines.join(' | '), asked.slice(0, 40)].join(' / ');`);
   record('Session Builder asked to separate Still Waters, at its start', separated.length === 1 && separated[0].at === 263, JSON.stringify(separated));
 
   await check('Session Builder: Join, gap, move and remove send their change; songs running into another can\'t be moved or removed', `
-    tap($('#builderBtn'));
+    window.openSessionBuilder();
     await until(() => $('#builder').open && $$('#builderList li').length >= 5);
     const li = $$('#builderList li');
     const enabled = (i) => [...li[i].querySelectorAll('button')].map((b) => b.textContent + (b.disabled ? '-' : '+')).join(' ');
@@ -807,7 +812,7 @@ async function main() {
       && asked.every((a) => /Save the set in Live first/.test(a));
     return ok || [JSON.stringify(states), asked.length, (asked[3] || '').slice(0, 50)].join(' / ');`);
   await check('a song taken out with Remove is listed with Put back and Forget; Put back asks, then brings it back', `
-    tap($('#builderBtn'));
+    window.openSessionBuilder();
     await until(() => $('#builder').open && !!$('#builderList .bremoved'));
     const row = $('#builderList .bremoved').textContent;
     const asked = [];
@@ -824,7 +829,7 @@ async function main() {
     && putBack[0].title === 'Morning Light' && putBack[0].index === 0, JSON.stringify(putBack));
 
   await check('Session Builder\'s Sections: take one out, put it back, add one again; each asks first', `
-    tap($('#builderBtn'));
+    window.openSessionBuilder();
     await until(() => $('#builder').open && $$('#builderList li.bsong').length >= 3);
     const song = $$('#builderList li.bsong')[0];
     const name = song.querySelector('.bname').textContent;
@@ -858,7 +863,7 @@ async function main() {
     && sectioned[2].edit.do === 'repeat' && sectioned.every((x) => x.names.length >= 3), JSON.stringify(sectioned));
 
   await check('Session Builder\'s Swap: find a prepped song, swap it in (asks first), and the swapped-in song offers Swap back', `
-    tap($('#builderBtn'));
+    window.openSessionBuilder();
     await until(() => $('#builder').open && $$('#builderList li.bsong').length >= 3);
     const first = $$('#builderList li.bsong')[0];
     tap([...first.querySelectorAll('button')].find((b) => b.textContent === 'Swap'));
@@ -896,7 +901,7 @@ async function main() {
     JSON.stringify(swapped));
 
   await check('Session Builder\'s Prep songs tab lists new MultiTracks downloads and says what\'s wrong with one', `
-    tap($('#builderBtn'));
+    window.openSessionBuilder();
     await until(() => $('#builder').open);
     tap($('[data-btab=prep]'));
     await until(() => /1 song waiting to be prepped/.test($('#prepStatus').textContent) && $$('#prepList .psong').length === 1);
@@ -913,7 +918,7 @@ async function main() {
     return ok || [setHidden, back, item, root, result].join(' | ');`);
 
   await check('Session Builder\'s Build Sundays tab reads the email: services, songs, keys, notes, and what isn\'t ready', `
-    tap($('#builderBtn'));
+    window.openSessionBuilder();
     await until(() => $('#builder').open);
     tap($('[data-btab=sundays]'));
     const shown = !$('#builderSundays').classList.contains('hidden') && $('#builderPrep').classList.contains('hidden') && $('#builderSet').classList.contains('hidden');
@@ -938,7 +943,7 @@ async function main() {
     return ok || [shown, text, JSON.stringify(selects), build && build.disabled].join(' | ');`);
 
   await check('Build Sundays reads an email without weekdays or song numbers, and warns when a song seems to be missing', `
-    tap($('#builderBtn'));
+    window.openSessionBuilder();
     await until(() => $('#builder').open);
     tap($('[data-btab=sundays]'));
     $('#sundayEmail').value = ['December 27th, 2026 2 songs', '', 'New Song (A)', 'https://www.multitracks.com/songs/Artist/Album/New-Song/', '', 'No Key Here', 'https://www.multitracks.com/songs/Artist/Album/No-Key-Here/'].join(String.fromCharCode(10));
@@ -951,7 +956,7 @@ async function main() {
   // (Until 1.19.0 Levels was a tab of its own; Jeremy: it's part of Prep songs. Setting levels on a real
   // prep is tested in test/songprep.test.ts.)
   await check('Levels are part of Prep songs: no Levels tab, and a prep report shows what the levels are set to', `
-    tap($('#builderBtn'));
+    window.openSessionBuilder();
     await until(() => $('#builder').open);
     const tabs = $$('[data-btab]').map((b) => b.textContent);
     const plan = { measured: ['Keys', 'Pad'], peak: -12.04, loud: [], gains: { Keys: 6, Pad: 6, Drums: 6 }, final: -6.04 };
@@ -972,7 +977,7 @@ async function main() {
     renderProgress({ title: 'Swapping "A" for "B"', step: 'Copying stems for "B": 3 of 12', fraction: 0.31 });
     const float = $('#workProgress');
     const shown = !float.classList.contains('hidden') && float.textContent === 'Swapping "A" for "B"Copying stems for "B": 3 of 12' && Math.abs(float.querySelector('progress').value - 0.31) < 1e-6;
-    tap($('#builderBtn'));
+    window.openSessionBuilder();
     await until(() => $('#builder').open);
     renderProgress({ title: 'Swapping "A" for "B"', step: 'Copying stems for "B": 3 of 12', fraction: 0.31 });
     const inside = !$('#builderProgress').classList.contains('hidden') && float.classList.contains('behind');
@@ -982,7 +987,7 @@ async function main() {
     const gone = float.classList.contains('hidden') && $('#builderProgress').classList.contains('hidden');
     // A real job: a bar longer gap (its stand-in reports two steps and takes a moment).
     window.confirm = () => true;
-    tap($('#builderBtn'));
+    window.openSessionBuilder();
     await until(() => $('#builder').open && $$('#builderList li').length >= 5);
     tap($$('#builderList li.between button').find((b) => b.textContent === '+1 bar'));
     await until(() => !float.classList.contains('hidden') && /Changing the set|Opening it in Live/.test(float.textContent));
@@ -992,6 +997,55 @@ async function main() {
     const ok = shown && inside && gone && during === 'The gap before "River Wide" is a bar longer';
     return ok || [shown, inside, gone, during].join(' | ');`);
 
+
+  // ---- the assistant (src/assistant.ts), answered by a stand-in Claude --------------------------
+  claude.replies.push(
+    { tools: [['get_set', {}]] }, { text: 'Three songs:\n1. **Morning Light**\n2. River Wide\n\n<b>not bold</b>' },
+    { tools: [['change_tempo', { song: server.controller.songs[0].id, bpm: 93 }]] }, { text: 'Set to 93.' },
+  );
+  await check('the assistant: a corner button opens the chat; it asks for a key, saved in Settings', `
+    await until(() => assistant);
+    const shut = $('#ask').classList.contains('hidden') && !$('#askBtn').classList.contains('hidden');
+    tap($('#askBtn'));
+    const asks = /needs a Claude key/.test($('#askLog').textContent) && $('#askSend').disabled;
+    tap($('#askLog button'));
+    await until(() => $('#settings').open);
+    $('#claudeKey').value = '${CLAUDE_TEST_KEY}';
+    tap($('#claudeSave'));
+    await until(() => /Ready/.test($('#claudeStatus').textContent));
+    const hidden = $('#claudeKey').value === '' && !document.documentElement.innerHTML.includes('${CLAUDE_TEST_KEY}');
+    $('#settings').close();
+    return (shut && asks && hidden && !$('#askSend').disabled) || [shut, asks, hidden].join(' / ');`);
+  await check('the assistant answers in the chat: lists and bold shown, never as HTML', `
+    $('#askText').value = "What's in this set?";
+    $('#askText').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await until(() => !assistant.busy && $('.ask-claude'));
+    const said = $('.ask-claude');
+    const ok = $('.ask-you').textContent === "What's in this set?" && said.querySelectorAll('.li').length === 2
+      && [...said.querySelectorAll('b')].map((b) => b.textContent).join() === 'Morning Light' && /<b>not bold/.test(said.textContent) && $('#askText').value === '';
+    return ok || said.innerHTML;`);
+  await check('the assistant asks before a change: nothing until Yes, and Space on the button never plays Live', `
+    const id = state.rows.find((r) => r.name === 'Morning Light').songId;
+    const was = rowById(id).tempo;
+    $('#askText').value = 'Play Morning Light at 93';
+    tap($('#askSend'));
+    await until(() => $('.ask-change.asking'));
+    const before = rowById(id).tempo === was && was !== 93 && $('#askBtn').classList.contains('waiting');
+    const yes = $('.ask-change .yes');
+    const space = new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true });
+    yes.dispatchEvent(space);
+    const text = $('.ask-change').textContent;
+    tap(yes);
+    await until(() => !assistant.busy && $('.ask-change.done'));
+    await until(() => rowById(id).tempo === 93);
+    send('tempo', { songId: id, tempo: was });
+    await until(() => rowById(id).tempo === was);
+    const box = $('#ask').getBoundingClientRect();
+    const fits = $('#ask').scrollWidth <= $('#ask').clientWidth && box.right <= innerWidth && box.bottom <= innerHeight;
+    tap($('#askNew'));
+    await until(() => !assistant.items.length);
+    tap($('#askClose'));
+    return (before && !space.defaultPrevented && !position.playing && /Play "Morning Light" at 93 BPM/.test(text) && fits && $('#ask').classList.contains('hidden')) || [before, space.defaultPrevented, position.playing, text, fits].join(' / ');`);
 
   await check('the Sections area has no Next section button (removed in 1.10.0)', `
     return (!$('#nextSectionBtn') && !$$('.sections button, .stage button').some((b) => /^Next section/.test(b.textContent))) || 'a Next section button is still there';`);
@@ -1024,6 +1078,7 @@ async function finish(code) {
   } catch { /* closing anyway */ }
   if (fake) fake.kill();
   if (shepherd) shepherd.close();
+  if (claude) claude.close();
   app.exit(code);
 }
 
