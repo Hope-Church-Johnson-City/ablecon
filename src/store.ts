@@ -31,7 +31,6 @@ export interface StoredSet {
   handKeys?: Record<string, HandKey>; // keys changed by hand in Ablecon
   shepherdMoved?: Record<string, string>; // songs moved to Shepherd's key, and that key
   transitions?: Record<string, Transition>; // what songs do at their STOP in this set
-  markersChecked?: true;
 }
 
 export interface StoreFile {
@@ -98,7 +97,6 @@ export function activeSetlist(store: StoreFile, index: number): SetlistFile {
   if (set?.shepherdMoved) file.shepherdMoved = set.shepherdMoved;
   if (set?.joins?.length) file.joins = set.joins;
   if (set?.transitions) file.transitions = set.transitions;
-  if (set?.markersChecked) file.markersChecked = true;
   return withSongSettings(file, store);
 }
 
@@ -146,7 +144,6 @@ export function commit(store: StoreFile, index: number, file: SetlistFile, now =
   if (file.handKeys && Object.keys(file.handKeys).length) entry.handKeys = file.handKeys;
   if (file.shepherdMoved) entry.shepherdMoved = file.shepherdMoved;
   if (file.transitions && Object.keys(file.transitions).length) entry.transitions = file.transitions;
-  if (file.markersChecked) entry.markersChecked = true;
   const keys = file.entries.filter((e) => e.semitones !== null).map((e) => [e.songId, { semitones: e.semitones!, ...(e.applied !== undefined ? { applied: e.applied } : {}) }]);
   if (keys.length) entry.keys = Object.fromEntries(keys);
   if (index >= 0 && index < sets.length) {
@@ -233,7 +230,6 @@ export function parseStore(text: string): StoreFile {
       const swaps = raw.swaps.map(parseSwap).filter((r): r is SwapRecord => !!r);
       if (swaps.length) set.swaps = swaps;
     }
-    if (raw.markersChecked === true) set.markersChecked = true;
     if (raw.transitions && typeof raw.transitions === 'object') {
       const ok = Object.entries(raw.transitions).filter(([, t]) => t === 'stop' || t === 'link');
       if (ok.length) set.transitions = Object.fromEntries(ok);

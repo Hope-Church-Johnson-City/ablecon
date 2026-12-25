@@ -169,8 +169,9 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   (`putKeyBack`). `semitones` is then only a change not in Live yet (null once applied; kept with `applied` for
   songs with Pitch devices), stored per set (`StoredSet.keys`), never carried to another set. `(B-Db)` = starts
   in B, ends in Db (`keyEnd`). `liveTranspose` (`src/planning.ts`) is where the clips are now, for − / +. Coming
-  from ≤1.23.0: `migrateKeys` drops old changes; `checkMarkers` renames, once per set, a marker still naming the
-  recorded key when the clips are exactly where Ablecon put them. Sections put back come back in the song's
+  from ≤1.23.0: `migrateKeys` drops old changes; `checkMarkers` renames, every time a set is read and before Shepherd's keys (once
+  per set until 1.27.0: closed without saving, the old marker came back and Here I Am To Worship moved twice), a marker still naming
+  the recorded key when the clips are exactly where Ablecon put them; the old note is dropped when the song is seen at 0 in another key. Sections put back come back in the song's
   present key (`movedSince`). Tests: `test/shepherd.test.ts`, `test/keys.test.ts`, `test/sectionedit.test.ts`.
 - Faders (Tracks panel **Levels**; Remote Script `set_volume`, `mixer` reports `volume {value, text}`):
   every channel, groups and the master; sent ~15 times a second while dragging (not only when let go);

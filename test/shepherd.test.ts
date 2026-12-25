@@ -543,10 +543,61 @@ test('coming from 1.23.0: old key changes let go, clips left alone, a marker lef
   }
 });
 
+test('an old marker is put right every time the set is opened, so closing Live without saving never moves a song twice', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'ablecon-shepherd-again-'));
+  // Here I Am To Worship, 12/27/26: moved from C to B before 1.24.0, the marker still says C.
+  const file = () => {
+    const live = stemSet([-1, 0]);
+    live.cues[0].name = '*First (C)';
+    return live;
+  };
+  await writeFile(path.join(dir, 's.json'), JSON.stringify({ version: 2, settings: {}, sets: [{ songIds: ['first', 'second'], lastUsed: '2026-12-20T00:00:00Z' }], songs: {
+    first: { name: 'First', tempo: null, semitones: -1, shepherd: { key: 'B', from: 'C', semitones: -1, asked: true } },
+    second: { name: 'Second', tempo: null, semitones: null },
+  } }));
+  for (let i = 0; i < 3; i++) { // closed without saving each time: the same old file again
+    const { controller, match, inLive, done } = await setup(file(), dir);
+    try {
+      await controller.applyShepherd(match('B', 'Bb'));
+      assert.deepEqual(inLive(), ['*First (B) -1', '*Second (Bb) 0'], `opened, time ${i + 1}`);
+    } finally {
+      done();
+    }
+  }
+  // Opened again while Ablecon stays on, and Shepherd is looked at before the set is read again.
+  const { fake, controller, match, inLive, done } = await setup(file(), dir);
+  try {
+    fake.set.cues[0].name = '*First (C)';
+    controller.songs = controller.songs.map((s) => (s.name === 'First' ? { ...s, key: parseKey('C')! } : s));
+    controller.liveTransposes.clear();
+    await controller.applyShepherd(match('B', 'Bb'));
+    assert.deepEqual(inLive(), ['*First (B) -1', '*Second (Bb) 0']);
+  } finally {
+    done();
+  }
+});
+
+test('an old note about a song says nothing about another recording of it', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'ablecon-shepherd-other-'));
+  await writeFile(path.join(dir, 's.json'), JSON.stringify({ version: 2, settings: {}, sets: [], songs: {
+    first: { name: 'First', tempo: null, semitones: -1, shepherd: { key: 'B', from: 'C', semitones: -1, asked: true } },
+  } }));
+  const live = stemSet([0, 0]);
+  live.cues[0].name = '*First (Db)'; // this one was recorded in Db
+  const a = await setup(live, dir);
+  await a.controller.applyShepherd(a.match('C', 'Bb'));
+  assert.deepEqual(a.inLive(), ['*First (C) -1', '*Second (Bb) 0']);
+  a.done();
+  const b = await setup(structuredClone(a.fake.set), dir);
+  await b.controller.applyShepherd(b.match('C', 'Bb'));
+  assert.deepEqual(b.inLive(), ['*First (C) -1', '*Second (Bb) 0'], 'right already: left alone');
+  b.done();
+});
+
 test('keys changed by hand are saved with their set', async () => {
   const { parseStore, emptyStore, commit, activeSetlist } = await import('../src/store.ts');
   const entry = { songId: 's1', name: 'Battle Belongs', tempo: null, semitones: 1, applied: 1 };
-  const file: SetlistFile = { version: 1, entries: [entry], settings: emptyStore().settings, handKeys: { s1: { key: 'Bb', to: 'C' } }, markersChecked: true };
+  const file: SetlistFile = { version: 1, entries: [entry], settings: emptyStore().settings, handKeys: { s1: { key: 'Bb', to: 'C' } } };
   const { store, index } = commit(emptyStore(), -1, file);
   const back = parseStore(JSON.stringify(store));
   assert.deepEqual(activeSetlist(back, index), file);

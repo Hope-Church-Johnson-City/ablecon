@@ -13,6 +13,10 @@ Deck setup, and a MAJOR version changes something you'll need to redo or reinsta
   stems ringing on underneath, the way Build Sundays does it. Separating the two puts the Ending back exactly: its section name,
   click, guide and tempo, and the same gap.
 - **Fixed:** Join and Separate could refuse, or leave a clip behind, when a Guide clip started a tiny bit before its song.
+- **Fixed: a song could be moved to Shepherd's key twice.** A set saved before 1.24.0 can have a marker that still names the old key
+  while its stems are already moved. Ablecon put that right only once per set, so if Ableton was closed without saving, the old
+  marker came back and the song was moved again (Here I Am To Worship ended up in Bb, marked B). Now it's checked every time a set
+  is opened and before any key from Shepherd, and Ablecon says so when it corrects a marker.
 
 ## 1.26.0
 
