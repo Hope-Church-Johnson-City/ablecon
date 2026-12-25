@@ -1143,29 +1143,46 @@ async function main() {
     box.hidePopover();
     box.append(...kept);
     return (closed === nothing && shown === nothing && Math.abs(low - 20) < 2 && middle < 2) || [closed, shown, low, middle].join(' / ');`);
-  await check('Edit: the icon between two songs changes Stop to AutoLink and back; out of Edit an arrow shows it, taking no room', `
+  await check('a round icon on the line between two songs shows how one goes into the next; a tap changes it; not in Edit; nothing is covered', `
     const items = () => $$('#setlist .trans');
+    const badge = (i) => items()[i].querySelector('.badge');
+    const problems = [];
+    // On the line between the two songs, inside the list, and over none of their text or controls.
+    const placed = (when) => items().forEach((li, i) => {
+      const b = badge(i).getBoundingClientRect(), box = $('#setlist').getBoundingClientRect();
+      const up = li.previousElementSibling, down = li.nextElementSibling;
+      const line = (up.getBoundingClientRect().bottom + down.getBoundingClientRect().top) / 2;
+      if (Math.abs((b.top + b.bottom) / 2 - line) > 1.5) problems.push(when + ': not on the line');
+      if (Math.abs(b.width - b.height) > 0.5 || getComputedStyle(badge(i)).visibility !== 'visible') problems.push(when + ': not a visible circle');
+      if (b.left < box.left || b.right > box.right) problems.push(when + ': outside the list');
+      for (const x of [...up.querySelectorAll('.name, .num, .tag, button, input, output'), ...down.querySelectorAll('.name, .num, .tag, button, input, output')]) {
+        const range = document.createRange(); range.selectNodeContents(x);
+        const r = x.matches('.name, .num') ? range.getBoundingClientRect() : x.getBoundingClientRect();
+        if (r.width && r.left < b.right && r.right > b.left && r.top < b.bottom - 0.5 && r.bottom > b.top + 0.5) problems.push(when + ': covers ' + (x.textContent || x.tagName));
+      }
+    });
     if (editing) tap($('#editBtn'));
-    const tops = () => $$('#setlist .song').map((x) => Math.round(x.getBoundingClientRect().top - $('#setlist').getBoundingClientRect().top)).join();
-    const before = tops();
-    const hidden = getComputedStyle(items()[0]).visibility === 'hidden';
+    if (items().length !== 2) problems.push('icons: ' + items().length);
+    const look = document.documentElement.dataset.look;
+    for (const l of ['live', 'stage', 'blackout', 'daylight', 'sanctuary', 'compact']) {
+      document.documentElement.dataset.look = l;
+      placed(l);
+    }
+    if (look) document.documentElement.dataset.look = look; else delete document.documentElement.dataset.look;
+    const cued = state.cuedId;
+    tap(badge(0));
+    await until(() => state.rows[0].transition === 'link' && items()[0].classList.contains('link'));
+    if (!/AutoLink/.test(badge(0).getAttribute('aria-label')) || !/AutoLink: Goes straight/.test($('#toasts').textContent)) problems.push('AutoLink not said');
+    tap(badge(1));
+    await until(() => /Joined: These two run together/.test($('#toasts').textContent));
+    if (state.rows[1].transition !== 'flow') problems.push('joined songs');
+    tap(badge(0));
+    await until(() => state.rows[0].transition === 'stop' && items()[0].classList.contains('stop'));
+    if (state.cuedId !== cued) problems.push('a tap on the icon chose a song');
     tap($('#editBtn'));
-    const n = items().length;
-    const btn = () => items()[0].querySelector('button');
-    const was = btn().textContent;
-    const flow = items()[1].querySelector('button');
-    tap(btn());
-    await until(() => state.rows[0].transition === 'link' && btn().textContent === '→AutoLink');
-    const box = $('#setlist').getBoundingClientRect();
-    const inside = $$('#setlist .trans *').every((x) => { const r = x.getBoundingClientRect(); return r.left >= box.left && r.right <= box.right + 0.5; });
+    if (items().length) problems.push('shown in Edit');
     tap($('#editBtn'));
-    const arrow = getComputedStyle(items()[0]).visibility === 'visible' && items()[0].textContent === '→' && !items()[0].querySelector('button');
-    const after = tops();
-    tap($('#editBtn'));
-    tap(btn());
-    await until(() => state.rows[0].transition === 'stop' && btn().textContent === '■Stop');
-    tap($('#editBtn'));
-    return (n === 2 && hidden && was === '■Stop' && flow.disabled && /Runs straight in/.test(flow.textContent) && inside && arrow && before === after) || [n, hidden, was, flow.textContent, inside, arrow, before, after].join(' / ');`);
+    return problems.length === 0 || problems.join(' / ');`);
   await check('the prepped songs are looked for again after they couldn\'t be read', `
     const real = sessionsList;
     const row = state.rows[0];

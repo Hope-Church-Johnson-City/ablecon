@@ -215,30 +215,36 @@ function renderSetlist() {
   const last = state.rows.findLastIndex((r) => !r.missing);
   state.rows.forEach((row, i) => {
     list.append(songItem(row, i));
-    if (!row.missing && i < last) list.append(transitionItem(row));
+    if (!editing && !row.missing && i < last) list.append(transitionItem(row));
   });
 }
 
 const TRANSITIONS = {
-  stop: { icon: '■', name: 'Stop', text: 'Stops at the end and gets the next song ready.' },
-  link: { icon: '→', name: 'AutoLink', text: 'Goes straight into the next song, with no gap.' },
-  flow: { icon: '→', name: 'Runs straight in', text: 'These two run together in Live. To stop between them, use Separate in Session Builder.' },
-  continue: { icon: '→', name: 'Keeps playing', text: 'Live plays on past the STOP (Settings: When a song ends).' },
+  stop: { icon: '<rect x="7.5" y="7.5" width="9" height="9" rx="1" fill="currentColor" stroke="none"/>', name: 'Stop', text: 'Stops at the end and gets the next song ready.' },
+  link: { icon: '<path d="M5 12h10"/><path d="M13 7.5l6 4.5-6 4.5z" fill="currentColor"/>', name: 'AutoLink', text: 'Goes straight into the next song, with no gap.' },
+  flow: { icon: '<path d="M10.5 8.5H8a3.5 3.5 0 0 0 0 7h2.5M13.5 8.5H16a3.5 3.5 0 0 1 0 7h-2.5M9 12h6"/>', name: 'Joined', text: 'These two run together in Live. To stop between them, use Separate in Session Builder.' },
+  continue: { icon: '<path d="M5 12h10"/><path d="M13 7.5l6 4.5-6 4.5z" fill="currentColor"/>', name: 'Keeps playing', text: 'Live plays on past the STOP (Settings: When a song ends).' },
 };
 
-/** Between two songs: how the first goes into the second. In Edit mode a tap changes it. */
+/**
+ * The round icon on the line between two songs (as in MultiTracks Playback): how the first goes into
+ * the second. A tap changes it. In the standard window only, not in Edit mode (Jeremy).
+ */
 function transitionItem(row) {
   const t = TRANSITIONS[row.transition] || TRANSITIONS.stop;
   const next = row.transition === 'stop' ? 'link' : 'stop';
-  // Out of Edit mode it's only a small arrow on the line between the two, where playback won't stop.
-  if (!editing) return el('li', { class: `trans mini ${row.transition}`, title: `${t.name}. ${t.text}` }, el('span', { class: 'ticon', role: 'img', 'aria-label': t.name }, t.icon));
-  return el('li', { class: `trans ${row.transition}` },
-    el('button', {
-      type: 'button', class: 'small', disabled: row.transition === 'flow',
-      'aria-label': `After ${row.name}: ${t.name}${row.transition === 'flow' ? '' : `. Change to ${TRANSITIONS[next].name}`}`,
-      onclick: () => send('transition', { songId: row.songId, transition: next }),
-    }, el('span', { class: 'ticon', 'aria-hidden': 'true' }, t.icon), el('span', { class: 'tname' }, t.name)),
-    el('span', { class: 'ttext' }, t.text));
+  const joined = row.transition === 'flow';
+  const badge = el('button', {
+    type: 'button', class: 'badge',
+    'aria-label': `After ${row.name}: ${t.name}${joined ? '' : `. Change to ${TRANSITIONS[next].name}`}`,
+    onclick: () => {
+      const to = joined ? t : TRANSITIONS[next];
+      if (!joined) send('transition', { songId: row.songId, transition: next });
+      toast(`${to.name}: ${to.text}`);
+    },
+  });
+  badge.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${t.icon}</svg>`;
+  return el('li', { class: `trans ${row.transition}`, title: `${t.name}. ${t.text}` }, badge);
 }
 
 /** What the Shepherd tag means for one song. */
