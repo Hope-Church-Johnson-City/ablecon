@@ -4,6 +4,11 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.25.1
+
+- **Fixed: your messages in the assistant were cut off** once the chat got longer than the panel.
+- **Fixed: scrolling in the assistant sometimes scrolled the page behind it.**
+
 ## 1.25.0
 
 - **An assistant, answered by Claude.** The round button in the bottom right corner opens a chat: ask it to prep

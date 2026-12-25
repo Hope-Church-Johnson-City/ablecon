@@ -291,7 +291,8 @@ html.has-ask body { padding-bottom: 84px; } /* room to scroll everything clear o
 .ask { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgb(0 0 0 / 0.3); z-index: 8; -webkit-app-region: no-drag; }
 .ask header { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .ask header h2 { flex: 1 1 auto; }
-.ask-log { flex: 1 1 auto; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.ask-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px; display: flex; flex-direction: column; gap: 12px; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.ask-log > * { flex-shrink: 0; } /* a long chat scrolls; nothing in it is squashed to fit */
 .ask-log p { margin: 0 0 6px; }
 .ask-log .li { display: flex; gap: 8px; }
 .ask-log .mark { flex: 0 0 auto; color: var(--muted); }
@@ -306,5 +307,5 @@ html.has-ask body { padding-bottom: 84px; } /* room to scroll everything clear o
 .ask-error { padding: 8px 12px; border-left: 4px solid var(--halt); background: var(--panel2); }
 .ask-hello { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .ask form { display: flex; gap: 8px; padding: 10px 14px 0; border-top: 1px solid var(--line); }
-.ask textarea { flex: 1 1 auto; min-width: 0; resize: none; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-btn); padding: 8px 10px; }
+.ask textarea { overscroll-behavior: contain; flex: 1 1 auto; min-width: 0; resize: none; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-btn); padding: 8px 10px; }
 .ask > .hint { margin: 6px 14px 10px; font-size: 12px; }

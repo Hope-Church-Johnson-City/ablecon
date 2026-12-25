@@ -1024,6 +1024,31 @@ async function main() {
     const ok = $('.ask-you').textContent === "What's in this set?" && said.querySelectorAll('.li').length === 2
       && [...said.querySelectorAll('b')].map((b) => b.textContent).join() === 'Morning Light' && /<b>not bold/.test(said.textContent) && $('#askText').value === '';
     return ok || said.innerHTML;`);
+  await check('a long chat scrolls: no message is squashed, and the page behind never scrolls with it', `
+    const real = assistant;
+    const long = 'Take the second chorus out of Morning Light and then put it back again, please.';
+    assistant = { ...real, items: Array.from({ length: 24 }, (_, i) => (i % 3 === 2
+      ? { who: 'change', text: long, detail: long, state: 'done', id: 900 + i } : { who: i % 3 ? 'claude' : 'you', text: long })) };
+    renderAssistant();
+    const log = $('#askLog');
+    const cut = [...log.children].filter((n) => n.scrollHeight > n.clientHeight + 2).length;
+    const wheel = (target, deltaY) => { const e = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true }); target.dispatchEvent(e); return e.defaultPrevented; };
+    const inside = log.children[5];
+    log.scrollTop = 200;
+    const middle = [wheel(inside, 50), wheel(inside, -50)];
+    log.scrollTop = 0;
+    const top = [wheel(inside, -50), wheel(inside, 50)];
+    log.scrollTop = log.scrollHeight;
+    const end = [wheel(inside, 50), wheel(inside, -50)];
+    const around = [wheel($('#ask h2'), 50), wheel($('#askText'), 50)];
+    const kept = log.children[3];
+    renderAssistant();
+    const same = log.children[3] === kept;
+    const scrolls = log.scrollHeight > log.clientHeight;
+    assistant = real;
+    renderAssistant();
+    const got = JSON.stringify([cut, scrolls, middle, top, end, around, same]);
+    return got === '[0,true,[false,false],[true,false],[true,false],[true,true],true]' || got;`);
   await check('the assistant asks before a change: nothing until Yes, and Space on the button never plays Live', `
     const id = state.rows.find((r) => r.name === 'Morning Light').songId;
     const was = rowById(id).tempo;

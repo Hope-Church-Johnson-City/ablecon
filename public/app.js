@@ -1497,7 +1497,13 @@ function renderAssistant() {
       ASK_FIRST.map((q) => el('button', { type: 'button', class: 'small ghost', onclick: () => send('assistantSend', { text: q }) }, q))));
   }
   if (a.activity) rows.push(el('div', { class: 'ask-doing' }, `${a.activity}…`));
-  log.replaceChildren(...rows);
+  // Only what changed is drawn again, so a scroll or selection in the chat isn't interrupted.
+  rows.forEach((row, i) => {
+    const there = log.children[i];
+    if (!there) log.append(row);
+    else if (there.outerHTML !== row.outerHTML || row.querySelector('button')) there.replaceWith(row);
+  });
+  while (log.children.length > rows.length) log.lastChild.remove();
   if (atEnd) log.scrollTop = log.scrollHeight;
   $('#askSend').textContent = a.busy ? 'Stop' : 'Send';
   $('#askSend').disabled = !a.configured;
@@ -1535,6 +1541,15 @@ $('#ask').addEventListener('keydown', (e) => {
     if (assistant && !assistant.busy) $('#askForm').requestSubmit();
   }
 });
+// Scrolling over the chat never moves the page behind it: not at the chat's ends, nor over its header or typing box.
+$('#ask').addEventListener('wheel', (e) => {
+  if (e.ctrlKey) return; // pinch to zoom
+  for (let n = e.target; n && n !== $('#ask'); n = n.parentElement) {
+    const scrolls = n.scrollHeight > n.clientHeight && /auto|scroll/.test(getComputedStyle(n).overflowY);
+    if (scrolls && (e.deltaY < 0 ? n.scrollTop > 0 : n.scrollTop + n.clientHeight < n.scrollHeight - 1)) return;
+  }
+  e.preventDefault();
+}, { passive: false });
 $('#claudeSave').onclick = () => {
   const apiKey = $('#claudeKey').value.trim();
   if (!apiKey) return;
