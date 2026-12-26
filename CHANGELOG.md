@@ -4,6 +4,12 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.27.1
+
+- **No more "Shepherd" label on songs that are in the right key.** It stayed on a song Ablecon had moved to Shepherd's key, so a
+  set that was right looked as if it had just been changed. Ablecon still says so in a message when it changes a key, and a song
+  it couldn't change still gets a ⚠.
+
 ## 1.27.0
 
 - **Runs together, in the menu between two songs** (press **Edit**): the chain starts the next song at this one's Ending in

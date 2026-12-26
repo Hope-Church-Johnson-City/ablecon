@@ -432,13 +432,12 @@ Paste the key and press **Save key**. Ablecon checks the key with Shepherd befor
   same root (A and Am, taken as a missing m).
 - **Follows changes in Shepherd** within a minute, or right away with **Check Shepherd For Keys**.
 - **Leaves changes you make in Ablecon alone.** A key you change with − / + stays until Shepherd's key for
-  that song changes; it has no Shepherd tag. That's remembered on that computer only: to
+  that song changes. That's remembered on that computer only: to
   have a different key everywhere, change it in Shepherd.
 - **A key changed in Live itself** (clips and marker) is moved back to Shepherd's, so change it in Shepherd or
   with − / +.
-- **Tags only the songs it changed.** A song Ablecon moved to Shepherd's key has a **Shepherd** tag, and **Now
-  Playing** says "from Shepherd". A song that was in the right key already has no tag. (Each computer tags the
-  changes it made itself.)
+- **No label on songs that are in the right key**, whether Ablecon moved them there or they were built that way. When
+  Ablecon changes a key, a message says which songs and from what key to what key.
 - **If a song can't be changed,** it's put back as it was and a message says why. **Check Shepherd For Keys**
   tries again.
 - **Keeps working if Shepherd can't be reached:** Settings says so, and the last plan read keeps being

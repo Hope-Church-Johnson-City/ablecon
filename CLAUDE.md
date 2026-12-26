@@ -201,8 +201,9 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
     while stopped and Oh CRAP! idle (`shepherdWaiting`). Nothing guessed: no key in the marker, or major
     against minor (not relative/same root) → left alone, a ⚠ says why. A failed song isn't retried every
     minute (`shepherdFailed`); **Check Shepherd now** retries.
-  - **Shepherd tag** only on songs Ablecon moved for Shepherd (Jeremy, 1.24.0): `shepherdMoved` per stored set, row
-    `shepherdKey.moved`. Not on songs already right. Couldn't be moved (`why`) → ⚠ with the reason in Edit.
+  - **No Shepherd tag** on songs in the right key (1.27.1, Jeremy; 1.24.0 tagged the ones Ablecon had moved, which read as "just
+    changed"): the message at the change is all. `shepherdKey.moved`/`shepherdMoved` are still kept but not shown. Couldn't be
+    moved (`why`) → ⚠ with the reason in Edit.
   - **Changes by hand:** `handKeys` per stored set (`{key, to}`): stays until Shepherd's key changes. Known on
     that Mac only; a key changed in Live itself is moved back to Shepherd's.
   - **Tests:** `test/shepherd.test.ts` (stand-in Shepherd) and two page checks. Checked read-only
