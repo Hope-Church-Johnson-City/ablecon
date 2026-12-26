@@ -19,6 +19,8 @@ import { existsSync } from 'node:fs';
 import { Assistant, claudeKeyFile } from './assistant.ts';
 import { assistantTools } from './assistanttools.ts';
 import type { PlannedService } from './sundays.ts';
+import { LogShipper, lokiFile, type Log } from './logship.ts';
+import { watchForLog } from './logevents.ts';
 
 export interface ServerOptions {
   port?: number; // web UI port (default 8420)
@@ -31,6 +33,7 @@ export interface ServerOptions {
   shepherdUrl?: string; // Shepherd's address (default https://shepherd.hopejc.org; ABLECON_SHEPHERD_URL)
   claudeUrl?: string; // Claude's address (default https://api.anthropic.com; ABLECON_CLAUDE_URL)
   claudeKey?: string | null; // a key to use instead of the saved one (ABLECON_CLAUDE_KEY; testing)
+  lokiUrl?: string | null; // a log server to use instead of the saved one (ABLECON_LOKI_URL; testing)
   shepherdKey?: string | null; // a key to use instead of the saved one (ABLECON_SHEPHERD_KEY; testing)
 }
 
@@ -40,6 +43,8 @@ export interface RunningServer {
   controller: Controller;
   /** Tell every page that a newer Ablecon is available (null: none). */
   setUpdate(update: { version: string; url: string } | null): void;
+  /** Write a line to the log that's sent to the log server (nothing, when there's none). */
+  log: Log;
   close(): Promise<void>;
 }
 
@@ -155,7 +160,13 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const controller = new Controller(live, opts.setlistPath);
   await controller.init();
   let update: { version: string; url: string } | null = null;
-  const snapshot = () => ({ ...controller.snapshot(), appVersion: APP_VERSION, update, waveforms: waveforms.versions() });
+  const snapshot = () => ({ ...controller.snapshot(), appVersion: APP_VERSION, update, waveforms: waveforms.versions(), logServer: shipper.status });
+  const shipper = new LogShipper({
+    file: lokiFile(opts.setlistPath),
+    envUrl: opts.lokiUrl ?? process.env.ABLECON_LOKI_URL ?? null,
+    onStatus: () => broadcast({ type: 'state', state: snapshot() }),
+  });
+  const watch = watchForLog(shipper.log, live, controller);
   const waveforms = new Waveforms(
     live,
     new EnvelopeCache(opts.waveformDir ?? path.join(path.dirname(opts.setlistPath), 'ablecon-waveforms')),
@@ -167,7 +178,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     baseUrl: opts.shepherdUrl ?? process.env.ABLECON_SHEPHERD_URL ?? undefined,
     songs: () => controller.songs.map((s) => ({ id: s.id, name: s.name })),
     onMatch: (m) => controller.applyShepherd(m),
-    onStatus: () => broadcast({ type: 'state', state: snapshot() }),
+    onStatus: () => {
+      broadcast({ type: 'state', state: snapshot() });
+      watch.shepherd(shepherd.status);
+    },
   });
   controller.shepherdStatus = () => shepherd.status;
   controller.on('songs', () => {
@@ -279,6 +293,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     const c = await waitingConfig(dir);
     const r = await controller.withProgress(`Prepping and saving "${name}"`, (step) => prepSong(c, dir, name, step));
     log(`Prepped ${r.name}`);
+    shipper.log('info', 'builder.prep', `Prepped ${r.name}`);
     return r;
   }
   async function prepApi(req: http.IncomingMessage, res: http.ServerResponse, route: string) {
@@ -305,6 +320,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (route === '/api/prep/run') return json(res, 200, await runPrep(dir, String(body.name ?? '')));
       return json(res, 404, { error: 'not found' });
     } catch (err) {
+      shipper.log('warn', 'builder.prep', `Prep songs: ${(err as Error).message}`);
       return json(res, 400, { error: (err as Error).message });
     }
   }
@@ -327,9 +343,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       else if (now.state === 'copying') controller.showProgress({ title: `Building ${sv.name}`, step: `Copying stems: ${now.copied} of ${now.total}`, fraction: 0.1 + (0.9 * now.copied) / Math.max(1, now.total) });
     };
     update({});
+    shipper.log('info', 'builder.build', `Building ${sv.name}`, { songs: sv.songs.length });
     void loadConfig(prepConfigFile).then((c) => buildService(c.root, sv, after, update))
-      .then(() => log(`Built ${sv.name}`))
-      .catch((err) => update({ state: 'failed', error: (err as Error).message }))
+      .then(() => { log(`Built ${sv.name}`); shipper.log('info', 'builder.build', `Built ${sv.name}`); })
+      .catch((err) => { update({ state: 'failed', error: (err as Error).message }); shipper.log('error', 'builder.build', `Couldn't build ${sv.name}: ${(err as Error).message}`); })
       .finally(() => { building = null; controller.showProgress(null); });
   }
   async function sundaysApi(req: http.IncomingMessage, res: http.ServerResponse, route: string) {
@@ -425,6 +442,14 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   controller.on('position', (position) => broadcast({ type: 'position', position }));
   controller.on('notice', (notice) => broadcast({ type: 'notice', notice }));
 
+  /** Changes made on the page that nothing else tells the log about. */
+  const logCommand = (cmd: Command) => {
+    const what = { tempo: cmd.tempo, key: cmd.semitones, transition: cmd.transition, settings: JSON.stringify(cmd.settings ?? {}) }[cmd.action];
+    if (what === undefined) return;
+    const song = controller.songs.find((s) => s.id === cmd.songId)?.name;
+    shipper.log('info', 'command', `${cmd.action}${song ? ` of "${song}"` : ''}: ${what ?? 'none'}`, { action: cmd.action, song });
+  };
+
   wss.on('connection', (ws, req) => {
     const local = onThisMac(req);
     ws.on('close', () => watching.delete(ws));
@@ -441,10 +466,17 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (!cmd || typeof cmd !== 'object') return;
       try {
         if (String(cmd.action).startsWith('assistant')) await assistantCommand(ws, local, cmd);
-        else await dispatch(controller, cmd, shepherd);
+        else if (cmd.action === 'logServer') {
+          // Where the log goes is this Mac's own business: a phone can't send it somewhere else.
+          if (!local) throw new Error('The log server is set on the Mac Ablecon runs on');
+          await shipper.setAddress(typeof cmd.url === 'string' ? cmd.url : null);
+        } else await dispatch(controller, cmd, shepherd);
+        logCommand(cmd);
         ws.send(JSON.stringify({ type: 'result', id: cmd.id, ok: true }));
       } catch (err) {
         ws.send(JSON.stringify({ type: 'result', id: cmd.id, ok: false, error: (err as Error).message }));
+        // Not the assistant's: what it says can hold parts of the chat.
+        if (!String(cmd.action).startsWith('assistant')) shipper.log('warn', 'command.failed', `${String(cmd.action).slice(0, 40)}: ${(err as Error).message}`);
       }
     });
   });
@@ -458,6 +490,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   });
 
   live.on('connection', (up) => log(up ? `Connected to Live ${live.liveVersion ?? ''}`.trim() : 'Waiting for Live (is the Ablecon control surface selected?)'));
+  await shipper.start().catch(() => {}); // only reads two small files; sending is in the background
+  shipper.log('info', 'app.start', `Ablecon ${APP_VERSION} started`, { macos: (process as { getSystemVersion?: () => string }).getSystemVersion?.() ?? os.release(), chip: process.arch, app: process.versions.electron ? 'Mac app' : 'command line', port });
+  if (controller.startWarning) shipper.log('warn', 'setlist', controller.startWarning);
   await live.start();
   await assistant.start();
   void shepherd.start().catch(() => {}); // problems show in Settings
@@ -466,17 +501,22 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     port,
     urls: lanUrls(port),
     controller,
+    log: shipper.log,
     setUpdate: (next) => {
       update = next ? { version: next.version, url: next.url } : null;
       broadcast({ type: 'state', state: snapshot() });
     },
     close: async () => {
+      shipper.log('info', 'app.stop', `Ablecon ${APP_VERSION} is quitting`, { playing: controller.position.playing });
+      const sent = shipper.close();
+      watch.stop();
       shepherd.stop();
       assistant.stop();
       live.stop();
       for (const client of wss.clients) client.terminate();
       await new Promise<void>((resolve) => wss.close(() => resolve()));
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      await sent;
     },
   };
   return running;

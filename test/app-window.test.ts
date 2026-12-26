@@ -29,6 +29,29 @@ test("no question can freeze Ablecon: each one goes on its window, and an update
   assert.match(main, /if \(response !== 0\) \{[^}]*\}\s*\/\/[^\n]*\n\s*const lastBlocked = updater\.blockedReason/);
 });
 
+test('errors, updates and Companion setup in the Mac app go to the log, and quitting never waits for it', async () => {
+  const main = await readFile(path.join(root, 'app/main.js'), 'utf8');
+  const logged: string[][] = [];
+  const handlers: Record<string, (e: unknown) => void> = {};
+  const cut = (from: string, to: string) => main.slice(main.indexOf(from), main.indexOf(to, main.indexOf(from)));
+  const ctx = vm.createContext({
+    process: { on: (what: string, fn: (e: unknown) => void) => (handlers[what] = fn) }, console: { error() {}, log() {} }, path, app: { getPath: () => '/nowhere' },
+    fs: { appendFile: async () => {} }, updateLog: () => '', companionLog: () => '', companionLogWrites: Promise.resolve(), server: null,
+  });
+  vm.runInContext(cut("process.on('uncaughtException'", 'if (!app.requestSingleInstanceLock') + cut('function logCompanion', 'const companionFiles') + cut('function logUpdate', 'async function checkForUpdates'), ctx);
+  handlers.uncaughtException(new Error('before the server is up')); // must not throw
+  ctx.server = { log: (level: string, event: string, msg: string, fields?: { stack?: string }) => logged.push([level, event, msg, fields?.stack ? 'stack' : '']) };
+  handlers.uncaughtException(new Error('boom'));
+  handlers.unhandledRejection('odd');
+  vm.runInContext(`logUpdate('check failed: no network'); logUpdate('downloaded and checked x'); logCompanion("couldn't set up: x"); logCompanion('set up: module 1')`, ctx);
+  assert.deepEqual(logged, [
+    ['error', 'app.error', 'boom', 'stack'], ['error', 'app.error', 'odd', ''],
+    ['warn', 'update', 'check failed: no network', ''], ['info', 'update', 'downloaded and checked x', ''],
+    ['warn', 'companion', "couldn't set up: x", ''], ['info', 'companion', 'set up: module 1', ''],
+  ]);
+  assert.match(main, /app\.on\('before-quit', \(\) => \{\n  if \(server\) server\.close\(\);\n\}\);/, 'not waited for, and quitting is never put off');
+});
+
 test('⌘, opens Settings in the Mac app, as in any Mac app', async () => {
   const main = await readFile(path.join(root, 'app/main.js'), 'utf8');
   assert.match(main, /label: 'Settings…', accelerator: 'CmdOrCtrl\+,', click: \(\) => win\?\.webContents\.executeJavaScript\('window\.openSettings && window\.openSettings\(\)'\)/);

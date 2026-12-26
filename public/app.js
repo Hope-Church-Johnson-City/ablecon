@@ -188,6 +188,7 @@ function render() {
   if (document.activeElement !== $('#noKeyTag')) $('#noKeyTag').value = state.settings.noKeyTag;
   if (document.activeElement !== $('#sectionsTrack')) $('#sectionsTrack').value = state.settings.sectionsTrack;
   renderShepherd(state.shepherd);
+  renderLogServer(state.logServer);
   renderProgress(state.builderProgress);
   renderBuilder();
 
@@ -342,6 +343,20 @@ function shepherdText(shep) {
     failed: 'Ablecon couldn\u2019t change it. Check Shepherd For Keys tries again.',
   }[shep.why] || '';
   return `Shepherd has this song in ${shep.key} (${shep.plan}). ${why}`.trim();
+}
+
+/** Settings → Log server: only on the Mac Ablecon runs on. */
+function renderLogServer(s) {
+  $('#logSet').classList.toggle('hidden', !s || !['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname));
+  if (!s) return;
+  if (document.activeElement !== $('#logUrl')) $('#logUrl').value = s.url || '';
+  $('#logOff').disabled = s.state === 'off';
+  $('#logStatus').textContent = {
+    off: 'Off: nothing is sent.',
+    trying: 'Trying the log server\u2026',
+    ok: 'Connected: the log is being sent.',
+    waiting: `${s.message || ''} Ablecon keeps the log and tries again by itself.`,
+  }[s.state] || '';
 }
 
 /** The Shepherd part of Settings. */
@@ -1397,6 +1412,14 @@ $('#jumpBars').onchange = (e) => send('settings', { settings: { jumpBars: Number
 $('#noKeyTag').onchange = (e) => send('settings', { settings: { noKeyTag: e.target.value } });
 $('#sectionsTrack').onchange = (e) => send('settings', { settings: { sectionsTrack: e.target.value } });
 $('#rescanBtn').onclick = () => send('refresh');
+$('#logSave').onclick = () => {
+  const url = $('#logUrl').value.trim();
+  if (!url) return;
+  $('#logUrl').blur();
+  $('#logStatus').textContent = 'Trying the log server\u2026';
+  send('logServer', { url });
+};
+$('#logOff').onclick = () => send('logServer', { url: null });
 $('#shepherdSave').onclick = () => {
   const key = $('#shepherdKey').value.trim();
   if (!key) return;
@@ -1748,7 +1771,7 @@ for (const dialog of document.querySelectorAll('dialog')) {
   dialog.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.isComposing || !e.target.matches('input')) return;
     e.preventDefault();
-    const save = { shepherdKey: '#shepherdSave', claudeKey: '#claudeSave', prepRoot: '#prepRootSave' }[e.target.id];
+    const save = { shepherdKey: '#shepherdSave', claudeKey: '#claudeSave', prepRoot: '#prepRootSave', logUrl: '#logSave' }[e.target.id];
     if (save) $(save).click();
     else if (e.target.type !== 'search') e.target.blur();
   });

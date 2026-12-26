@@ -24,6 +24,7 @@ let fake = null;
 let server = null;
 let shepherd = null;
 let claude = null;
+let loki = null; // a stand-in for the log server: takes everything, counts the requests
 
 /**
  * A stand-in for Shepherd's Integration API (/api/v1, Bearer key, scope services:read): one Sunday
@@ -132,10 +133,12 @@ async function main() {
   await writeFile(path.join(dir, 'songprep.json'), JSON.stringify({ root: prepRoot, reference: 'reference.als' }));
   shepherd = await startFakeShepherd();
   claude = await startFakeClaude();
+  loki = http.createServer((req, res) => { req.resume(); req.on('end', () => { loki.asked = req.url; res.writeHead(204).end(); }); });
+  await new Promise((r) => loki.listen(0, '127.0.0.1', r));
   server = await startServer({
     port: 0, host: '127.0.0.1', livePort, setlistPath: path.join(dir, 'setlist.json'), publicDir: path.join(root, 'public'), log: () => {},
     shepherdUrl: `http://127.0.0.1:${shepherd.address().port}`, shepherdKey: null,
-    claudeUrl: claude.url, claudeKey: null,
+    claudeUrl: claude.url, claudeKey: null, lokiUrl: null,
   });
   server.controller.scanSettleMs = 40;
   server.controller.panicFadeMs = 400; // PANIC's 2-bar fade, shortened for the checks
@@ -723,6 +726,30 @@ async function main() {
     const warned = !!stuck.querySelector('.tag.warn') && !stuck.querySelector('.tag.shep') && /marker has no key/.test(stuck.querySelector('.warnlist').textContent);
     return (state.rows[0].semitones === 3 && tags[0] === 'A → Bb' && !tags.some((t) => t.startsWith('Shepherd')) && /semitones/.test(title) && warned) || tags.join('/') + ' | ' + title + ' | warned ' + warned;`);
 
+  // ---- the log server ----------------------------------------------------------------
+  const lokiAt = `127.0.0.1:${loki.address().port}`;
+  await check('Settings → Log server: an address is saved and tried, a wrong one says so, and Stop sending turns it off', `
+    $('#toasts').textContent = '';
+    tap($('#settingsBtn'));
+    const shown = $('#logSet').getBoundingClientRect().height > 0;
+    const before = $('#logStatus').textContent;
+    $('#logUrl').value = 'ftp://x';
+    tap($('#logSave'));
+    await until(() => /starts with http/.test($('#toasts').textContent));
+    await until(() => $('#logStatus').textContent === before);
+    $('#logUrl').value = '${lokiAt}';
+    tap($('#logSave'));
+    await until(() => state.logServer.state === 'ok');
+    const on = $('#logStatus').textContent, url = $('#logUrl').value;
+    const waiting = (renderLogServer({ ...state.logServer, state: 'waiting', message: 'Not there.' }), $('#logStatus').textContent);
+    tap($('#logOff'));
+    await until(() => state.logServer.state === 'off');
+    const off = $('#logStatus').textContent, empty = $('#logUrl').value === '' && $('#logOff').disabled;
+    $('#settings').close();
+    return (shown && before.startsWith('Off') && on.startsWith('Connected') && url === 'http://${lokiAt}' && /^Not there\\. .*tries again/.test(waiting) && off === before && empty)
+      || [shown, before, on, url, waiting, off, empty].join(' | ');`);
+  record('the log went to Loki\'s push address', loki.asked === '/loki/api/v1/push', String(loki.asked));
+
   // ---- phone width -----------------------------------------------------------------
   // (The Tracks panel is left in Outputs here, so the phone check covers the pickers too.)
   win.setContentSize(375, 812);
@@ -1295,6 +1322,7 @@ async function finish(code) {
   } catch { /* closing anyway */ }
   if (fake) fake.kill();
   if (shepherd) shepherd.close();
+  if (loki) loki.close();
   if (claude) claude.close();
   app.exit(code);
 }

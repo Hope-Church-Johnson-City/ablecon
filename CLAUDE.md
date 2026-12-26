@@ -373,6 +373,14 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   - `scripts/ui-check.mjs` is syntax-checked before Electron runs it (a typo popped up a window on Jeremy's screen).
   - Known, left alone: Oh CRAP! pressed twice very fast can start its fade twice; a renamed Sections track isn't watched
     by the Remote Script; the script doesn't retry port 11100 if it's taken when Live starts.
+- Log server (1.28.0; Brant: "ship all helpful logs to the Loki logging server"; `src/logship.ts`, `src/logevents.ts`, ws action
+  `logServer`, Settings **Log server**): `POST /loki/api/v1/push`, labels only app/version/computer/level, JSON lines. Off without
+  an address, which is in `loki.json` next to the setlist and **never in this public repo**; set only on this Mac (`onThisMac`).
+  `log()` only adds to a list: never await sending, never show a message for it, never log its own failures. `logevents.ts` only
+  listens to the controller's events (Oh CRAP! untouched). Every text goes through `redact`; never log the assistant's
+  chat, pasted emails or keys. Quitting writes unsent lines to `loki-unsent.json` at once and isn't put off (`preventDefault` in
+  `before-quit` would also stop a Mac from shutting down). Tests: `test/logship.test.ts`, `test/app-window.test.ts`, page check.
+  Not yet tried with the real server.
 - Section loops, six looks (per device; **Ableton** is the default), outdated Remote Script warning,
   phone layout.
 - One-click updates (`src/update.ts`, `app/main.js`): newer GitHub release found at launch and every 6 h,

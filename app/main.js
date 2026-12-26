@@ -46,6 +46,12 @@ async function migrateSetlist() {
 process.on('uncaughtException', (err) => {
   console.error(err);
   fs.appendFile(path.join(app.getPath('userData'), 'errors.log'), `${new Date().toISOString()} ${err?.stack ?? err}\n`).catch(() => {});
+  server?.log('error', 'app.error', String(err?.message ?? err), { stack: err?.stack });
+});
+// As before, a promise nobody waited for stops nothing; now it's logged too.
+process.on('unhandledRejection', (err) => {
+  console.error(err);
+  server?.log('error', 'app.error', String(err?.message ?? err), { stack: err?.stack });
 });
 
 if (!app.requestSingleInstanceLock()) {
@@ -128,6 +134,8 @@ function showWindow() {
     shell.openExternal(url);
     return { action: 'deny' };
   });
+  win.webContents.on('render-process-gone', (_e, details) => server?.log('error', 'page.gone', `Ablecon's window stopped: ${details.reason}`, { code: details.exitCode }));
+  win.on('unresponsive', () => server?.log('warn', 'page.stuck', "Ablecon's window isn't responding"));
   win.on('closed', () => (win = null));
   return win;
 }
@@ -231,6 +239,7 @@ let lastCompanionState = null;
 
 let companionLogWrites = Promise.resolve();
 function logCompanion(msg) {
+  server?.log(msg.startsWith("couldn't") ? 'warn' : 'info', 'companion', msg);
   const line = `${new Date().toISOString()} ${msg}\n`;
   companionLogWrites = companionLogWrites.then(() => fs.appendFile(companionLog(), line)).catch(() => {}); // in order
   console.log(`Companion: ${msg}`);
@@ -325,6 +334,7 @@ const updateLog = () => path.join(app.getPath('userData'), 'update.log');
 
 /** Each update step goes to update.log, so a failed update can be looked into afterwards. */
 function logUpdate(msg) {
+  server?.log(/failed|wasn't|can't/.test(msg) ? 'warn' : 'info', 'update', msg);
   const line = `${new Date().toISOString()} ${msg}\n`;
   fs.appendFile(updateLog(), line).catch(() => {});
   console.log(`Update: ${msg}`);
@@ -334,6 +344,7 @@ async function checkForUpdates({ offer, interactive = false }) {
   if (updating) return;
   try {
     const found = await updater.checkForUpdate({ current: app.getVersion(), arch: process.arch, api: updateFeed });
+    if (found && found.version !== availableUpdate?.version) logUpdate(`Ablecon ${found.version} is available (this is ${app.getVersion()})`);
     availableUpdate = found;
     server.setUpdate(found);
     buildMenu();
