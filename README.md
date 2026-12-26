@@ -749,21 +749,21 @@ page for looking at logs, which doesn't take them. The first time, macOS may ask
 local network: choose **Allow**.
 
 - **Sent:** Ablecon starting and quitting, versions, Live connecting and disconnecting, the songs in the
-  open set, songs starting and stopping (with key, tempo and section), key, tempo, transition and
-  settings changes, Shepherd's plan and problems, Session Builder's changes, updates, Companion setup, Oh CRAP! being
+  open set and the setlist's order, songs starting and stopping (with key, tempo and section), key, tempo, transition and
+  settings changes, Shepherd's plan and problems, Session Builder's changes, Oh CRAP! being
   used, every message Ablecon shows, commands that failed, and errors with their stack traces.
 - **Not sent:** position reports, faders and mutes; the assistant's chat; pasted emails (a built service's name and song
   count are); the Shepherd and Claude keys. Anything that looks like a key, a password or an email address
   is taken out of every line, and home folders become `~`. The Remote Script's own messages stay in
-  Live's log.
+  Live's log, and updates and Companion setup in `update.log` and `companion.log` next to the setlist.
 - **It never holds anything up.** Lines are sent in the background, a few seconds' worth at a time, and an
   answer is waited for at most 5 seconds. If the server is away, Ablecon tries again after 5 seconds, then less often (at
   most every 5 minutes), without messages. Up to 3000 lines (1 MB) wait; past that the oldest go,
   and the log says how many. Lines left when Ablecon quits are kept in `loki-unsent.json` and sent
-  next time.
-- **In Loki:** labels `app` (`ablecon`), `version`, `computer` (the Mac's name) and `level` (`info`, `warn`,
-  `error`). Each line is JSON with `msg`, `event` and details, so for example `{app="ablecon"} | json | event="song.start"`
-  or `{app="ablecon", level="error"}`.
+  next time. A line over 64 KB or older than 29 days is left out (Loki's limits here are 256 KB and 30 days).
+- **In Loki:** labels `job` and `service_name` (both `ablecon`), `host` (the Mac's name) and `level` (`info`, `warn`,
+  `error`). Each line is JSON with `msg`, `event`, `version` and details, so for example `{job="ablecon"} | json | event="song.start"`
+  or `{job="ablecon", level="error"}`.
 - **Where the address is kept:** `loki.json` next to the setlist, on that Mac only. It isn't in the code,
   which is public. Only the Mac Ablecon runs on can change it, not phones. A server that needs a sign-in or a tenant ID isn't supported yet.
 
@@ -1072,7 +1072,7 @@ reports each track's and the master's `volume` as `{value, text}`). Replies are 
   change, and old Remote Scripts or unreadable audio. The page check plays the fake set's stems from
   generated audio (silent half, loud half) and checks the drawing follows it.
 - **Log server** (against a stand-in Loki): the format and batches, the server away, slow, refusing or not
-  Loki at all, the limit on waiting lines, what's taken out, lines kept when quitting, what a service
+  Loki at all, the limits on waiting lines, their size and age, what's taken out, lines kept when quitting, what a service
   looks like in the log, and Play, Stop and quitting not waiting for a server that hangs.
 - **Remote Script** (Python): request handling, track/clip/device reporting, applying changes, mutes, chunking.
 

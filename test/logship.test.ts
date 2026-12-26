@@ -80,10 +80,12 @@ test('lines go to Loki in batches, with few labels, in order', async () => {
   const streams = loki.pushes[0].streams;
   assert.deepEqual(streams.map((x) => x.stream.level).sort(), ['error', 'info']);
   for (const x of streams) {
-    assert.deepEqual(Object.keys(x.stream).sort(), ['app', 'computer', 'level', 'version']);
-    assert.equal(x.stream.app, 'ablecon');
-    assert.equal(x.stream.version, APP_VERSION);
+    assert.deepEqual(Object.keys(x.stream).sort(), ['host', 'job', 'level', 'service_name']);
+    assert.equal(x.stream.job, 'ablecon');
+    assert.equal(x.stream.service_name, 'ablecon');
+    assert.equal(x.stream.host, os.hostname().split('.')[0]);
   }
+  assert.ok(loki.lines.every((l) => l.version === APP_VERSION), 'the version is in the line, not a label');
   const all = loki.pushes.flatMap((p) => p.streams.flatMap((x) => x.values));
   assert.equal(new Set(all.map(([ts]) => ts)).size, 600, 'each line has its own time');
   const inOrder = [...all].sort((a, b) => (BigInt(a[0]) < BigInt(b[0]) ? -1 : 1)).map(([, line]) => JSON.parse(line).n);
@@ -142,6 +144,25 @@ test('only so many lines wait: the oldest go, and how many is said afterwards', 
   for (let i = 0; i < 100; i++) big.s.log('info', 'x', `${i} ${'a'.repeat(3000)}`);
   await big.s.close();
   assert.ok((await readFile(big.unsent, 'utf8')).length < 25_000);
+  await s.close();
+  loki.close();
+});
+
+test('a line too big or too old for Loki is left out, and the others still go', async () => {
+  const loki = new FakeLoki();
+  const url = await loki.start();
+  const file = await scratch();
+  const day = 24 * 60 * 60_000;
+  const kept = (ms: number, msg: string) => ({ ts: `${BigInt(Date.now() - ms) * 1_000_000n}`, level: 'info', line: JSON.stringify({ msg, event: 'x' }) });
+  await writeFile(path.join(path.dirname(file), 'loki-unsent.json'), JSON.stringify([kept(31 * day, 'too old'), kept(28 * day, 'four weeks'), kept(day, 'é'.repeat(130_000)), kept(1000, 'just now')]));
+  const { s } = await shipper(url, { file });
+  // As much as a line can hold here, in letters of several bytes: many long fields.
+  s.log('info', 'x', 'huge', Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`f${i}`, '→'.repeat(6000)])));
+  s.log('info', 'x', 'after');
+  await until(() => loki.events('log.lost').length === 1);
+  assert.deepEqual(loki.events('x').map((l) => l.msg), ['four weeks', 'just now', 'after']);
+  assert.equal(loki.events('log.lost')[0].lines, 3);
+  for (const p of loki.pushes) for (const x of p.streams) for (const [, line] of x.values) assert.ok(Buffer.byteLength(line) < 256 * 1024);
   await s.close();
   loki.close();
 });
@@ -301,6 +322,7 @@ test('a service, as the log tells it: started, Live and its set, songs, a key, p
   await ask({ action: 'stop' });
   await wait(50);
   await ask({ action: 'tempo', songId: two.id, tempo: 99 });
+  await ask({ action: 'move', from: 0, to: 1 });
   t.server.log('error', 'app.error', 'boom', { stack: 'Error: boom\n    at x' });
   ws.terminate();
   await t.server.close();
@@ -310,6 +332,8 @@ test('a service, as the log tells it: started, Live and its set, songs, a key, p
   assert.equal(loki.events('live.connected').length, 1);
   assert.equal(loki.events('live.connected')[0].script, t.server.controller.snapshot().scriptVersion);
   assert.ok(String(loki.events('set.opened')[0].songs).includes(one.name));
+  assert.ok(String(loki.events('set.opened')[0].order).startsWith(`${one.name}, ${two.name}`));
+  assert.deepEqual(loki.events('setlist.order').map((l) => l.msg.startsWith(`Setlist order: ${two.name}, ${one.name}`)), [true], 'once, in the new order');
   assert.equal(loki.events('song.start').length, 1, 'one line for the song, not one for each report');
   assert.equal(loki.events('song.start')[0].song, one.name);
   assert.equal(loki.events('song.stop')[0].song, one.name);

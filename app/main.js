@@ -239,7 +239,6 @@ let lastCompanionState = null;
 
 let companionLogWrites = Promise.resolve();
 function logCompanion(msg) {
-  server?.log(msg.startsWith("couldn't") ? 'warn' : 'info', 'companion', msg);
   const line = `${new Date().toISOString()} ${msg}\n`;
   companionLogWrites = companionLogWrites.then(() => fs.appendFile(companionLog(), line)).catch(() => {}); // in order
   console.log(`Companion: ${msg}`);
@@ -334,7 +333,6 @@ const updateLog = () => path.join(app.getPath('userData'), 'update.log');
 
 /** Each update step goes to update.log, so a failed update can be looked into afterwards. */
 function logUpdate(msg) {
-  server?.log(/failed|wasn't|can't/.test(msg) ? 'warn' : 'info', 'update', msg);
   const line = `${new Date().toISOString()} ${msg}\n`;
   fs.appendFile(updateLog(), line).catch(() => {});
   console.log(`Update: ${msg}`);
@@ -344,7 +342,6 @@ async function checkForUpdates({ offer, interactive = false }) {
   if (updating) return;
   try {
     const found = await updater.checkForUpdate({ current: app.getVersion(), arch: process.arch, api: updateFeed });
-    if (found && found.version !== availableUpdate?.version) logUpdate(`Ablecon ${found.version} is available (this is ${app.getVersion()})`);
     availableUpdate = found;
     server.setUpdate(found);
     buildMenu();

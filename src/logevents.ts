@@ -1,7 +1,9 @@
 // What Ablecon writes to its log (sent by src/logship.ts). This only listens: it changes nothing in Live,
 // calls nothing that does, and an error in here goes no further.
 //
-// Not logged: position reports, faders, mutes, the assistant's chat, pasted emails, keys to other services.
+// Not logged: position reports, faders, mutes, the assistant's chat, pasted emails, keys to other services. Nor
+// what has a log file of its own next to the setlist (update.log, companion.log): those are collected by
+// themselves on the tracks computer, and would show up twice.
 
 import type { Controller } from './controller.ts';
 import type { LiveClient } from './liveClient.ts';
@@ -44,19 +46,31 @@ export function watchForLog(log: Log, live: LiveClient, controller: Controller):
   // ---- the set, and keys ----
   let setOpen = '';
   let songs: Song[] = [];
+  let file = controller.file;
+  let order = '';
+  /** The setlist's songs in the order they're played, leaving out those missing from the set. */
+  const orderNow = () => controller.file.entries.flatMap((e) => controller.songs.find((s) => s.id === e.songId)?.name ?? []).join(', ');
   const onSongs = safely(() => {
     songs = controller.songs;
     const now = songs.map((s) => s.id).join('|');
     if (now === setOpen) return;
     setOpen = now;
+    file = controller.file;
+    order = orderNow();
     if (!songs.length) return log('warn', 'set.opened', 'The set open in Live has no songs Ablecon can read');
-    log('info', 'set.opened', `Set in Live: ${songs.length} song${songs.length === 1 ? '' : 's'}`, { songs: songs.map(withKey).join(', '), notes: controller.parseWarnings.join(' · ') || null });
+    log('info', 'set.opened', `Set in Live: ${songs.length} song${songs.length === 1 ? '' : 's'}`, { songs: songs.map(withKey).join(', '), order, notes: controller.parseWarnings.join(' · ') || null });
   });
   let panic: string = controller.panicPhase;
   const onState = safely(() => {
     if (controller.panicPhase !== panic) {
       panic = controller.panicPhase;
       log(panic === 'idle' ? 'info' : 'warn', 'panic', `Oh CRAP!: ${({ idle: 'over', fadingOut: 'fading out', stopped: 'stopped, next section ready', fadingIn: 'fading back in' } as Record<string, string>)[panic] ?? panic}`);
+    }
+    if (controller.file !== file && controller.songs.map((s) => s.id).join('|') === setOpen) { // else a new set: onSongs says it
+      file = controller.file;
+      const now = orderNow();
+      if (now !== order) log('info', 'setlist.order', `Setlist order: ${now}`);
+      order = now;
     }
     if (controller.songs === songs) return;
     const before = new Map(songs.map((s) => [s.id, s]));

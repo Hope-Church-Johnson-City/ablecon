@@ -29,7 +29,7 @@ test("no question can freeze Ablecon: each one goes on its window, and an update
   assert.match(main, /if \(response !== 0\) \{[^}]*\}\s*\/\/[^\n]*\n\s*const lastBlocked = updater\.blockedReason/);
 });
 
-test('errors, updates and Companion setup in the Mac app go to the log, and quitting never waits for it', async () => {
+test('errors in the Mac app go to the log server, what has its own log file does not, and quitting never waits for it', async () => {
   const main = await readFile(path.join(root, 'app/main.js'), 'utf8');
   const logged: string[][] = [];
   const handlers: Record<string, (e: unknown) => void> = {};
@@ -44,11 +44,8 @@ test('errors, updates and Companion setup in the Mac app go to the log, and quit
   handlers.uncaughtException(new Error('boom'));
   handlers.unhandledRejection('odd');
   vm.runInContext(`logUpdate('check failed: no network'); logUpdate('downloaded and checked x'); logCompanion("couldn't set up: x"); logCompanion('set up: module 1')`, ctx);
-  assert.deepEqual(logged, [
-    ['error', 'app.error', 'boom', 'stack'], ['error', 'app.error', 'odd', ''],
-    ['warn', 'update', 'check failed: no network', ''], ['info', 'update', 'downloaded and checked x', ''],
-    ['warn', 'companion', "couldn't set up: x", ''], ['info', 'companion', 'set up: module 1', ''],
-  ]);
+  // update.log and companion.log are collected by themselves on the tracks computer: sent from here, they'd be there twice.
+  assert.deepEqual(logged, [['error', 'app.error', 'boom', 'stack'], ['error', 'app.error', 'odd', '']]);
   assert.match(main, /app\.on\('before-quit', \(\) => \{\n  if \(server\) server\.close\(\);\n\}\);/, 'not waited for, and quitting is never put off');
 });
 

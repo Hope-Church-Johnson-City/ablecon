@@ -8,9 +8,9 @@ Deck setup, and a MAJOR version changes something you'll need to redo or reinsta
 
 - **Ablecon can send its log to a log server** (Grafana Loki), so a problem at a service can be looked into afterwards. It's off
   until you give it the server's address: **Settings → Log server**, on the Mac Ablecon runs on.
-  - **Sent:** Ablecon starting and quitting, versions, Live connecting and disconnecting, the songs in the set, songs starting and
-    stopping, key and tempo changes, what Shepherd answered, Session Builder's changes, updates, Companion setup, Oh CRAP! being
-    used, warnings, and errors with their details.
+  - **Sent:** Ablecon starting and quitting, versions, Live connecting and disconnecting, the songs in the set and their order, songs
+    starting and stopping, key and tempo changes, what Shepherd answered, Session Builder's changes, Oh CRAP! being used, warnings,
+    and errors with their details. (Updates and Companion setup keep their own files, `update.log` and `companion.log`.)
   - **Never sent:** the Shepherd and Claude keys, the assistant's chat, pasted emails. Home folders are shortened to `~`.
   - It never holds up playing, starting or quitting. If the server can't be reached, the newest lines are kept and sent later.
 

@@ -22,8 +22,7 @@ export type Log = (level: LogLevel, event: string, msg: string, fields?: LogFiel
 interface Entry {
   ts: string; // nanoseconds since 1970, as Loki wants it
   level: LogLevel;
-  version: string; // of the Ablecon that wrote it (a line can be sent after an update)
-  line: string;
+  line: string; // JSON, with the version of the Ablecon that wrote it
 }
 
 export interface LogStatus {
@@ -33,6 +32,9 @@ export interface LogStatus {
 }
 
 const MAX_TEXT = 6000; // one text in a line (a stack trace)
+// Loki takes lines up to 256 KB and 30 days old. Past that they're left out, so they can't hold up the others.
+const MAX_LINE = 64 * 1024;
+const MAX_AGE_MS = 29 * 24 * 60 * 60_000;
 
 // ---- what never leaves this Mac -------------------------------------------------------------------
 
@@ -95,13 +97,15 @@ export interface LogShipperOptions {
   maxBytes?: number;
 }
 
+const size = (e: Entry) => Buffer.byteLength(e.line);
+
 const BATCH_LINES = 250;
 const BATCH_BYTES = 256 * 1024;
 const REPEAT_MS = 30_000; // the same problem again within this time is counted, not sent again
 
 export class LogShipper {
   private readonly opts: Required<Omit<LogShipperOptions, 'envUrl' | 'file'>> & { file: string; envUrl: string | null };
-  private readonly computer = os.hostname().replace(/\.local$/i, '');
+  private readonly host = os.hostname().split('.')[0]; // without the network's part, which changes with the network
   private url: string | null = null;
   private waiting: Entry[] = [];
   private bytes = 0;
@@ -137,7 +141,7 @@ export class LogShipper {
     try {
       const kept = JSON.parse(readFileSync(this.unsentFile, 'utf8')) as Entry[];
       this.kept = true;
-      for (const e of kept) if (/^\d+$/.test(e.ts) && typeof e.line === 'string' && typeof e.version === 'string' && ['info', 'warn', 'error'].includes(e.level)) this.add(e);
+      for (const e of kept) if (/^\d+$/.test(e.ts) && typeof e.line === 'string' && ['info', 'warn', 'error'].includes(e.level)) this.add(e);
     } catch { /* none kept */ }
     this.setStatus('trying');
     this.schedule(this.opts.flushMs);
@@ -192,7 +196,7 @@ export class LogShipper {
       }
       const more: LogFields = {};
       for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== null) more[k] = typeof v === 'string' ? redact(v) : v;
-      this.push(level, JSON.stringify({ msg: text, event, ...more, ...(repeated ? { repeated } : {}) }));
+      this.push(level, JSON.stringify({ msg: text, event, version: APP_VERSION, ...more, ...(repeated ? { repeated } : {}) }));
       this.schedule(this.opts.flushMs);
     } catch { /* a line that can't be written is left out */ }
   };
@@ -201,16 +205,30 @@ export class LogShipper {
     // Each line gets its own nanosecond, so they stay in order.
     const ms = BigInt(Date.now()) * 1_000_000n;
     this.lastTs = ms > this.lastTs ? ms : this.lastTs + 1n;
-    this.add({ ts: String(this.lastTs), level, version: APP_VERSION, line });
+    this.add({ ts: String(this.lastTs), level, line });
   }
 
   private add(e: Entry): void {
+    if (size(e) > MAX_LINE) {
+      this.lost++;
+      return;
+    }
     this.waiting.push(e);
-    this.bytes += e.line.length;
+    this.bytes += size(e);
     while (this.waiting.length > this.opts.maxLines || (this.bytes > this.opts.maxBytes && this.waiting.length > 1)) {
-      this.bytes -= this.waiting.shift()!.line.length;
+      this.bytes -= size(this.waiting.shift()!);
       this.lost++;
     }
+  }
+
+  /** Lines that waited so long that Loki wouldn't take them any more. */
+  private dropOld(): void {
+    const oldest = BigInt(Date.now() - MAX_AGE_MS) * 1_000_000n;
+    const fresh = this.waiting.filter((e) => BigInt(e.ts) > oldest);
+    if (fresh.length === this.waiting.length) return;
+    this.lost += this.waiting.length - fresh.length;
+    this.waiting = fresh;
+    this.bytes = fresh.reduce((n, e) => n + size(e), 0);
   }
 
   private setStatus(state: LogStatus['state'], message: string | null = null): void {
@@ -242,20 +260,20 @@ export class LogShipper {
   /** One request with the oldest lines. They leave the list only once Loki has them (or refuses them for good). */
   private async sendBatch(): Promise<void> {
     const url = this.url;
+    this.dropOld();
     if (!url || !this.waiting.length) return;
     const batch: Entry[] = [];
-    let size = 0;
+    let total = 0;
     for (const e of this.waiting) {
-      if (batch.length && (batch.length >= BATCH_LINES || size + e.line.length > BATCH_BYTES)) break;
+      if (batch.length && (batch.length >= BATCH_LINES || total + size(e) > BATCH_BYTES)) break;
       batch.push(e);
-      size += e.line.length;
+      total += size(e);
     }
     const streams = new Map<string, { stream: Record<string, string>; values: Array<[string, string]> }>();
     for (const e of batch) {
-      const key = `${e.version}|${e.level}`;
-      // Few labels with few values (Loki's own advice); everything else is in the line.
-      if (!streams.has(key)) streams.set(key, { stream: { app: 'ablecon', version: e.version, computer: this.computer, level: e.level }, values: [] });
-      streams.get(key)!.values.push([e.ts, e.line]);
+      // Few labels with few values (Loki's own advice); versions, songs and everything else are in the line.
+      if (!streams.has(e.level)) streams.set(e.level, { stream: { job: 'ablecon', service_name: 'ablecon', host: this.host, level: e.level }, values: [] });
+      streams.get(e.level)!.values.push([e.ts, e.line]);
     }
     let status = 0;
     let problem = '';
@@ -277,7 +295,7 @@ export class LogShipper {
     if (taken || refused) {
       const gone = new Set(batch); // some may have been dropped from the list meanwhile
       this.waiting = this.waiting.filter((e) => !gone.has(e));
-      this.bytes = this.waiting.reduce((n, e) => n + e.line.length, 0);
+      this.bytes = this.waiting.reduce((n, e) => n + size(e), 0);
     }
     if (taken) {
       this.failures = 0;
@@ -286,7 +304,7 @@ export class LogShipper {
         rmSync(this.unsentFile, { force: true });
       }
       if (this.lost && !this.closed) {
-        this.push('warn', JSON.stringify({ msg: `${this.lost} older log lines were lost while the log server couldn't take them`, event: 'log.lost', lines: this.lost }));
+        this.push('warn', JSON.stringify({ msg: `${this.lost} older log lines were lost while the log server couldn't take them`, event: 'log.lost', version: APP_VERSION, lines: this.lost }));
         this.lost = 0;
       }
       this.setStatus('ok');
