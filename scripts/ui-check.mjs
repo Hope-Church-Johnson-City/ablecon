@@ -676,7 +676,7 @@ async function main() {
     return !was || 'Settings was already open';`);
 
   // ---- keys from Shepherd ------------------------------------------------------------
-  await check('Settings connects to Shepherd with a key; the songs in its plan get its keys; none is tagged "Shepherd" once its key is right', `
+  await check('Settings connects to Shepherd with a key; the songs in its plan get its keys; only the one it changed is tagged "Shepherd"', `
     await until(() => !position.playing);
     const hiddenBefore = $('#shepherdCheck').classList.contains('hidden');
     tap($('#settingsBtn'));
@@ -694,7 +694,7 @@ async function main() {
     await until(() => /Keys from Shepherd/.test($('#toasts').textContent)); // the note comes just after the key
     const noPopup = !document.querySelector('dialog[open]') && /Keys from Shepherd: Morning Light G → A\\. Save the set/.test($('#toasts').textContent);
     const tags0 = rowTags(0), tags1 = rowTags(1), tags2 = rowTags(2);
-    const ok = before.startsWith('Not connected') && tags0[0] === 'A' && state.rows[0].originalKey === 'A' && state.rows[0].liveTranspose === 2 && !tags0.some((t) => t.startsWith('Shepherd')) && !/Shepherd/.test($('#nowKey').textContent) && tags1[0] === 'Bb' && !tags1.includes('Shepherd')
+    const ok = before.startsWith('Not connected') && tags0[0] === 'A' && state.rows[0].originalKey === 'A' && state.rows[0].liveTranspose === 2 && tags0.includes('Shepherd') && tags1[0] === 'Bb' && !tags1.includes('Shepherd')
       && !tags2.some((t) => t.startsWith('Shepherd')) && /Sunday Morning: Living Water, .*: 2 of 3 songs are in this Live set\. Not in the set: Doxology\./.test(status)
       && placeholder === 'shp_uich… (saved)' && !JSON.stringify(state).includes('${SHEPHERD_TEST_KEY}');
     return (ok && hiddenBefore && noPopup) || [hiddenBefore, 'no popup ' + noPopup, $('#toasts').textContent, before, tags0.join('/'), tags1.join('/'), tags2.join('/'), status, placeholder].join(' | ');`);

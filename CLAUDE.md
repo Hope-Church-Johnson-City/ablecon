@@ -201,9 +201,9 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
     while stopped and Oh CRAP! idle (`shepherdWaiting`). Nothing guessed: no key in the marker, or major
     against minor (not relative/same root) → left alone, a ⚠ says why. A failed song isn't retried every
     minute (`shepherdFailed`); **Check Shepherd now** retries.
-  - **No Shepherd tag** on songs in the right key (1.27.1, Jeremy; 1.24.0 tagged the ones Ablecon had moved, which read as "just
-    changed"): the message at the change is all. `shepherdKey.moved`/`shepherdMoved` are still kept but not shown. Couldn't be
-    moved (`why`) → ⚠ with the reason in Edit.
+  - **Shepherd tag** only on songs Ablecon moved for Shepherd since the set was opened (1.27.1, Jeremy): `shepherdMoved` in the
+    controller's memory, cleared when Live connects, row `shepherdKey.moved`. Not on songs already right, and not remembered: a set
+    opened with the right keys shows none. Couldn't be moved (`why`) → ⚠ with the reason in Edit.
   - **Changes by hand:** `handKeys` per stored set (`{key, to}`): stays until Shepherd's key changes. Known on
     that Mac only; a key changed in Live itself is moved back to Shepherd's.
   - **Tests:** `test/shepherd.test.ts` (stand-in Shepherd) and two page checks. Checked read-only
@@ -340,7 +340,7 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   `undo_last` (asked for by Jeremy) undoes the chat's changes, last first, until Ablecon quits: every change of
   the saved set goes through the controller's `rewriteSet`, which notes the file, its backup, what was written
   and the setlist before (`lastSetChange`); `restoreSet` writes the backup back byte for byte (`restoreOpenSet`,
-  keeping another backup) and restores removed/swaps/removedSongs/handKeys/shepherdMoved and the order. A new
+  keeping another backup) and restores removed/swaps/removedSongs/handKeys and the order. A new
   kind of set change must use `rewriteSet`; a new in-Live tool must be `undoable`. The conversation is only ever added to (thinking blocks are tied to it), and every
   tool call gets a result, also after Stop. Key in `claude.json` (mode 600), last 4 characters to the page; an API
   key, because Anthropic doesn't allow apps to sign in with a Claude plan. Only for pages on this Mac

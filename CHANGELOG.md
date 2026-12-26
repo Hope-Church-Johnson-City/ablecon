@@ -6,9 +6,9 @@ Deck setup, and a MAJOR version changes something you'll need to redo or reinsta
 
 ## 1.27.1
 
-- **No more "Shepherd" label on songs that are in the right key.** It stayed on a song Ablecon had moved to Shepherd's key, so a
-  set that was right looked as if it had just been changed. Ablecon still says so in a message when it changes a key, and a song
-  it couldn't change still gets a ⚠.
+- **The "Shepherd" label is only on songs that were just changed.** It used to stay on a song Ablecon had once moved to Shepherd's
+  key, so a set that was right looked as if it had just been changed. Now it shows when a key is changed, and is gone the next
+  time the set is opened with the song in the right key.
 
 ## 1.27.0
 

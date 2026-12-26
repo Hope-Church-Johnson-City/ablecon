@@ -436,8 +436,9 @@ Paste the key and press **Save key**. Ablecon checks the key with Shepherd befor
   have a different key everywhere, change it in Shepherd.
 - **A key changed in Live itself** (clips and marker) is moved back to Shepherd's, so change it in Shepherd or
   with − / +.
-- **No label on songs that are in the right key**, whether Ablecon moved them there or they were built that way. When
-  Ablecon changes a key, a message says which songs and from what key to what key.
+- **Labels only the songs it just changed.** When Ablecon moves a song to Shepherd's key, the song gets a **Shepherd** label and
+  **Now Playing** says "from Shepherd". The label is gone the next time the set is opened, once the song is in the right key. A
+  song that was right already has no label.
 - **If a song can't be changed,** it's put back as it was and a message says why. **Check Shepherd For Keys**
   tries again.
 - **Keeps working if Shepherd can't be reached:** Settings says so, and the last plan read keeps being

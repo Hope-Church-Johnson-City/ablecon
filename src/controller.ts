@@ -127,6 +127,8 @@ export class Controller extends EventEmitter<ControllerEvents> {
   /** Shepherd's plan for the open Live set (set by the server's ShepherdSync; null: none). */
   shepherdMatch: PlanMatch | null = null;
   shepherdStatus: () => ShepherdStatus | null = () => null;
+  /** Songs Ablecon moved to Shepherd's key since this set was opened, and that key: the page's Shepherd label. */
+  private shepherdMoved = new Map<string, string>();
   private shepherdWaiting = false; // keys from Shepherd wait until Live stops
   private shepherdFailed = new Map<string, string>(); // songs that couldn't be moved to this key of Shepherd's: not tried again every minute
   /** Separates two songs in the saved set and opens it again in Live (src/arrange.ts; tests stand in). */
@@ -198,13 +200,13 @@ export class Controller extends EventEmitter<ControllerEvents> {
       if (this.position.playing) throw new Error('Stop Live first: undoing opens the set again.');
       const open = await this.openSet();
       const done = await this.rewriteSet(`Undoing: ${what}`, (step) => this.restoreSetFile(open, was.file, was.backup, step));
-      const { removed, swaps, removedSongs, joins, handKeys, shepherdMoved } = was.setlist;
+      const { removed, swaps, removedSongs, joins, handKeys } = was.setlist;
       const now = new Map(this.file.entries.map((e) => [e.songId, e]));
       await this.save({
         version: 1, settings: this.file.settings,
         entries: was.setlist.entries.map((e) => ({ ...e, ...(now.has(e.songId) ? { tempo: now.get(e.songId)!.tempo } : {}) })),
         ...(removed ? { removed } : {}), ...(swaps ? { swaps } : {}), ...(removedSongs ? { removedSongs } : {}),
-        ...(joins ? { joins } : {}), ...(handKeys ? { handKeys } : {}), ...(shepherdMoved ? { shepherdMoved } : {}),
+        ...(joins ? { joins } : {}), ...(handKeys ? { handKeys } : {}),
         ...(this.file.transitions ? { transitions: this.file.transitions } : {}), // Ablecon's own, not in the set: as they are now
       });
       this.notice('info', `Undone: ${what}. Live is opening ${setName(done.file ?? was.file)} again, exactly as it was before.`);
@@ -255,6 +257,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
     this.live = live;
     this.setlistPath = setlistPath;
     live.on('connection', (up: boolean) => {
+      if (up) this.shepherdMoved.clear(); // Live started or opened a set: a song that's right now wasn't just changed
       if (up) void this.refresh().catch((err) => this.notice('error', `Could not read the Live set: ${err.message}`));
       this.emit('state');
     });
@@ -1555,9 +1558,9 @@ export class Controller extends EventEmitter<ControllerEvents> {
     const set = d.do === 'keep' && d.why === 'same';
     const why = set ? null : d.do === 'keep' ? d.why : this.shepherdWaiting ? 'waiting' : this.shepherdFailed.has(songId) ? 'failed' : null;
     const p = this.shepherdMatch!.plan;
-    // Moved there for Shepherd (not built in that key): the only songs the page tags "Shepherd".
+    // Moved there for Shepherd since the set was opened: the only songs the page labels "Shepherd".
     const now = this.keyOf(songId);
-    const moved = set && !!now && this.file.shepherdMoved?.[songId] === keyName(now);
+    const moved = set && !!now && this.shepherdMoved.get(songId) === keyName(now);
     return { key: keyName(target), set, moved, why, plan: [p.serviceType, p.title].filter(Boolean).join(': ') };
   }
 
@@ -1629,13 +1632,13 @@ export class Controller extends EventEmitter<ControllerEvents> {
           await this.save(before);
         } else {
           const now = this.keyOf(song.id);
-          if (now) await this.save({ ...this.file, shepherdMoved: { ...this.file.shepherdMoved, [song.id]: keyName(now) } });
+          if (now) this.shepherdMoved.set(song.id, keyName(now));
           changed.set(song.id, `${song.name} ${was} → ${key}`);
         }
       }
       const list = this.songs.flatMap((s) => changed.get(s.id) ?? []); // in the set's order
+      this.emit('state'); // the labels, then the message about them
       if (list.length) this.notice('info', `Keys from Shepherd: ${list.join(', ')}. Save the set in Live to keep them.`);
-      this.emit('state');
     });
   }
 

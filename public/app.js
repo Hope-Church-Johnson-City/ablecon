@@ -333,6 +333,7 @@ window.addEventListener('resize', placeTransMenu);
 
 /** What the Shepherd tag means for one song. */
 function shepherdText(shep) {
+  if (shep.set) return `Ablecon changed this song to Shepherd's key, ${shep.key} (${shep.plan}). Save the set in Live to keep it.`;
   const why = {
     'by-hand': 'You changed the key here, so it stays until Shepherd\u2019s key changes.',
     'no-marker-key': 'The song\u2019s marker has no key in it, so Ablecon can\u2019t tell how far to move it. Add the key it\u2019s in to the marker in Live, like "Song (G)".',
@@ -372,6 +373,8 @@ function songItem(row, i) {
   const stuck = shep && ['no-marker-key', 'major-minor', 'failed'].includes(shep.why) ? shepherdText(shep) : null;
   const moved = row.semitones ? `${keyText(row.semitones)} semitones. ` : '';
   if (keyTag) tags.push(el('span', { class: 'tag key', title: moved ? `${moved}Set when the song is chosen, or with Apply.` : shep && !shep.set ? shepherdText(shep) : 'The key in the song\u2019s marker in Live' }, keyTag));
+  // "Shepherd" only on a song that was just changed for Shepherd (Jeremy: not on one that's right already).
+  if (shep && shep.moved) tags.push(el('span', { class: 'tag shep', title: shepherdText(shep) }, 'Shepherd'));
   if (!row.missing) tags.push(tempoTag(row));
   if (row.key && row.key.pending) tags.push(el('span', { class: 'tag pending', title: 'Finishes when Live stops' }, 'Key waiting'));
   if (stuck || (row.key && (row.key.warnings.length || row.key.error))) tags.push(el('span', { class: 'tag warn', title: stuck || '' }, '⚠'));
@@ -1269,6 +1272,7 @@ function renderPosition() {
     $('#nowTempo').textContent = bpmText(position.tempo);
     const label = keyLabel(focus);
     $('#nowKey').textContent = label && focus.originalKey ? `Key ${label}` : label;
+    if (focus.shepherdKey && focus.shepherdKey.moved && label) $('#nowKey').append(el('span', { class: 'keynote' }, ' · from Shepherd'));
     document.querySelectorAll('#sections button').forEach((b) => {
       const s = focus.sections[Number(b.dataset.i)];
       if (!s || sectionsFor !== focus.songId) return; // drawn again in a moment
