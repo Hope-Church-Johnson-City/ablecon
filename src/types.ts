@@ -121,7 +121,6 @@ export interface SetlistFile {
   removedSongs?: RemovedSong[]; // songs taken out of this set (newest last)
   joins?: JoinRecord[]; // songs joined to the next one at their Ending in this set
   handKeys?: Record<string, HandKey>; // by song id: keys changed by hand in Ablecon
-  shepherdMoved?: Record<string, string>; // by song id: the key Ablecon moved it to because Shepherd said so
   transitions?: Record<string, Transition>; // by song id, chosen for this set (missing: as Settings says)
 }
 

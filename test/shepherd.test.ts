@@ -349,11 +349,17 @@ test('the set carries its own keys: copied to another computer, or opened again 
   assert.equal(b.applies(), 0, 'nothing to do there');
   b.done();
   // Not saved: Live opens it as it was, on the first computer.
-  // The set as saved, opened again on the first computer: still marked as changed for Shepherd.
+  // The set as saved, opened again on the first computer: right, so no longer marked as changed (1.27.1).
   const d = await setup(structuredClone(a.fake.set), a.dir);
   await d.controller.applyShepherd(d.match('A', 'B'));
   assert.equal(d.applies(), 0);
-  assert.equal(d.row('First').shepherdKey!.moved, true);
+  assert.deepEqual([d.row('First').shepherdKey!.set, d.row('First').shepherdKey!.moved], [true, false]);
+  // Opened again while Ablecon stays on: the same, until Shepherd has another key.
+  await d.controller.applyShepherd(d.match('Bb', 'B'));
+  assert.deepEqual(['First', 'Second'].map((n) => d.row(n).shepherdKey!.moved), [true, false], 'only the one just changed');
+  (d.controller as unknown as { live: { emit(e: string, up: boolean): void } }).live.emit('connection', true);
+  await d.controller.applyShepherd(d.match('Bb', 'B'));
+  assert.deepEqual([d.row('First').originalKey, d.row('First').shepherdKey!.moved], ['Bb', false]);
   d.done();
   const c = await setup(stemSet([0, -3]), a.dir);
   await c.controller.applyShepherd(c.match('A', 'B'));
