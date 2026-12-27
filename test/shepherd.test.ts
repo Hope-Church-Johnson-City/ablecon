@@ -492,6 +492,51 @@ test('all or nothing: if a clip or the marker can\'t be changed, the song stays 
   }
 });
 
+test("a song whose stems aren't warped isn't said to have moved; it moves once they all are", async () => {
+  const set = stemSet([0, -3]);
+  set.tracks[1].clips[0].warping = false;
+  set.tracks.push({ ...structuredClone(set.tracks[1]), index: 2, name: 'Bass' });
+  const { controller, fake, match, row, inLive, notices, applies, done } = await setup(set);
+  try {
+    await controller.applyShepherd(match('A', 'Bb'));
+    const r = row('First');
+    assert.deepEqual([r.originalKey, r.playedKey, r.semitones, r.liveTranspose], ['G', 'G', null, null], 'shown as it is');
+    assert.deepEqual([r.shepherdKey!.set, r.shepherdKey!.moved, r.shepherdKey!.why], [false, false, 'stuck']);
+    assert.deepEqual([r.key!.stuck, r.key!.unwarped], [true, ['Keys', 'Bass']]);
+    assert.ok(!notices.some((n) => /Keys from Shepherd/.test(n)), 'nothing was changed, so nothing is said to be');
+
+    // Asked every minute: nothing is sent. With one of the two warped it still waits, or the other would stay behind.
+    fake.set.tracks[1].clips[0].warping = true;
+    await controller.applyShepherd(match('A', 'Bb'));
+    assert.equal(applies(), 0);
+    assert.equal(row('First').shepherdKey!.why, 'stuck');
+
+    fake.set.tracks[2].clips[0].warping = true;
+    await controller.applyShepherd(match('A', 'Bb'));
+    assert.deepEqual(inLive(), ['*First (A) 2', '*Second (Bb) -3']);
+    assert.equal(fake.set.tracks[2].clips[0].pitch, 2);
+    assert.deepEqual([row('First').shepherdKey!.moved, row('First').key!.stuck], [true, false]);
+  } finally {
+    done();
+  }
+});
+
+test("a key chosen by hand for a song that isn't warped waits; it isn't taken as done", async () => {
+  const set = stemSet([0, -3]);
+  set.tracks[1].clips[0].warping = false;
+  const { controller, fake, ids, row, inLive, done } = await setup(set);
+  try {
+    await controller.setKey(ids.First, 2);
+    await controller.applyKeyNow(ids.First);
+    assert.deepEqual([row('First').semitones, row('First').key!.stuck], [2, true]);
+    fake.set.tracks[1].clips[0].warping = true;
+    await controller.applyKeyNow(ids.First);
+    assert.deepEqual([inLive()[0], row('First').semitones, row('First').key!.stuck], ['*First (A) 2', null, false]);
+  } finally {
+    done();
+  }
+});
+
 test('clips set apart from the others stay apart when a song moves', async () => {
   const live = stemSet([-1, 0]);
   live.tracks[1].clips.push({ index: 2, name: 'Keys 1b', start: 20, end: 30, isAudio: true, warping: true, pitch: 1 });

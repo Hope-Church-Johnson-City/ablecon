@@ -4,6 +4,13 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.29.0
+
+- **Press the ⚠ on a song to see what's wrong and how to fix it.** It opens a box in plain words, and doesn't cue the song.
+- **A song whose stems aren't warped is no longer said to have changed key.** Live can't change the key of a clip with Warp off, but
+  Ablecon said the song had moved and showed the new number. Now it shows the key the song is really in, with a ⚠. Once
+  Warp is on for all its stems, Ablecon moves it to Shepherd's key by itself.
+
 ## 1.28.0
 
 - **Ablecon can send its log to a log server** (Grafana Loki), so a problem at a service can be looked into afterwards. It's off

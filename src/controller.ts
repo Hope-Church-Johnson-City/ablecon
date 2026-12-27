@@ -61,6 +61,8 @@ export interface KeyStatus {
   semitones: number | null; // what Ablecon last set for this song
   pending: boolean; // some changes wait until Live stops
   warnings: string[];
+  unwarped: string[]; // tracks Live can't transpose in this song, because Warp is off
+  stuck: boolean; // nothing in the song could be moved, so it's still in the key it was in
   error: string | null;
 }
 
@@ -331,7 +333,16 @@ export class Controller extends EventEmitter<ControllerEvents> {
     }
     const same = next.size === this.liveTransposes.size && [...next].every(([id, t]) => this.liveTransposes.get(id) === t);
     this.liveTransposes = next;
-    if (!same) this.emit('state');
+    // Every stem is warped now: the song can be moved after all (not at the first one: the others would stay behind).
+    let freed = false;
+    for (const song of this.songs) {
+      if (!this.keyStatus.get(song.id)?.stuck) continue;
+      const { unwarped } = planKey(song, 0, tracks, this.file.settings.noKeyTag, this.file.settings.sectionsTrack);
+      if (unwarped.length || !next.has(song.id)) continue;
+      this.keyStatus.delete(song.id);
+      freed = true;
+    }
+    if (!same || freed) this.emit('state');
     return true;
   }
 
@@ -1140,7 +1151,8 @@ export class Controller extends EventEmitter<ControllerEvents> {
     }
     // The marker moves with the clips; in a song without any, with its Pitch devices.
     const moves = semitones !== from && now.some((op) => op.kind === 'clip' || plan.clipOps.length === 0);
-    if (semitones !== from && !plan.clipOps.length && !plan.deviceOps.length) plan.warnings.push('Nothing in this song can be transposed.');
+    const stuck = semitones !== from && !plan.clipOps.length && !plan.deviceOps.length && !plan.clipsInKey && !plan.devicesInKey;
+    if (stuck) plan.warnings.push('Nothing in this song can be transposed.');
     const marker = moves ? await this.markerOp(song, semitones - from) : null;
     const errors: string[] = [];
     if (marker) errors.push(...(await this.applyOps([marker])).map((e) => (/unknown op kind/.test(e)
@@ -1162,11 +1174,13 @@ export class Controller extends EventEmitter<ControllerEvents> {
     }
     if (later.length > 0) this.pendingKeys.add(songId);
     else this.pendingKeys.delete(songId);
-    const done = later.length === 0 && errors.length === 0 && !(opts.clipsOnly && plan.deviceOps.length);
+    const done = !stuck && later.length === 0 && errors.length === 0 && !(opts.clipsOnly && plan.deviceOps.length);
     this.keyStatus.set(songId, {
       semitones: done ? semitones : this.keyStatus.get(songId)?.semitones ?? null,
       pending: later.length > 0,
       warnings: plan.warnings,
+      unwarped: plan.unwarped,
+      stuck,
       error: errors.length ? errors.join('; ') : null,
     });
     if (later.length > 0) this.notice('info', `Key for "${song.name}" will finish applying when Live stops.`);
@@ -1556,7 +1570,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
     if (!found || !target) return null;
     const d = decideKey(this.keyOf(songId), this.file.handKeys?.[songId] ?? null, found.key);
     const set = d.do === 'keep' && d.why === 'same';
-    const why = set ? null : d.do === 'keep' ? d.why : this.shepherdWaiting ? 'waiting' : this.shepherdFailed.has(songId) ? 'failed' : null;
+    const why = set ? null : d.do === 'keep' ? d.why : this.shepherdWaiting ? 'waiting' : this.keyStatus.get(songId)?.stuck ? 'stuck' : this.shepherdFailed.has(songId) ? 'failed' : null;
     const p = this.shepherdMatch!.plan;
     // Moved there for Shepherd since the set was opened: the only songs the page labels "Shepherd".
     const now = this.keyOf(songId);
@@ -1579,7 +1593,6 @@ export class Controller extends EventEmitter<ControllerEvents> {
    */
   applyShepherd(match: PlanMatch | null, retry = false): Promise<void> {
     this.shepherdMatch = match;
-    if (retry) this.shepherdFailed.clear();
     return this.run(async () => {
       this.shepherdWaiting = !!match && (this.position.playing || this.panicPhase !== 'idle');
       if (!match || this.shepherdWaiting) {
@@ -1590,6 +1603,10 @@ export class Controller extends EventEmitter<ControllerEvents> {
         this.emit('state');
         return; // the next look at Shepherd tries again
       }
+      if (retry) this.shepherdFailed.clear();
+      // A song that couldn't be moved is tried again once its stems are warped (readTransposes), or when asked to.
+      const stuck = (id: string) => !retry && !!this.keyStatus.get(id)?.stuck;
+      if (this.songs.some((s) => stuck(s.id))) await this.readTransposes();
       const moves: Array<{ song: Song; move: number; key: string }> = [];
       for (const song of this.songs) {
         const planned = match.matches.get(song.id);
@@ -1600,7 +1617,7 @@ export class Controller extends EventEmitter<ControllerEvents> {
         if (d.do === 'keep' && d.why === 'by-hand' && hand && hand.key === null) {
           await this.save(setlist.setHandKey(this.file, song.id, { ...hand, key: keyName(parseKey(planned.key)!) }));
         }
-        if (d.do !== 'move' || this.shepherdFailed.get(song.id) === d.key) continue;
+        if (d.do !== 'move' || stuck(song.id) || this.shepherdFailed.get(song.id) === d.key) continue;
         moves.push({ song, move: d.semitones, key: d.key });
       }
       if (!moves.length) {
@@ -1627,7 +1644,9 @@ export class Controller extends EventEmitter<ControllerEvents> {
           failed = true;
           this.notice('error', `The key of "${song.name}" couldn't be changed: ${(err as Error).message}`);
         }
-        if (failed) {
+        if (this.keyStatus.get(song.id)?.stuck) {
+          await this.save(before); // still in its old key: the page says why
+        } else if (failed) {
           this.shepherdFailed.set(song.id, key);
           await this.save(before);
         } else {

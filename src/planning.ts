@@ -19,6 +19,7 @@ export interface KeyPlan {
   deviceOps: KeyOp[]; // Pitch devices on MIDI tracks (affect the whole timeline)
   clipsInKey: number; // warped clips already at the right pitch
   devicesInKey: number;
+  unwarped: string[]; // tracks with a clip in the song that isn't warped: Live can't transpose it
   warnings: string[];
 }
 
@@ -56,7 +57,7 @@ export function liveTranspose(song: Pick<Song, 'start' | 'end'>, tracks: TrackIn
  * has now), every clip moves by the difference, so one that's set apart from the others stays apart.
  */
 export function planKey(song: Pick<Song, 'start' | 'end'>, semitones: number, tracks: TrackInfo[], noKeyTag: string, sectionsTrack = '', from: number | null = null): KeyPlan {
-  const plan: KeyPlan = { semitones, clipOps: [], deviceOps: [], clipsInKey: 0, devicesInKey: 0, warnings: [] };
+  const plan: KeyPlan = { semitones, clipOps: [], deviceOps: [], clipsInKey: 0, devicesInKey: 0, unwarped: [], warnings: [] };
   const sectionsName = sectionsTrack.trim().toLowerCase();
   for (const track of tracks) {
     if (track.isGroup || isTagged(track, noKeyTag)) continue;
@@ -74,6 +75,7 @@ export function planKey(song: Pick<Song, 'start' | 'end'>, semitones: number, tr
       // alone. That's expected, so no warning is given for it.
       if (!startsInside) continue;
       if (!clip.warping) {
+        if (!plan.unwarped.includes(track.name)) plan.unwarped.push(track.name);
         plan.warnings.push(`"${clip.name}" on ${track.name} is not warped and can't be transposed. Turn on Warp for it.`);
         continue;
       }
