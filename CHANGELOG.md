@@ -4,6 +4,11 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.29.1
+
+- **Prep songs takes 6/8 songs with short 3/8 bars** (like Death Was Arrested). It used to stop with "6/8 song with meter changes". The
+  bars stay as MultiTracks made them, and the click keeps its accents straight through.
+
 ## 1.29.0
 
 - **Press the ⚠ on a song to see what's wrong and how to fix it.** It opens a box in plain words, and doesn't cue the song.
