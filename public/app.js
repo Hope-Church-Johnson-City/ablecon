@@ -189,6 +189,7 @@ function render() {
   if (document.activeElement !== $('#sectionsTrack')) $('#sectionsTrack').value = state.settings.sectionsTrack;
   renderShepherd(state.shepherd);
   renderLogServer(state.logServer);
+  if (cautionFor) renderCaution();
   renderProgress(state.builderProgress);
   renderBuilder();
 
@@ -340,10 +341,56 @@ function shepherdText(shep) {
     'no-marker-key': 'The song\u2019s marker has no key in it, so Ablecon can\u2019t tell how far to move it. Add the key it\u2019s in to the marker in Live, like "Song (G)".',
     'major-minor': 'One of the two is major and the other minor, so Ablecon can\u2019t tell how far to move it. Write the marker\u2019s key the way Shepherd does.',
     waiting: 'Ablecon changes it when Live stops.',
+    stuck: 'Ablecon couldn\u2019t move it, so it\u2019s still in the key it was in.',
     failed: 'Ablecon couldn\u2019t change it. Check Shepherd For Keys tries again.',
   }[shep.why] || '';
   return `Shepherd has this song in ${shep.key} (${shep.plan}). ${why}`.trim();
 }
+
+/** What the ⚠ on a song is about: what's wrong, and the steps to put it right. */
+function songProblems(row) {
+  const out = [];
+  if (row.missing) return out;
+  const shep = row.shepherdKey, key = row.key;
+  if (shep && ['no-marker-key', 'major-minor', 'stuck', 'failed'].includes(shep.why)) out.push({ what: shepherdText(shep), fix: [] });
+  if (!key) return out;
+  const off = key.unwarped || [];
+  if (off.length) {
+    const names = off.length > 6 ? `${off.slice(0, 5).join(', ')} and ${off.length - 5} more` : off.join(', ');
+    out.push({
+      what: `Warp is off on ${off.length === 1 ? 'one track' : `${off.length} tracks`} in this song (${names}). Live can\u2019t change the key of a clip that isn\u2019t warped.`,
+      fix: [
+        'Stop Live. In the Arrangement, select this song\u2019s clips on those tracks (click the first, Shift-click the last).',
+        'In the clip\u2019s settings at the bottom of Live, turn on Warp and choose Complex.',
+        shep && shep.why === 'stuck' ? 'Ablecon then changes the key by itself within a minute, or right away with Check Shepherd For Keys.'
+          : 'In Ablecon, press Edit and set the song\u2019s key again, then Apply.',
+        'Play some of the song to hear that it\u2019s right, then save the set in Live.',
+      ],
+    });
+  }
+  for (const w of key.warnings) if (!off.length || !/is not warped|^Nothing in this song/.test(w)) out.push({ what: w, fix: [] });
+  if (key.error) out.push({ what: `Live didn\u2019t take the key change: ${key.error}`, fix: ['Press Edit, then Apply on this song to try again.'] });
+  return out;
+}
+
+let cautionFor = null; // the song whose ⚠ box is open
+function openCaution(songId) {
+  cautionFor = songId;
+  renderCaution();
+  if (!$('#caution').open) $('#caution').showModal();
+}
+/** The box a ⚠ opens. It follows the song while it's open, and says so once it's put right. */
+function renderCaution() {
+  const row = state && state.rows.find((r) => r.songId === cautionFor);
+  if (!row) return;
+  const list = songProblems(row);
+  $('#cautionTitle').textContent = list.length ? `⚠ ${row.name}` : row.name;
+  $('#cautionBody').replaceChildren(...(list.length ? list.flatMap((p) => [
+    el('p', {}, p.what),
+    ...(p.fix.length ? [el('p', { class: 'hint' }, 'To fix it:'), el('ol', {}, p.fix.map((f) => el('li', {}, f)))] : []),
+  ]) : [el('p', {}, 'Nothing\u2019s wrong with this song any more.')]));
+}
+$('#caution').addEventListener('close', () => { cautionFor = null; });
 
 /** Settings → Log server: only on the Mac Ablecon runs on. */
 function renderLogServer(s) {
@@ -384,15 +431,19 @@ function songItem(row, i) {
   const tags = [];
   const keyTag = keyLabel(row);
   const shep = row.missing ? null : row.shepherdKey;
-  // Shepherd has another key and Ablecon couldn't change the song: a ⚠, with the reason in Edit mode.
-  const stuck = shep && ['no-marker-key', 'major-minor', 'failed'].includes(shep.why) ? shepherdText(shep) : null;
+  const problems = songProblems(row); // a ⚠ that opens a box saying what's wrong, also listed in Edit mode
   const moved = row.semitones ? `${keyText(row.semitones)} semitones. ` : '';
   if (keyTag) tags.push(el('span', { class: 'tag key', title: moved ? `${moved}Set when the song is chosen, or with Apply.` : shep && !shep.set ? shepherdText(shep) : 'The key in the song\u2019s marker in Live' }, keyTag));
   // "Shepherd" only on a song that was just changed for Shepherd (Jeremy: not on one that's right already).
   if (shep && shep.moved) tags.push(el('span', { class: 'tag shep', title: shepherdText(shep) }, 'Shepherd'));
   if (!row.missing) tags.push(tempoTag(row));
   if (row.key && row.key.pending) tags.push(el('span', { class: 'tag pending', title: 'Finishes when Live stops' }, 'Key waiting'));
-  if (stuck || (row.key && (row.key.warnings.length || row.key.error))) tags.push(el('span', { class: 'tag warn', title: stuck || '' }, '⚠'));
+  if (problems.length) {
+    tags.push(el('button', {
+      type: 'button', class: 'tag warn why', title: 'What\u2019s wrong?', 'aria-label': `What\u2019s wrong with ${row.name}?`,
+      onclick: (e) => { e.stopPropagation(); openCaution(row.songId); }, // never cues the song
+    }, '⚠'));
+  }
   if (row.missing) tags.push(el('span', { class: 'tag warn' }, 'Not in Live set'));
 
   const main = el('div', { class: 'main', onclick: () => !editing && !row.missing && send('cue', { songId: row.songId }) },
@@ -420,9 +471,7 @@ function songItem(row, i) {
         })),
       row.missing ? el('button', { class: 'small', onclick: () => send('remove', { songId: row.songId }) }, 'Remove') : null),
     row.missing ? null : el('div', { class: 'edit-row' }, keyStepper(row)),
-    row.key && row.key.warnings.length ? el('ul', { class: 'warnlist' }, row.key.warnings.map((w) => el('li', {}, w))) : null,
-    stuck ? el('ul', { class: 'warnlist' }, el('li', {}, stuck)) : null,
-    row.key && row.key.error ? el('div', { class: 'err' }, row.key.error) : null,
+    problems.length ? el('ul', { class: 'warnlist' }, problems.map((p) => el('li', {}, p.what))) : null,
   );
 
   const cls = ['song'];

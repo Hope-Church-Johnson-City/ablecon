@@ -203,7 +203,10 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
     minute (`shepherdFailed`); **Check Shepherd now** retries.
   - **Shepherd tag** only on songs Ablecon moved for Shepherd since the set was opened (1.27.1, Jeremy): `shepherdMoved` in the
     controller's memory, cleared when Live connects, row `shepherdKey.moved`. Not on songs already right, and not remembered: a set
-    opened with the right keys shows none. Couldn't be moved (`why`) → ⚠ with the reason in Edit.
+    opened with the right keys shows none. Couldn't be moved (`why`) → ⚠, which opens a box with the reason and the fix
+    (`songProblems`/`openCaution`, 1.29.0, Jeremy: "Give me a dialog box of whats wrong"); a new kind of ⚠ needs its text there.
+  - **Unwarped stems** (1.29.0; So Be It in the 1/3/27 set, all 24 with Warp off): `KeyStatus.stuck`/`unwarped`, `why` 'stuck'. Not
+    announced, not taken as done, not retried until every stem is warped (`readTransposes`), or some would stay behind.
   - **Changes by hand:** `handKeys` per stored set (`{key, to}`): stays until Shepherd's key changes. Known on
     that Mac only; a key changed in Live itself is moved back to Shepherd's.
   - **Tests:** `test/shepherd.test.ts` (stand-in Shepherd) and two page checks. Checked read-only

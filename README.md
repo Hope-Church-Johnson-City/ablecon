@@ -393,9 +393,11 @@ transposed with its own song, and the next song leaves it alone. Ablecon doesn't
 Anything that has to wait is applied as soon as Live stops. The song shows a **Key waiting** tag until
 then. **Apply** (in Edit mode) applies a song's key on demand, following the same rules.
 
-The ⚠ tag on a song means there's something you should look at, listed under the song in Edit mode:
+The ⚠ on a song means there's something you should look at. **Press it** for a box that says what's wrong and how to
+fix it (it doesn't cue the song). The same is listed under the song in Edit mode:
 
-- an audio clip that isn't warped (Live can't transpose it; turn on **Warp**),
+- audio clips that aren't warped (Live can't transpose them; turn on **Warp**). If none of the song's stems are
+  warped, the song stays in its key. For Shepherd's key, Ablecon moves it by itself once they all are,
 - a MIDI track with clips in the song but no Pitch device,
 - a change Live refused (for example a track renamed since Ablecon read it; just apply again).
 
@@ -427,7 +429,7 @@ Paste the key and press **Save key**. Ablecon checks the key with Shepherd befor
   difference, the shortest way (B → Bb is −1), and its marker is renamed. All the songs that differ are done
   at once, not only the cued one, and a note lists them ("First G → A"). Save the set in Live to keep it.
 - **Only while Live is stopped.** If Live is playing, or Oh CRAP! has it stopped, it waits.
-- **Never guesses.** A song whose marker has no key is left alone, with a ⚠ tag; **Edit** says why. So
+- **Never guesses.** A song whose marker has no key is left alone, with a ⚠; press it to see why. So
   is one that's major in one place and minor in the other, unless they're the same notes (Em = G) or the
   same root (A and Am, taken as a missing m).
 - **Follows changes in Shepherd** within a minute, or right away with **Check Shepherd For Keys**.

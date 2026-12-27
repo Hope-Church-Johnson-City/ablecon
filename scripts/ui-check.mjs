@@ -726,6 +726,30 @@ async function main() {
     const warned = !!stuck.querySelector('.tag.warn') && !stuck.querySelector('.tag.shep') && /marker has no key/.test(stuck.querySelector('.warnlist').textContent);
     return (state.rows[0].semitones === 3 && tags[0] === 'A → Bb' && !tags.some((t) => t.startsWith('Shepherd')) && /semitones/.test(title) && warned) || tags.join('/') + ' | ' + title + ' | warned ' + warned;`);
 
+  await check('the ⚠ on a song opens a box that says what is wrong and how to fix it, without cueing the song', `
+    const real = state;
+    const cued = state.cuedId;
+    const names = ['Drums', 'Bass', 'Piano', 'Keys 1', 'Keys 2', 'Organ', 'Choir'];
+    const key = { semitones: null, pending: false, stuck: true, error: null, unwarped: names,
+      warnings: [...names.map((n) => '"' + n + '" on ' + n + ' is not warped and can\\'t be transposed. Turn on Warp for it.'), 'Nothing in this song can be transposed.'] };
+    state = { ...real, rows: real.rows.map((r, i) => (i === 2 ? { ...r, key, shepherdKey: { key: 'A', set: false, moved: false, why: 'stuck', plan: 'Test' } } : r)) };
+    render();
+    const mark = rows()[2].querySelector('.tag.warn');
+    tap(mark);
+    const box = $('#caution');
+    const text = $('#cautionBody').textContent;
+    const seen = box.open && box.getBoundingClientRect().height > 100 && box.scrollWidth <= box.clientWidth;
+    const good = $('#cautionTitle').textContent.includes(real.rows[2].name) && /Shepherd has this song in A/.test(text) && /Warp is off on 7 tracks/.test(text)
+      && /and 2 more/.test(text) && /turn on Warp/.test(text) && !/can't be transposed/.test(text) && $('#cautionBody').querySelectorAll('li').length === 4;
+    const listed = rows()[2].querySelectorAll('.warnlist li').length;
+    state = real; // put right while the box is open
+    render();
+    const after = $('#cautionBody').textContent;
+    tap(box.querySelector('button'));
+    await wait(50);
+    const ok = seen && good && listed === 2 && /any more/.test(after) && !box.open && !rows()[2].querySelector('.tag.warn.why') && state.cuedId === cued;
+    return ok || [seen, good, listed, after, box.open, state.cuedId === cued, text].join(' | ');`);
+
   // ---- the log server ----------------------------------------------------------------
   const lokiAt = `127.0.0.1:${loki.address().port}`;
   await check('Settings → Log server: an address is saved and tried, a wrong one says so, and Stop sending turns it off', `
@@ -1163,7 +1187,7 @@ async function main() {
     toast('Hello');
     const r = box.lastChild.getBoundingClientRect();
     const low = innerHeight - r.bottom;
-    const middle = Math.abs((r.left + r.right) / 2 - innerWidth / 2);
+    const middle = Math.abs((r.left + r.right) / 2 - document.documentElement.clientWidth / 2); // beside a scrollbar, if this Mac shows one (a mouse is plugged in)
     box.replaceChildren();
     box.showPopover();
     const shown = seen();

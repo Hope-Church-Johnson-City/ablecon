@@ -221,6 +221,11 @@ main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); ga
 /* Fixed width (fits "+12 (G#m)") so − and + never move as the value changes. */
 .stepper output { width: 6.2em; flex: 0 0 auto; white-space: nowrap; text-align: center; color: var(--text); font-variant-numeric: tabular-nums; }
 .stepper .reserve { visibility: hidden; }
+.tag.warn.why { background: none; font: inherit; line-height: 18px; min-width: 32px; position: relative; cursor: pointer; }
+.tag.warn.why::after { content: ''; position: absolute; inset: -10px -6px; } /* easy to hit with a finger */
+#cautionBody p { margin: 0 0 10px; }
+#cautionBody ol { margin: 0 0 14px; padding-left: 22px; }
+#cautionBody li { margin-bottom: 6px; }
 .edit .warnlist { flex-basis: 100%; margin: 0; padding-left: 18px; font-size: 13px; color: var(--accent); }
 .edit .err { flex-basis: 100%; font-size: 13px; color: var(--halt); }
 
