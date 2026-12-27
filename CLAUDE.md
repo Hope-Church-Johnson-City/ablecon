@@ -275,7 +275,7 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   `/api/prep*`; 1.13.0): a line-for-line port of Jeremy's `prep_session.py` (Claude Tools on his
   MultiTracks drive; copy in `test/fixtures/prep_session.py`), writing numbers the way Python did
   (`pyRepr`, `pyG`, `pyRound`). **Must build exactly what the script builds**: on Jeremy's drive 121/139
-  identical (the other 18 the script can't do either: other meters, .m4a stems); `test/songprep.test.ts`
+  identical (the other 18 the script can't do either: other meters, .m4a stems; since 1.29.1 Ablecon does take 6/8 with 3/8, 9/8 or 12/8 bars); `test/songprep.test.ts`
   compares both on made-up songs. Waiting = download folder with MultiTrack.als and no other .als;
   config in `songprep.json` next to the setlist (MultiTracks root, reference song); copies the reference
   song's Samples (no overwrite); then `collectAll` (Jeremy: "it needs to do a collect all and save"): every

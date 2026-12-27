@@ -705,7 +705,7 @@ drive (its rules are in `HOPE MULTITRACKS WORKFLOW.md` there).
   ON, a stem shorter than the others, tempo changes. It suggests the name `<Song>-<Key>-<meter>-<bpm>.als`
   (`… Take Tempo.als` when the tempo changes), which you can change, and saves next to `MultiTrack.als`,
   never over an existing session.
-- **What it won't do** (as the script didn't): meters other than 4/4 and 6/8, 6/8 with 3/8 bars, already
+- **What it won't do** (as the script didn't): meters other than 4/4 and 6/8 (6/8 with short bars of 3/8 is fine, unlike in the script), already
   warped stems with tempo changes, and `.m4a` stems (those were consolidated to WAV by hand). It says so,
   "needs a manual look".
 - **Checked:** on every MultiTracks download on the drive, Ablecon built exactly what the script built

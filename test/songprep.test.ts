@@ -51,14 +51,31 @@ test('what a prepped song holds: stems ON and OFF, Sections, the click, the temp
   assert.match(sixEight.xml, /<Numerator Value="6" \/><Denominator Value="8" \/>/, 'click and sections in 6/8');
 });
 
-test('what the script stops on, Ablecon stops on too, saying why', async () => {
+test('a 6/8 song with short bars of 3/8 is prepped: its bars as they are, the click straight through them', async () => {
+  // Death Was Arrested has 17 of them. The script stopped on these songs.
+  const SIX = 5 + 3 * 99, THREE = 2 + 3 * 99;
+  const d = await drive({ 'Short-Album-C-72.00bpm': { ...slow44, meter: [[-63072000, SIX], [6, THREE], [7.5, SIX]] } });
+  const r = await prepSession(d.ref, d.dirs['Short-Album-C-72.00bpm']);
+  assert.deepEqual(r.meter, [6, 8]);
+  const meters = [...r.xml.matchAll(/<EnumEvent Id="\d+" Time="([\d.-]+)" Value="(\d+)"/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  assert.deepEqual(meters, [[-63072000, SIX], [6, THREE], [7.5, SIX]]);
+  const notes = (key: string) => [...r.xml.matchAll(/<KeyTrack[ >][\s\S]*?<\/KeyTrack>/g)].map((m) => m[0]).filter((k) => k.includes(`<MidiKey Value="${key}"`))
+    .flatMap((k) => [...k.matchAll(/<MidiNoteEvent Time="([\d.]+)"/g)].map((m) => Number(m[1])));
+  const accents = notes('60');
+  assert.deepEqual(accents, accents.map((_, i) => i * 1.5), 'an accent every dotted quarter, none early or late after the short bar');
+  assert.equal(accents.length + notes('61').length, r.clickUntil * 2, 'eighths all the way');
+});
+
+test('what the script stops on, Ablecon stops on too (but 6/8 with short bars), saying why', async () => {
   const d = await drive({
     'Three-Album-C-70.00bpm': { ...slow44, meter: [[-63072000, 2 + 2 * 99]] }, // 3/4
-    'Mixed-Album-C-70.00bpm': { ...slow44, meter: [[-63072000, 5 + 3 * 99], [12, 2 + 3 * 99]] }, // 6/8 with a 3/8 bar
+    'Mixed-Album-C-70.00bpm': { ...slow44, meter: [[-63072000, 5 + 3 * 99], [12, 3 + 2 * 99]] }, // 6/8 with 4/4 bars
+    'Five-Album-C-70.00bpm': { ...slow44, meter: [[-63072000, 5 + 3 * 99], [12, 4 + 3 * 99]] }, // 6/8 with a 5/8 bar
     'WarpedChanges-Album-C-70.00bpm': { ...slow44, warped: true, tempo: [[-63072000, 70], [8, 76]] },
   });
   await assert.rejects(prepSession(d.ref, d.dirs['Three-Album-C-70.00bpm']), /STOP: song is not in 4\/4 or 6\/8 \[\(0\.0, 3, 4\)\] - needs a manual look/);
   await assert.rejects(prepSession(d.ref, d.dirs['Mixed-Album-C-70.00bpm']), /STOP: 6\/8 song with meter changes/);
+  await assert.rejects(prepSession(d.ref, d.dirs['Five-Album-C-70.00bpm']), /STOP: 6\/8 song with meter changes/);
   await assert.rejects(prepSession(d.ref, d.dirs['WarpedChanges-Album-C-70.00bpm']), /STOP: pre-warped clips with tempo changes/);
   const broken = d.dirs['WarpedChanges-Album-C-70.00bpm'];
   await writeFile(path.join(broken, 'MultiTrack.als'), 'not a set');

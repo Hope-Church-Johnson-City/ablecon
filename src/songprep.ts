@@ -10,7 +10,7 @@
 //   - the song's tempo map (with warp markers at every change so the stems stay in time) and meter;
 //   - the song's locators; the click sounds pointing at the song's own Samples folder.
 // It stops on what it doesn't know (meters other than 4/4 and 6/8, pre-warped clips with tempo
-// changes), as the script did. Numbers are written the way Python wrote them, so the result matches
+// changes), as the script did, except that it takes 6/8 with bars of 3/8. Numbers are written the way Python wrote them, so the result matches
 // the script's (see test/songprep.test.ts).
 
 import { promises as fs, existsSync, statSync } from 'node:fs';
@@ -178,7 +178,9 @@ export async function prepSession(refAls: string, songDir: string): Promise<Prep
   const meter: [number, number] = [tsd[0][1], tsd[0][2]];
   const show = () => `[${tsd.map((x) => `(${pyRepr(x[0])}, ${x[1]}, ${x[2]})`).join(', ')}]`;
   if (meter[0] === 6 && meter[1] === 8) {
-    if (tsd.some((x) => x[1] !== 6 || x[2] !== 8)) throw new PrepStop(`STOP: 6/8 song with meter changes ${show()} - needs a manual look`);
+    // Shorter and longer bars of whole dotted quarters (3/8, 9/8, 12/8) are fine: the click's accents carry straight
+    // through them. The script stopped here; this doesn't (Death Was Arrested: 17 bars of 3/8).
+    if (tsd.some((x) => x[1] % 3 !== 0 || x[2] !== 8)) throw new PrepStop(`STOP: 6/8 song with meter changes ${show()} - needs a manual look`);
   } else if (!(meter[0] === 4 && meter[1] === 4) || tsd.some((x) => x[2] !== 4)) {
     throw new PrepStop(`STOP: song is not in 4/4 or 6/8 ${show()} - needs a manual look`);
   }
