@@ -46,6 +46,12 @@ async function migrateSetlist() {
 process.on('uncaughtException', (err) => {
   console.error(err);
   fs.appendFile(path.join(app.getPath('userData'), 'errors.log'), `${new Date().toISOString()} ${err?.stack ?? err}\n`).catch(() => {});
+  server?.log('error', 'app.error', String(err?.message ?? err), { stack: err?.stack });
+});
+// As before, a promise nobody waited for stops nothing; now it's logged too.
+process.on('unhandledRejection', (err) => {
+  console.error(err);
+  server?.log('error', 'app.error', String(err?.message ?? err), { stack: err?.stack });
 });
 
 if (!app.requestSingleInstanceLock()) {
@@ -128,6 +134,8 @@ function showWindow() {
     shell.openExternal(url);
     return { action: 'deny' };
   });
+  win.webContents.on('render-process-gone', (_e, details) => server?.log('error', 'page.gone', `Ablecon's window stopped: ${details.reason}`, { code: details.exitCode }));
+  win.on('unresponsive', () => server?.log('warn', 'page.stuck', "Ablecon's window isn't responding"));
   win.on('closed', () => (win = null));
   return win;
 }

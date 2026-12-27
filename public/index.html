@@ -176,6 +176,18 @@
         </div>
         <p class="hint" id="claudeStatus"></p>
       </fieldset>
+      <fieldset class="shepherd hidden" id="logSet">
+        <legend>Log server</legend>
+        <p class="hint">Ablecon can send its log to a Loki log server on your network, so a problem can be looked into afterwards: starting and quitting, Live connecting, the songs in the set, songs starting and stopping, key and set changes, warnings and errors. Never keys to other services, the assistant's chat or pasted emails. If the server can't be reached, Ablecon carries on as usual and tries again later.</p>
+        <label>Address
+          <input id="logUrl" type="text" autocomplete="off" spellcheck="false" placeholder="like 192.168.1.20:3100">
+        </label>
+        <div class="row-btns">
+          <button type="button" id="logOff" class="ghost">Stop sending</button>
+          <button type="button" id="logSave">Save address</button>
+        </div>
+        <p class="hint" id="logStatus"></p>
+      </fieldset>
       <div class="row-btns">
         <button type="button" id="rescanBtn" class="ghost">Re-read locators</button>
         <button value="close">Done</button>

@@ -1,5 +1,9 @@
 node_modules/
 ablecon-setlist.json
+shepherd.json
+claude.json
+loki.json
+loki-unsent.json
 __pycache__/
 *.pyc
 .DS_Store

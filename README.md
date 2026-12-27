@@ -737,6 +737,36 @@ Sunday's, starts a new setlist in arrangement order. The last 60 sets are rememb
 A song's **tempo and key belong to the song**, not the set: give King Of Kings a key once and it comes
 along to every later set that has King Of Kings.
 
+### Log server
+
+Ablecon can send its log to a **Loki** log server (by Grafana), so a problem can be looked into afterwards.
+It's off until it has an address.
+
+**To turn it on:** on the Mac Ablecon runs on, open **Settings → Log server**, type the server's address
+(like `192.168.1.20:3100`) and press **Save address**. The line below says **Connected** once Loki has taken
+the first lines, or what's wrong. Loki usually listens on port 3100; port 3000 is usually Grafana, the web
+page for looking at logs, which doesn't take them. The first time, macOS may ask whether Ablecon may find devices on your
+local network: choose **Allow**.
+
+- **Sent:** Ablecon starting and quitting, versions, Live connecting and disconnecting, the songs in the
+  open set and the setlist's order, songs starting and stopping (with key, tempo and section), key, tempo, transition and
+  settings changes, Shepherd's plan and problems, Session Builder's changes, Oh CRAP! being
+  used, every message Ablecon shows, commands that failed, and errors with their stack traces.
+- **Not sent:** position reports, faders and mutes; the assistant's chat; pasted emails (a built service's name and song
+  count are); the Shepherd and Claude keys. Anything that looks like a key, a password or an email address
+  is taken out of every line, and home folders become `~`. The Remote Script's own messages stay in
+  Live's log, and updates and Companion setup in `update.log` and `companion.log` next to the setlist.
+- **It never holds anything up.** Lines are sent in the background, a few seconds' worth at a time, and an
+  answer is waited for at most 5 seconds. If the server is away, Ablecon tries again after 5 seconds, then less often (at
+  most every 5 minutes), without messages. Up to 3000 lines (1 MB) wait; past that the oldest go,
+  and the log says how many. Lines left when Ablecon quits are kept in `loki-unsent.json` and sent
+  next time. A line over 64 KB or older than 29 days is left out (Loki's limits here are 256 KB and 30 days).
+- **In Loki:** labels `job` and `service_name` (both `ablecon`), `host` (the Mac's name) and `level` (`info`, `warn`,
+  `error`). Each line is JSON with `msg`, `event`, `version` and details, so for example `{job="ablecon"} | json | event="song.start"`
+  or `{job="ablecon", level="error"}`.
+- **Where the address is kept:** `loki.json` next to the setlist, on that Mac only. It isn't in the code,
+  which is public. Only the Mac Ablecon runs on can change it, not phones. A server that needs a sign-in or a tenant ID isn't supported yet.
+
 ### Where the setlist is saved
 
 - In the Mac app: `~/Library/Application Support/Ablecon/ablecon-setlist.json` (a copy, `.backup`, is kept next to
@@ -965,7 +995,8 @@ Other commands:
 | `npm run test:ui` | Just the page check: the real page in a hidden window against the fake Live, feature by feature. |
 
 Environment variables: `ABLECON_PORT` (web page, default 8420), `ABLECON_LIVE_PORT` (Remote Script UDP
-port, default 11100; the script itself always listens on 11100), `ABLECON_SETLIST` (setlist file, `npm start` only).
+port, default 11100; the script itself always listens on 11100), `ABLECON_SETLIST` (setlist file, `npm start` only),
+`ABLECON_LOKI_URL` (log server, instead of the saved address).
 
 ### Layout
 
@@ -980,6 +1011,8 @@ src/liveClient.ts      Talks to the Remote Script (requests, chunked replies, po
 src/osc.ts             OSC 1.0 message encoder/decoder
 src/assistant.ts       The assistant: the chat with Claude (key, conversation, Yes/No before a change)
 src/assistanttools.ts  What the assistant can look up and change
+src/logship.ts         Sends the log to a Loki log server, with keys and private things taken out
+src/logevents.ts       What is logged (only listens to Live and the controller)
 src/waveform.ts        Song waveforms: reads stems (afconvert), lines them up with warp markers, mixes them
 public/                Control page (plain HTML/CSS/JS, no build step)
 remote_script/Ablecon/  The Remote Script that runs inside Live
@@ -1038,6 +1071,9 @@ reports each track's and the master's `volume` as `{value, text}`). Replies are 
   reading WAV data, reading real files with `afconvert` and the saved copies, rebuilding only when stems
   change, and old Remote Scripts or unreadable audio. The page check plays the fake set's stems from
   generated audio (silent half, loud half) and checks the drawing follows it.
+- **Log server** (against a stand-in Loki): the format and batches, the server away, slow, refusing or not
+  Loki at all, the limits on waiting lines, their size and age, what's taken out, lines kept when quitting, what a service
+  looks like in the log, and Play, Stop and quitting not waiting for a server that hangs.
 - **Remote Script** (Python): request handling, track/clip/device reporting, applying changes, mutes, chunking.
 
 ---

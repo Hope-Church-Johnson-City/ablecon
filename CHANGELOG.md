@@ -4,6 +4,16 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.28.0
+
+- **Ablecon can send its log to a log server** (Grafana Loki), so a problem at a service can be looked into afterwards. It's off
+  until you give it the server's address: **Settings → Log server**, on the Mac Ablecon runs on.
+  - **Sent:** Ablecon starting and quitting, versions, Live connecting and disconnecting, the songs in the set and their order, songs
+    starting and stopping, key and tempo changes, what Shepherd answered, Session Builder's changes, Oh CRAP! being used, warnings,
+    and errors with their details. (Updates and Companion setup keep their own files, `update.log` and `companion.log`.)
+  - **Never sent:** the Shepherd and Claude keys, the assistant's chat, pasted emails. Home folders are shortened to `~`.
+  - It never holds up playing, starting or quitting. If the server can't be reached, the newest lines are kept and sent later.
+
 ## 1.27.1
 
 - **The "Shepherd" label is only on songs that were just changed.** It used to stay on a song Ablecon had once moved to Shepherd's
