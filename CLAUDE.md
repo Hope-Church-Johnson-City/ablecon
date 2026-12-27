@@ -291,7 +291,8 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   locators name the session's own key; `transpose: true` must match the script exactly (all four December
   services identical, stems lists too; matcher 21/21 = the folders December was built from). Group
   reference = newest finished Sunday in Sessions & Temps with a group track; Collect All after; stems
-  copied (resumable) in the background; never over an existing `<name>.als`. Email year: first date from
+  copied (resumable) in the background; never over an existing `<name>.als`. Copied tracks get the set's number of send
+  knobs (`fitSends`, 1.29.2; also Swap and Put back): Live won't open a set where sends and return tracks differ. Email year: first date from
   two months ago on. Two email layouts (1.22.2): weekday headings with numbered songs, or "December 27th 5
   songs" with unnumbered `Title (Key)` lines; a possibly missed song is a service `warnings` entry. Tests: `test/sunday.test.ts` (made-up drive in `test/multitracks-fixtures.ts`), page
   check.

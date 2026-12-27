@@ -5,15 +5,15 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { buildSunday, type SetList, type SetSong } from '../src/sundaybuild.ts';
 import { checkSwap, insertXml, swapXml, type SwapPlan } from '../src/swapsong.ts';
 import { prepSong } from '../src/prepsongs.ts';
 import { el, find, findAll, iter, parseXml, serializeXml, setValue, value, type XmlElement } from '../src/xmltree.ts';
 import { changeXml, type SongSpan } from '../src/relayout.ts';
-import { drive, finishedSunday, referenceSet, songs } from './multitracks-fixtures.ts';
+import { drive, finishedSunday, referenceSet, sendCounts, songs, withReturns } from './multitracks-fixtures.ts';
 
 async function prepped() {
   const d = await drive(songs);
@@ -133,6 +133,27 @@ test('a song already in the set can\'t be swapped in again; a set without song g
   await assert.rejects(swapXml(built.xml, s, 0, { from: 'session', session: d.sessions.Fast, title: 'Fast' }, { project }), /"Fast" is already in the set/);
   const noGroups = built.xml.replace(/<GroupTrack /g, '<OtherTrack ').replace(/<\/GroupTrack>/g, '</OtherTrack>');
   await assert.rejects(swapXml(noGroups, s, 0, { from: 'session', session: d.sessions.Waltz, title: 'Waltz' }, { project }), /can't tell which group track holds "Slow"'s stems/);
+});
+
+test('a song from a session with return tracks swaps into a set without them; a set Live would not open is refused', async () => {
+  const d = await prepped();
+  const saved = async (file: string, n: number) => writeFile(file, gzipSync(withReturns(gunzipSync(await readFile(file)).toString('utf8'), n)));
+  for (const f of [d.template, d.groupRef, d.sessions.Slow, d.sessions.Fast]) await saved(f, 0); // <Sends /> on every track, as Live saves it
+  await saved(d.sessions.Waltz, 2);
+  const project = path.join(d.root, 'Sessions & Temps', 'Sunday 12 06 26 Project');
+  const built = await build(d, [song(d, 'Slow', 'stop'), song(d, 'Fast', 'stop')], project);
+  const s = spans(built.xml);
+  const plan = await swapXml(built.xml, s, 0, { from: 'session', session: d.sessions.Waltz, title: 'Waltz' }, { project, taken: new Map(built.copies) });
+  const copied = inProject(project, built.copies, plan.copies);
+  assert.deepEqual(sendCounts(plan.xml), { returns: 0, sends: [0] });
+  assert.doesNotThrow(() => checkSwap(built.xml, plan, s, 0, project, copied));
+  const bad = plan.xml.replace(/<Sends ?\/>/, '<Sends><TrackSendHolder Id="0" /></Sends>');
+  assert.notEqual(bad, plan.xml);
+  assert.throws(() => checkSwap(built.xml, { ...plan, xml: bad }, s, 0, project, copied), /doesn't have one send knob for each return track.*nothing was changed/);
+  // Swapped back after a return track was added to the set: the old song's tracks get a knob for it.
+  const now = withReturns(plan.xml.replace(/<Sends ?\/>/g, ''), 1);
+  const back = await swapXml(now, spans(now), 0, { from: 'backup', xml: built.xml, songs: s, index: 0, title: 'Slow' }, { project });
+  assert.deepEqual(sendCounts(back.xml), { returns: 1, sends: [1] });
 });
 
 test('the check stops a swap that went wrong before anything is written', async () => {

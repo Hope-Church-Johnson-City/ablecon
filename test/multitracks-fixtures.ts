@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
-import type { XmlElement } from '../src/xmltree.ts';
+import { find, iter, parseXml, serializeXml, value, type XmlElement } from '../src/xmltree.ts';
 
 // ---- made-up files ----------------------------------------------------------------------------
 
@@ -247,4 +247,36 @@ export async function finishedSunday(root: string, name = 'Sunday 11 29 26') {
 </Ableton>
 `));
   return file;
+}
+
+/**
+ * A saved set as Live has it with `n` return tracks: every other track has `n` send knobs (the made-up sets
+ * have no Sends at all), and the first stem's last send is automated when `automate`.
+ */
+export function withReturns(xml: string, n: number, automate = false): string {
+  let id = 900000;
+  const target = () => `<AutomationTarget Id="${id++}"><LockEnvelope Value="0" /></AutomationTarget>`;
+  const sends = () => `<Sends>${Array.from({ length: n }, (_, i) => `<TrackSendHolder Id="${i}"><Send>${v('Manual', '0.0003162277571')}${target()}</Send>${v('EnabledByUser', 'true')}</TrackSendHolder>`).join('')}</Sends>`;
+  const root = parseXml(xml);
+  const tracks = find(root, 'LiveSet/Tracks')!;
+  for (const t of tracks.children) {
+    const mixer = find(t, 'DeviceChain/Mixer');
+    if (!mixer) {
+      const chain = find(t, 'DeviceChain') ?? t.children[t.children.push(parseXml('<DeviceChain />')) - 1];
+      chain.children.push(parseXml(`<Mixer>${sends()}</Mixer>`));
+    } else mixer.children.push(parseXml(sends()));
+  }
+  if (automate) {
+    const stem = tracks.children.find((t) => t.tag === 'AudioTrack' && value(t, 'Name/EffectiveName') !== 'Guide')!;
+    const list = find(stem, 'AutomationEnvelopes/Envelopes')!;
+    list.children.push(parseXml(`<AutomationEnvelope Id="0"><EnvelopeTarget>${v('PointeeId', [...iter(stem, 'TrackSendHolder')].flatMap((h) => [...iter(h, 'AutomationTarget')]).at(-1)!.attrs[0][1])}</EnvelopeTarget><Automation><Events><FloatEvent Id="0" Time="-63072000" Value="1" /></Events></Automation></AutomationEnvelope>`));
+  }
+  for (let i = 0; i < n; i++) tracks.children.push(parseXml(`<ReturnTrack Id="${800 + i}"><Name>${v('EffectiveName', `Return ${i}`)}</Name><DeviceChain><Mixer>${sends()}</Mixer></DeviceChain></ReturnTrack>`));
+  return serializeXml(root);
+}
+
+/** What Live needs to open a set: as many send knobs on every track as there are return tracks. */
+export function sendCounts(xml: string): { returns: number; sends: number[] } {
+  const tracks = find(parseXml(xml), 'LiveSet/Tracks')!.children;
+  return { returns: tracks.filter((t) => t.tag === 'ReturnTrack').length, sends: [...new Set(tracks.map((t) => find(t, 'DeviceChain/Mixer/Sends')?.children.length ?? 0))] };
 }

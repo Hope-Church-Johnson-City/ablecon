@@ -4,6 +4,12 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.29.2
+
+- **A Sunday built with certain songs opens again.** Some song sessions (like Trust In God) have return tracks, which the Sunday template
+  doesn't. Ablecon copied their send knobs along, and Live said the set "is corrupt and cannot be loaded". Build Sundays, Swap and Put
+  back now give each song's tracks the right number of send knobs.
+
 ## 1.29.1
 
 - **Prep songs takes 6/8 songs with short 3/8 bars** (like Death Was Arrested). It used to stop with "6/8 song with meter changes". The

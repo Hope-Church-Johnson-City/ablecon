@@ -18,7 +18,7 @@ import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { relayoutXml, type Placement, type SongSpan } from './relayout.ts';
-import { placeSong, songInfo, type PlaceContext } from './sundaybuild.ts';
+import { fitSends, placeSong, songInfo, type PlaceContext } from './sundaybuild.ts';
 import { attr, clone, el, find, findAll, iter, parseXml, pyG, serializeXml, setAttr, setValue, value, type XmlElement } from './xmltree.ts';
 
 const eps = 1e-6;
@@ -151,6 +151,8 @@ function copyBlock(source: { xml: string; songs: SongSpan[]; index: number; titl
   const off = at - b.start;
   const copied = songGroup(btracks, b.start, source.title).map(clone);
   renumberCopies(copied, ids.nextPointee, ids.nextTrack);
+  // The set may have more or fewer return tracks than it had then.
+  for (const t of copied) fitSends(t, shared.Guide, (el) => { for (const e of iter(el)) if (GLOBAL_ID(e)) setAttr(e, 'Id', String(ids.nextPointee())); });
   for (const t of copied) {
     for (const c of clipsOf(t)) shiftClip(c, off);
     for (const env of iter(t, 'AutomationEnvelope')) {
@@ -511,6 +513,9 @@ export function checkSwap(before: string, plan: SwapPlan, songs: SongSpan[], k: 
   const tracks = find(root, 'LiveSet/Tracks')!;
   if (tracks.children.filter((t) => t.tag === 'GroupTrack' && nameOf(t) === plan.newTitle).length !== 1) fail(`there isn't one group for "${plan.newTitle}"`);
   if (plan.newTitle !== plan.oldTitle && tracks.children.some((t) => t.tag === 'GroupTrack' && nameOf(t) === plan.oldTitle)) fail(`"${plan.oldTitle}"'s group is still there`);
+  const returns = tracks.children.filter((t) => t.tag === 'ReturnTrack').length;
+  const uneven = tracks.children.find((t) => (find(t, 'DeviceChain/Mixer/Sends')?.children.length ?? returns) !== returns);
+  if (uneven) fail(`"${nameOf(uneven)}" doesn't have one send knob for each return track, so Live wouldn't open it`);
   const ids = new Set(tracks.children.map((t) => attr(t, 'Id')));
   for (const t of tracks.children) {
     const g = groupIdOf(t);

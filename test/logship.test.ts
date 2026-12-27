@@ -48,6 +48,7 @@ class FakeLoki {
   port = 0;
   async start(port = 0): Promise<string> {
     await new Promise<void>((r) => this.srv.listen(port, '127.0.0.1', () => r()));
+    this.srv.unref(); // a test that fails before close() says so, instead of hanging the whole run
     this.port = (this.srv.address() as AddressInfo).port;
     return `http://127.0.0.1:${this.port}`;
   }
@@ -261,7 +262,7 @@ test('quitting: what is waiting is sent; with the server away it is kept for nex
   const c = await shipper(null, { file: b.file });
   await until(() => loki.lines.length === 2);
   assert.equal(loki.lines[1].msg, 'quitting again');
-  assert.equal(existsSync(b.unsent), false);
+  await until(() => !existsSync(b.unsent)); // gone once Ablecon has the server's answer, just after the server has the lines
   await c.s.close();
   loki.close();
 });
