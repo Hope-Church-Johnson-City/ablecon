@@ -16,7 +16,7 @@ import { buildSunday, keyShift, type SetList } from '../src/sundaybuild.ts';
 import { buildService, outsideFiles, planEmail, type BuildProgress } from '../src/sundays.ts';
 import { prepSong } from '../src/prepsongs.ts';
 import { parseXml } from '../src/xmltree.ts';
-import { difference, drive, finishedSunday, hasPython, referenceSet, songs } from './multitracks-fixtures.ts';
+import { difference, drive, finishedSunday, hasPython, referenceSet, sendCounts, songs, withReturns } from './multitracks-fixtures.ts';
 
 const SCRIPT = path.resolve(import.meta.dirname, 'fixtures', 'build_sunday.py');
 
@@ -146,6 +146,29 @@ test('without key changes (Ablecon sets keys from Shepherd): stems untouched, lo
   assert.doesNotMatch(r.xml, /<PitchCoarse Value="-?[1-9]/, 'no clip transposed');
   assert.equal(keyShift('B', 'Bb'), -1);
   assert.equal(keyShift('C', 'F#'), -6, 'a tritone goes down');
+});
+
+test('a song session with return tracks goes into a Sunday without them, and the other way round: Live can open it', async () => {
+  // Trust In God's session has two returns and the template none: the January 10 2027 set was "corrupt" to Live.
+  const d = await prepped();
+  const change = async (file: string, n: number, automate = false) => writeFile(file, gzipSync(withReturns(gunzipSync(await readFile(file)).toString('utf8'), n, automate)));
+  await change(d.sessions.Slow, 2, true);
+  const set = (name: string): SetList => ({
+    name, template: d.template, group_reference: d.groupRef,
+    songs: [{ title: 'Slow', key: 'G', after: 'stop', session: d.sessions.Slow }, { title: 'Fast', key: 'A', after: 'stop', session: d.sessions.Fast }],
+  });
+  await change(d.template, 0); // <Sends /> on every track, as Live saves it
+  const none = await buildSunday(set('Sunday 01 10 27'));
+  assert.deepEqual(sendCounts(none.xml), { returns: 0, sends: [0] });
+  assert.doesNotMatch(none.xml, /<PointeeId Value="9000\d\d"/, 'no automation left of a send that is gone');
+
+  await change(d.groupRef, 1);
+  await change(d.sessions.Fast, 0);
+  await writeFile(d.template, gzipSync(withReturns(referenceSet(d.refDir, path.join(d.root, 'Click and Guide Samples')), 3)));
+  const three = await buildSunday(set('Sunday 01 17 27'));
+  assert.deepEqual(sendCounts(three.xml), { returns: 3, sends: [3] });
+  const ids = [...three.xml.matchAll(/<AutomationTarget Id="(\d+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(ids).size, ids.length, 'every knob has an id of its own');
 });
 
 // ---- building a service from the email ------------------------------------------------------------------

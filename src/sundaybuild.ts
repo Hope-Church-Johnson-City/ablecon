@@ -13,7 +13,7 @@
 // One change from the script, at Jeremy's request: the stems are NOT transposed to the set's key
 // (`transpose: false`, the default). Ablecon sets each song's key from Shepherd, so the songs stay in
 // their own keys and their locators name those. With `transpose: true` it does exactly what the script
-// did (the tests compare the two).
+// did (the tests compare the two). And one fix: a song's tracks get the set's number of send knobs (`fitSends`).
 
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -146,6 +146,30 @@ function fixSlots(t: XmlElement, n: number) {
   }
 }
 
+/**
+ * Gives a copied track as many send knobs as the set it goes into has return tracks (`like` is a track of that
+ * set): Live calls a set corrupt when they differ ("Track has more send knobs than set has return tracks"). A
+ * song session can have returns that the set doesn't (Trust In God's has two). Extra knobs go, with any automation
+ * of them; missing ones are copied from `like`.
+ */
+export function fitSends(t: XmlElement, like: XmlElement, renumber: (el: XmlElement) => void): void {
+  const sends = find(t, 'DeviceChain/Mixer/Sends');
+  if (!sends) return;
+  const want = find(like, 'DeviceChain/Mixer/Sends')?.children ?? [];
+  const gone = new Set<string>();
+  for (const s of sends.children.splice(want.length)) for (const e of iter(s)) if (GLOBAL_ID(e)) gone.add(attr(e, 'Id')!);
+  if (gone.size) {
+    for (const list of iter(t, 'Envelopes')) {
+      list.children = list.children.filter((env) => !find(env, 'EnvelopeTarget/PointeeId') || !gone.has(value(env, 'EnvelopeTarget/PointeeId')));
+    }
+  }
+  for (const s of want.slice(sends.children.length)) {
+    const c = clone(s);
+    renumber(c);
+    sends.children.push(c);
+  }
+}
+
 /** What placing one song needs from the set it goes into (the builder's, or a set a song is swapped into). */
 export interface PlaceContext {
   tracks: XmlElement; // LiveSet/Tracks: the song's group and stems are added at the end
@@ -189,6 +213,7 @@ export async function placeSong(ctx: PlaceContext, song: SetSong, pos: number, o
   locs.push([pos, `${song.title} (${shownKey})`]);
   // --- group track
   const g = clone(ctx.gref);
+  fitSends(g, ctx.shared.Guide, ctx.renumber);
   ctx.renumber(g);
   const gid = String(ctx.nextTrackId());
   setAttr(g, 'Id', gid);
@@ -225,6 +250,7 @@ export async function placeSong(ctx: PlaceContext, song: SetSong, pos: number, o
       continue;
     }
     const t = clone(st);
+    fitSends(t, ctx.shared.Guide, ctx.renumber);
     ctx.renumber(t);
     setAttr(t, 'Id', String(ctx.nextTrackId()));
     setValue(t, 'TrackGroupId', gid);
