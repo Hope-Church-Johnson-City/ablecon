@@ -15,7 +15,7 @@
 
 import { promises as fs, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { gunzipSync } from 'node:zlib';
 import {
   attr, clone, find, findAll, iter, parseXml, pyG, pyRepr, remove, serializeXml, setAttr, setValue, subElement, value,
   type XmlElement,
@@ -399,5 +399,4 @@ export async function prepSession(refAls: string, songDir: string): Promise<Prep
   };
 }
 
-export const gzipXml = (xml: string) => gzipSync(Buffer.from(xml, 'utf8'));
 export { existsSync };
