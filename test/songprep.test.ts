@@ -184,8 +184,8 @@ test('prepping sets the levels too (Main at -6 dB), as set_levels.py did after i
   loud.writeInt16LE(8192, 44 + 2 * 1000);
   await writeFile(path.join(dir, 'MultiTracks', 'Keys 1.wav'), loud);
   const preview = await previewPrep(d.config, dir);
-  assert.deepEqual(preview.report.levels && { peak: preview.report.levels.peak.toFixed(2), loud: preview.report.levels.loud, keys: preview.report.levels.gains['Keys 1'], drums: preview.report.levels.gains.Drums },
-    { peak: '-12.04', loud: [], keys: 6, drums: 6 }, 'measured on the ON tracks, an even change on all of them, OFF ones too');
+  assert.deepEqual(preview.report.levels && { peak: preview.report.levels.peak.toFixed(2), keys: preview.report.levels.gains['Keys 1'], drums: preview.report.levels.gains.Drums },
+    { peak: '-12.04', keys: 6, drums: 6 }, 'measured on the ON tracks, an even change on all of them, OFF ones too');
   assert.equal(preview.report.levels!.gains.Guide, undefined, 'never the Guide');
   const r = await prepSong(d.config, dir, preview.name);
   assert.equal(r.levels!.final.toFixed(2), '-6.04');

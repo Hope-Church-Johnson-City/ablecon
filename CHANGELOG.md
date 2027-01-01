@@ -11,6 +11,9 @@ Deck setup, and a MAJOR version changes something you'll need to redo or reinsta
   before, your answer never reached the build and the Sunday wasn't made.
 - **Cameron's notes are read when they're on their own line under a numbered song.** "Fade into next song" there was missed, and the
   song got a STOP. Anything else in the note is shown as **Do by hand**; "Song as is" no longer is.
+- **Prep songs keeps the original mix.** Every instrument track now gets the same change, so the Main's loudest point is at −6 dB and
+  nothing moves against anything else. Before, a track much louder than the rest was turned down on its own and the others turned up.
+  Songs you've already prepped stay as they are.
 
 ## 1.29.2
 

@@ -1050,15 +1050,13 @@ async function main() {
     window.openSessionBuilder();
     await until(() => $('#builder').open);
     const tabs = $$('[data-btab]').map((b) => b.textContent);
-    const plan = { measured: ['Keys', 'Pad'], peak: -12.04, loud: [], gains: { Keys: 6, Pad: 6, Drums: 6 }, final: -6.04 };
+    const plan = { measured: ['Keys', 'Pad'], peak: -12.04, gains: { Keys: 6, Pad: 6, Drums: 6 }, final: -6.04 };
     const shown = el('div', {}, ...levelsReport(plan, 'Levels set (Main at −6 dB):')).textContent;
-    const loud = el('div', {}, ...levelsReport({ measured: ['Loop', 'Keys'], peak: -0.9, loud: ['Loop'], gains: { Loop: -5.1, Keys: 13.5 }, final: -6.01 }, 'L')).textContent;
     const none = levelsReport(null, 'x').length;
     $('#builder').close();
     const ok = JSON.stringify(tabs) === JSON.stringify(['This set', 'Prep songs', 'Build Sundays']) && !$('#builderLevels')
-      && shown === "Levels set (Main at −6 dB):Main's loudest point now: −12.0 dB (measured on 2 tracks that are ON)Change: +6.0 dB on all 3 instrument tracksLoudest point after: −6.0 dB"
-      && loud.includes('Loud part: Loop → −5.1 dB; every other instrument +13.5 dB') && none === 0;
-    return ok || [JSON.stringify(tabs), shown, loud, none].join(' | ');`);
+      && shown === "Levels set (Main at −6 dB):Main's loudest point now: −12.0 dB (measured on 2 tracks that are ON)Change: +6.0 dB on all 3 instrument tracksLoudest point after: −6.0 dB" && none === 0;
+    return ok || [JSON.stringify(tabs), shown, none].join(' | ');`);
 
   record('Session Builder asked for those changes, for the right songs', JSON.stringify(changed) === JSON.stringify([
     { do: 'gap', song: 1, beats: 4 }, { do: 'gap', song: 1, beats: -4 }, { do: 'join', song: 1 }, { do: 'remove', song: 0 },

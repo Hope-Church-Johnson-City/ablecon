@@ -1591,12 +1591,9 @@ const dB = (x) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(1)} 
 
 function levelLines(p) {
   const gains = Object.entries(p.gains);
-  const even = !p.loud.length;
   return [
     el('span', {}, `Main's loudest point now: ${dB(p.peak)} (measured on ${p.measured.length} track${p.measured.length === 1 ? '' : 's'} that ${p.measured.length === 1 ? 'is' : 'are'} ON)`),
-    even
-      ? el('span', {}, `Change: ${dB(gains[0]?.[1] ?? 0)} on ${gains.length === 1 ? 'the one instrument track' : `all ${gains.length} instrument tracks`}`)
-      : el('span', {}, `Loud part${p.loud.length === 1 ? '' : 's'}: ${p.loud.join(', ')} → ${dB(p.gains[p.loud[0]])}; every other instrument ${dB(gains.find(([n]) => !p.loud.includes(n))?.[1] ?? 0)}`),
+    el('span', {}, `Change: ${dB(gains[0]?.[1] ?? 0)} on ${gains.length === 1 ? 'the one instrument track' : `all ${gains.length} instrument tracks`}`),
     el('span', {}, `Loudest point after: ${dB(p.final)}`),
   ];
 }

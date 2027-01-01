@@ -2,12 +2,9 @@
 // Sets a prepped song session's instrument clip gains so the Main peaks at -6 dB:
 //  - measured on the Main mix of the instrument tracks that are ON (Guide and click are never measured
 //    or changed); loudest point = sample peak;
-//  - normally one even clip-gain change on every instrument clip (ON and OFF tracks), so the loudest
-//    point hits the target; existing differences between clips are kept;
-//  - if one track alone causes 3 dB or more of the peak (taking it out drops the peak by >= 3 dB) it is
-//    a "loud part" (a second one counts if it then drops the peak >= 2 dB, up to three): all other
-//    instruments together go to target - 0.5 dB, and the loud parts come down (by the same amount)
-//    until the whole Main hits the target.
+//  - one even clip-gain change on every instrument clip (ON and OFF tracks), so the loudest point hits
+//    the target and the song keeps its original mix (Jeremy, 1.30.0). The script also turned "loud
+//    parts" down on their own, which changed the mix; Ablecon did too until 1.30.0.
 // The script read every stem into memory; this reads them in chunks, so a whole song never is. WAVs
 // (16 and 24-bit) are read directly; anything else is decoded by macOS's afconvert (to 44.1 kHz stereo,
 // as the script did with ffmpeg).
@@ -158,8 +155,7 @@ async function stream(tracks: TrackAudio[], each: (chunk: Float64Array[], n: num
 export interface LevelPlan {
   measured: string[]; // the ON instrument tracks measured
   peak: number; // the Main's loudest point now (dB)
-  loud: string[]; // loud parts, if any
-  gains: Record<string, number>; // dB per instrument track (ON and OFF)
+  gains: Record<string, number>; // dB per instrument track (ON and OFF): the same on all of them
   final: number; // the Main's loudest point after (dB)
 }
 
@@ -195,8 +191,7 @@ export async function planLevels(xml: string, songDir: string, target = -6, prog
     throw new Error(`${shortest.track}'s clip ${path.basename(shortest.file)} is much shorter than the stems (${Math.round(shortest.frames / 44100)} s of ${Math.round(longest / 44100)} s): the song would be measured only that far. Turn that track off or take the clip out in Ableton, then check again.`);
   }
 
-  // Pass 1: the whole Main's peak, and the peak without each track in turn.
-  const without = new Float64Array(on.length);
+  // The whole Main's peak.
   let fullPeak = 0;
   await stream(on, (chunk, n) => {
     for (let i = 0; i < n * 2; i++) {
@@ -204,99 +199,17 @@ export async function planLevels(xml: string, songDir: string, target = -6, prog
       for (const x of chunk) full += x[i];
       const a = Math.abs(full);
       if (a > fullPeak) fullPeak = a;
-      for (let k = 0; k < chunk.length; k++) {
-        const r = Math.abs(full - chunk[k][i]);
-        if (r > without[k]) without[k] = r;
-      }
     }
   }, progress);
   const P = pk(fullPeak);
   // Silence would be "turned up" by some 230 dB (the script did it): nothing to measure, nothing changed.
   if (P < SILENT) throw new Error('nothing is heard on the tracks that are ON');
 
-  // Loud parts: one at a time, each measured with the ones before it taken out.
-  const loud: number[] = [];
-  let cur = P;
-  let candidates = [...without].map((p, k) => [pk(p), k] as [number, number]);
-  // At most three, and always leaving at least two "other" tracks (as set_levels.py does since Dec 21:
-  // Forever and Ever Amen had three ON, two were taken as loud parts, and the third went up 22.6 dB alone).
-  while (loud.length < 3 && on.length - loud.length >= 3) {
-    const left = candidates.filter(([, k]) => !loud.includes(k));
-    if (!left.length) break;
-    const [newpk, k] = left.reduce((a, b) => (b[0] < a[0] ? b : a));
-    if (cur - newpk < (loud.length ? 2 : 3)) break;
-    // One change from the script: a track is a loud part only if something is still heard without it.
-    // Otherwise (only one track ON, or the others silent) the script turned "the others" up to -6.5 dB
-    // from silence: +230 dB or so on every other instrument clip, the OFF tracks' included.
-    if (newpk < SILENT) break;
-    loud.push(k);
-    cur = newpk;
-    if (loud.length >= 3) break;
-    // The next pass: the peak without the loud ones and each other track.
-    const w = new Float64Array(on.length);
-    await stream(on, (chunk, n) => {
-      for (let i = 0; i < n * 2; i++) {
-        let rest = 0;
-        for (let j = 0; j < chunk.length; j++) if (!loud.includes(j)) rest += chunk[j][i];
-        for (let j = 0; j < chunk.length; j++) {
-          if (loud.includes(j)) continue;
-          const r = Math.abs(rest - chunk[j][i]);
-          if (r > w[j]) w[j] = r;
-        }
-      }
-    });
-    candidates = [...w].map((p, j) => [pk(p), j] as [number, number]);
-  }
-
-  const gains: Record<string, number> = {};
-  let final: number;
-  if (!loud.length) {
-    let g = Math.floor((target - P) * 10 + 1e-9) / 10; // land at or just under the target
-    if (P + g > target + 0.005) g -= 0.1;
-    g = round1(g);
-    for (const t of tracks) gains[nameOf(t)] = g;
-    final = P + g;
-  } else {
-    // The others and the loud parts as two signals, to find the loud parts' gain.
-    const frames = await streamLength(on);
-    const others = new Float32Array(frames * 2);
-    const L = new Float32Array(frames * 2);
-    let at = 0;
-    await stream(on, (chunk, n) => {
-      for (let i = 0; i < n * 2; i++) {
-        let o = 0;
-        let l = 0;
-        for (let j = 0; j < chunk.length; j++) {
-          if (loud.includes(j)) l += chunk[j][i];
-          else o += chunk[j][i];
-        }
-        others[at + i] = o;
-        L[at + i] = l;
-      }
-      at += n * 2;
-    });
-    const peakOf = (a: number, b: number) => {
-      let m = 0;
-      for (let i = 0; i < others.length; i++) {
-        const v = Math.abs(others[i] * a + L[i] * b);
-        if (v > m) m = v;
-      }
-      return pk(m);
-    };
-    const go = round1(target - 0.5 - peakOf(1, 0));
-    let lo = -60;
-    let hi = 24;
-    for (let i = 0; i < 60; i++) {
-      const mid = (lo + hi) / 2;
-      if (peakOf(10 ** (go / 20), 10 ** (mid / 20)) > target) hi = mid;
-      else lo = mid;
-    }
-    const gl = Math.floor(lo * 10) / 10;
-    const loudNames = loud.map((k) => on[k].name);
-    for (const t of tracks) gains[nameOf(t)] = loudNames.includes(nameOf(t)) ? gl : go;
-    final = peakOf(10 ** (go / 20), 10 ** (gl / 20));
-  }
-  return { measured: on.map((t) => t.name), peak: P, loud: loud.map((k) => on[k].name), gains, final };
+  // The same change on every track, so the mix stays as it was; at or just under the target.
+  let g = Math.floor((target - P) * 10 + 1e-9) / 10;
+  if (P + g > target + 0.005) g -= 0.1;
+  g = round1(g);
+  return { measured: on.map((t) => t.name), peak: P, gains: Object.fromEntries(tracks.map((t) => [nameOf(t), g])), final: P + g };
 }
 
 async function clipFrames(tracks: TrackAudio[]): Promise<Array<{ track: string; file: string; frames: number }>> {
@@ -309,10 +222,6 @@ async function clipFrames(tracks: TrackAudio[]): Promise<Array<{ track: string; 
     }
   }
   return out;
-}
-
-async function streamLength(tracks: TrackAudio[]): Promise<number> {
-  return Math.min(...(await clipFrames(tracks)).map((l) => l.frames));
 }
 
 /** The session with the clip-gain changes applied (every clip of each instrument track, ON and OFF). */
