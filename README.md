@@ -568,11 +568,13 @@ The **Build Sundays** tab builds the month's services from Cameron's set email, 
    too. If a song seems to be missing (the count doesn't match, or a link has no `Title (Key)` line),
    Ablecon says so on the service and before building.
 2. **What follows each song:** "fade into next song" / "go straight into next song" → it runs into the
-   next song; "stop at the end of the song" or no note → a STOP. You can change it before building. A note
+   next song; "stop at the end of the song" or no note → a STOP. Notes on lines of their own under the
+   song are read too; "Song as is" needs nothing. You can change it before building. A note
    Ablecon doesn't act on ("fade the tracks out early", "fade into a pad") is shown as **Do by hand**.
 3. **The songs:** each song's prepped session is found from its link (artist, album and song name pick
    the right download when there are several); a song that isn't prepped yet, or isn't on the drive, is
-   shown and the service can't be built until it is.
+   shown and the service can't be built until it is. When more than one prepped download fits, choose
+   the version from the song's menu (or tell the assistant which); Ablecon never picks for you.
 4. **Build** makes `Sessions & Temps/<name> Project/<name>.als` from `Hope Multitracks Temp.als`:
    - each song as a folded group (colour 14) of its stems, its Guide, click and Sections clips on the
      shared tracks, a locator `<Song> (<Key>)` at its start and its own tempo map;

@@ -293,7 +293,8 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   reference = newest finished Sunday in Sessions & Temps with a group track; Collect All after; stems
   copied (resumable) in the background; never over an existing `<name>.als`. Copied tracks get the set's number of send
   knobs (`fitSends`, 1.29.2; also Swap and Put back): Live won't open a set where sends and return tracks differ. Email year: first date from
-  two months ago on. Two email layouts (1.22.2): weekday headings with numbered songs, or "December 27th 5
+  two months ago on. 1.30.0: a song that isn't `sure` carries `choices`; Jeremy's pick (`sessions` from the page, `versions` from the assistant) goes
+  through `chooseVersions`, never anything else; notes on lines between a numbered song and its link are read (`afterFromNote`, sentence by sentence). Two email layouts (1.22.2): weekday headings with numbered songs, or "December 27th 5
   songs" with unnumbered `Title (Key)` lines; a possibly missed song is a service `warnings` entry. Tests: `test/sunday.test.ts` (made-up drive in `test/multitracks-fixtures.ts`), page
   check.
 - Levels (part of Prep songs since 1.19.0, Jeremy: "I shouldn't have to do these 2 steps separately";

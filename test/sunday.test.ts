@@ -7,13 +7,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, writeFile, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterFromNote, parseEmail, parseLink } from '../src/cameron.ts';
 import { downloads, matchSong } from '../src/songmatch.ts';
 import { buildSunday, keyShift, type SetList } from '../src/sundaybuild.ts';
-import { buildService, outsideFiles, planEmail, type BuildProgress } from '../src/sundays.ts';
+import { buildService, chooseVersions, outsideFiles, planEmail, type BuildProgress } from '../src/sundays.ts';
 import { prepSong } from '../src/prepsongs.ts';
 import { parseXml } from '../src/xmltree.ts';
 import { difference, drive, finishedSunday, hasPython, referenceSet, sendCounts, songs, withReturns } from './multitracks-fixtures.ts';
@@ -215,6 +215,27 @@ test('an email without weekdays or song numbers is read too (December 27 2026: "
   assert.equal(parseEmail('December 24: Christmas Eve\nSlow (A)', today)[0].name, 'Christmas Eve 12 24 26');
   assert.deepEqual(parseEmail('December 27 will be a short one\nSlow (A)', today), [], 'a sentence isn\'t a heading');
   assert.deepEqual(parseEmail('Sunday, December 27\nWe tried this (A)\n1. Slow (A)\n', today)[0].songs.map((s) => s.title), ['Slow'], 'with numbered songs, only those count');
+});
+
+test('a song that could be two downloads: Jeremy says which, and that one is built', async () => {
+  const d = await prepped();
+  const first = d.dirs['Slow-Album-G-72.00bpm'];
+  const second = path.join(path.dirname(first), 'Slow-Album-A-72.00bpm');
+  await cp(first, second, { recursive: true });
+  const sunday = (await planEmail(d.root, EMAIL, new Date('2026-11-24')))[0];
+  assert.match(sunday.songs[0].problem!, /more than one download fits/);
+  assert.deepEqual(sunday.songs[0].choices.map((c) => c.folder).sort(), ['Slow-Album-A-72.00bpm', 'Slow-Album-G-72.00bpm']);
+  assert.deepEqual(sunday.songs[1].choices, [], 'nothing to choose for a song that was found');
+  await assert.rejects(buildService(d.root, sunday, ['flow', 'stop', 'stop'], () => {}), /more than one download fits/);
+  const session = path.join(second, 'Slow.als');
+  const chosen = chooseVersions(sunday, [session]);
+  assert.deepEqual([chosen.songs[0].session, chosen.songs[0].sessionKey, chosen.songs[0].problem], [session, 'A', null]);
+  assert.match(sunday.songs[0].problem!, /more than one/, 'the plan itself is as it was');
+  assert.throws(() => chooseVersions(sunday, ['/somewhere/else.als']), /Slow: that isn't one of the versions/);
+  assert.throws(() => chooseVersions(sunday, [null, session]), /Fast: that isn't one of the versions/);
+  const built = (await buildService(d.root, chosen, ['flow', 'stop', 'stop'], () => {}))!;
+  assert.ok(built.report.some((l) => /^Slow\b/.test(l)));
+  assert.ok(built.copies.some(([from]) => from.startsWith(second + path.sep)) && !built.copies.some(([from]) => from.startsWith(first + path.sep)), 'its own stems');
 });
 
 test('a build cut short while copying stems is finished later; the session is not touched, and nothing is written when a stem is missing', async () => {

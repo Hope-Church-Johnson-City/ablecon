@@ -993,6 +993,46 @@ async function main() {
       && JSON.stringify(selects) === JSON.stringify(['flow+', 'stop-']) && build.disabled && build.textContent === 'Build';
     return ok || [shown, text, JSON.stringify(selects), build && build.disabled].join(' | ');`);
 
+  // Two prepped downloads that fit the same link: only Jeremy can say which (Jesus Be The Name, January 24).
+  for (const key of ['D', 'E']) {
+    const twin = path.join(prepRoot, 'Songs', 'Twin Song', 'Artist', `Twin Song-Album-${key}-72.00bpm`);
+    await mkdir(twin, { recursive: true });
+    await writeFile(path.join(twin, 'MultiTrack.als'), 'not a set');
+    await writeFile(path.join(twin, `Twin Song-${key}-4:4-72.als`), 'not a set');
+  }
+  await check('Build Sundays: a song with two versions has a menu to choose from, Build waits for it, and the choice is sent', `
+    window.openSessionBuilder();
+    await until(() => $('#builder').open);
+    tap($('[data-btab=sundays]'));
+    $('#sundayEmail').value = ['Sunday, December 13', '1. Twin Song (D)', 'Song as is. Fade into next song.', 'https://www.multitracks.com/songs/Artist/Album/Twin-Song/',
+      '2. Old Song (C)', 'https://www.multitracks.com/songs/Artist/Album/Old-Song/'].join(String.fromCharCode(10));
+    tap($('#sundayRead'));
+    await until(() => /12 13/.test($('#sundayList').textContent));
+    const box = $('#sundayList .sunday');
+    const build = box.querySelector('h3 button');
+    const menus = [...box.querySelectorAll('select.version')];
+    const names = menus[0] && [...menus[0].options].map((o) => o.textContent);
+    const bad = box.querySelector('.ssong .bad');
+    const before = menus.length === 1 && build.disabled && !bad.classList.contains('hidden') && box.querySelector('select').value === 'flow';
+    const fits = menus[0].getBoundingClientRect().right <= box.getBoundingClientRect().right;
+    const choose = (v) => { menus[0].value = v; menus[0].dispatchEvent(new Event('change')); };
+    choose(menus[0].options[2].value);
+    const after = !build.disabled && bad.classList.contains('hidden');
+    choose('');
+    const again = build.disabled && !bad.classList.contains('hidden');
+    choose(menus[0].options[2].value);
+    const real = window.fetch, ask = window.confirm;
+    let sent = null;
+    window.confirm = () => true;
+    window.fetch = (url, o) => { if (!/sundays.build/.test(url)) return real(url, o); sent = JSON.parse(o.body); return Promise.resolve(new Response(JSON.stringify({ error: 'only a check' }), { status: 400 })); };
+    tap(build);
+    await until(() => /only a check/.test(box.textContent));
+    window.fetch = real; window.confirm = ask;
+    $('#builder').close();
+    const ok = before && after && again && fits && names.length === 3 && /^Choose which/.test(names[0]) && names.includes('Twin Song-Album-D-72.00bpm') && names.includes('Twin Song-Album-E-72.00bpm')
+      && sent.sessions.length === 2 && sent.sessions[0] === menus[0].options[2].value && sent.sessions[1] === null && sent.after[0] === 'flow';
+    return ok || [before, after, again, fits, JSON.stringify(names), JSON.stringify(sent)].join(' | ');`);
+
   await check('Build Sundays reads an email without weekdays or song numbers, and warns when a song seems to be missing', `
     window.openSessionBuilder();
     await until(() => $('#builder').open);

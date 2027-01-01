@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { Controller } from './controller.ts';
 import type { LevelSession } from './levels.ts';
 import type { WaitingSong } from './prepsongs.ts';
-import type { BuildProgress, PlannedService } from './sundays.ts';
+import { chooseVersions, type BuildProgress, type PlannedService } from './sundays.ts';
 import { keyMove, newTranspose, parseKey } from './shepherd.ts';
 import { keyName } from './keys.ts';
 import { normalType, outputLabel, usefulTypes } from './outputs.ts';
@@ -285,7 +285,7 @@ export function assistantTools(d: ToolDeps): AssistantTool[] {
     },
     {
       name: 'read_set_email', label: 'Reading the email',
-      description: 'Reads the worship pastor\'s set email the person pasted into this chat (word for word from their message; give nothing) and finds each song\'s prepped session. Returns each service with its songs, what follows each, and any problems. If nothing was pasted, ask for the whole email.',
+      description: 'Reads the worship pastor\'s set email the person pasted into this chat (word for word from their message; give nothing) and finds each song\'s prepped session. Returns each service with its songs, what follows each, notes to do by hand, and any problems. A song with choices could be more than one version: ask the person which, then give it to build_sunday as versions. If nothing was pasted, ask for the whole email.',
       input_schema: schema(),
       read: async () => (await findEmail()).services,
     },
@@ -605,16 +605,30 @@ export function assistantTools(d: ToolDeps): AssistantTool[] {
       schema({
         service: { type: 'string', description: 'The service\'s name, from read_set_email' },
         after: { type: 'array', items: { type: 'string', enum: ['stop', 'flow'] }, description: 'What follows each song, one per song, only if the person wants it different from the email' },
+        versions: {
+          type: 'array', description: 'For songs with choices in read_set_email: the version the person chose. Never choose for them.',
+          items: schema({ song: { type: 'integer', description: 'The song\'s place in the service, from 1' }, session: { type: 'string', description: 'The chosen one\'s session, from its choices' } }),
+        },
       }, ['service']),
       async (input) => {
         quiet();
         const name = text(input, 'service');
         const { services } = await findEmail();
-        const sv = services.find((s) => s.name === name);
-        if (!sv) throw new Error('That service isn\'t in the email');
+        const found = services.find((s) => s.name === name);
+        if (!found) throw new Error('That service isn\'t in the email');
+        const picks: string[] = [];
+        if (input.versions !== undefined) {
+          if (!Array.isArray(input.versions)) throw new Error('versions must be a list');
+          for (const v of input.versions as Input[]) {
+            const n = whole(v, 'song');
+            if (n < 1 || n > found.songs.length) throw new Error(`song must be from 1 to ${found.songs.length}`);
+            picks[n - 1] = text(v, 'session');
+          }
+        }
+        const sv = chooseVersions(found, picks);
         if (sv.exists) throw new Error(sv.unfinished ? `"${sv.name}" is built, but ${sv.unfinished} of its stems weren't copied. Press Finish copying in Session Builder's Build Sundays.` : `"${sv.name}" is already built. Ablecon never builds over a session.`);
         const stuck = sv.songs.filter((s) => s.problem);
-        if (stuck.length) throw new Error(`It can't be built yet: ${stuck.map((s) => `${s.title}: ${s.problem}`).join('; ')}`);
+        if (stuck.length) throw new Error(`It can't be built yet: ${stuck.map((s) => `${s.title}: ${s.problem}${s.choices.length ? ' (ask the person which, and give it as versions)' : ''}`).join('; ')}`);
         let after: Array<'stop' | 'flow'> | undefined;
         if (input.after !== undefined) {
           if (!Array.isArray(input.after) || input.after.length !== sv.songs.length || !input.after.every((x) => x === 'stop' || x === 'flow')) throw new Error(`after needs "stop" or "flow" for each of the ${sv.songs.length} songs`);
@@ -622,8 +636,8 @@ export function assistantTools(d: ToolDeps): AssistantTool[] {
         }
         return {
           title: `Build ${sv.name}`,
-          detail: `${sv.songs.map((s, i) => `${i + 1}. ${s.title}${i === sv.songs.length - 1 ? '' : (after?.[i] ?? s.after) === 'flow' ? ' (runs into the next)' : ' (then stops)'}`).join('\n')}\nA new Live set in Sessions & Temps, with the stems copied in.`,
-          run: async () => { d.startBuild(services, sv.name, after); return 'Started. It runs in the background, with a progress bar on screen.'; },
+          detail: `${sv.songs.map((s, i) => `${i + 1}. ${s.title}${i === sv.songs.length - 1 ? '' : (after?.[i] ?? s.after) === 'flow' ? ' (runs into the next)' : ' (then stops)'}${picks[i] ? `: ${s.choices.find((x) => x.session === picks[i])!.folder}` : ''}`).join('\n')}\nA new Live set in Sessions & Temps, with the stems copied in.`,
+          run: async () => { d.startBuild(services.map((s) => (s === found ? sv : s)), sv.name, after); return 'Started. It runs in the background, with a progress bar on screen.'; },
         };
       }),
   ];

@@ -14,7 +14,7 @@ import { keyFile, ShepherdSync } from './shepherd.ts';
 import { levelSessions } from './levels.ts';
 import { setSavedSetFolders } from './arrange.ts';
 import { configFile, loadConfig, prepSong, previewPrep, referencePath, saveConfig, waitingSongs } from './prepsongs.ts';
-import { buildService, planEmail, type BuildProgress } from './sundays.ts';
+import { buildService, chooseVersions, planEmail, type BuildProgress } from './sundays.ts';
 import { existsSync } from 'node:fs';
 import { Assistant, claudeKeyFile } from './assistant.ts';
 import { assistantTools } from './assistanttools.ts';
@@ -364,7 +364,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       }
       if (route === '/api/sundays/build') {
         if (building) return json(res, 409, { error: `Still building ${building}` });
-        startBuild(services, String(body.name ?? ''), Array.isArray(body.after) ? body.after.map((a) => (a === 'flow' ? 'flow' : 'stop')) : undefined);
+        const picks = Array.isArray(body.sessions) ? body.sessions.map((s) => (typeof s === 'string' ? s : null)) : [];
+        const name = String(body.name ?? '');
+        startBuild(services.map((s) => (s.name === name ? chooseVersions(s, picks) : s)), name, Array.isArray(body.after) ? body.after.map((a) => (a === 'flow' ? 'flow' : 'stop')) : undefined);
         return json(res, 200, { ok: true });
       }
       return json(res, 404, { error: 'not found' });
