@@ -4,13 +4,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { WebSocket } from 'ws';
 import { Assistant, type AssistantView } from '../src/assistant.ts';
 import { assistantTools } from '../src/assistanttools.ts';
+import { prepSong } from '../src/prepsongs.ts';
 import { restoreOpenSet, rewriteOpenSet } from '../src/arrange.ts';
 import { readArrangement } from '../src/alsedit.ts';
 import { onThisMac, startServer } from '../src/server.ts';
@@ -336,6 +337,51 @@ test('on the MultiTracks drive: it preps a new song and builds the Sunday from t
     t.say('Build it again');
     await until('refused', () => t.view().items.at(-1)?.text === 'Already there.');
     assert.match(t.results()[0].content, /never builds over a session/);
+  } finally { await t.done(); }
+});
+
+test('a song with two prepped versions: the one the person names in the chat is the one built', async () => {
+  const d = await drive({ 'Slow-Album-G-72.00bpm': songs['Slow-Album-G-72.00bpm'] });
+  await finishedSunday(d.root);
+  await writeFile(path.join(d.root, 'Sessions & Temps', 'Hope Multitracks Temp.als'), gzipSync(referenceSet(d.refDir, path.join(d.root, 'Click and Guide Samples'))));
+  const first = d.dirs['Slow-Album-G-72.00bpm'];
+  await prepSong(d.config, first, 'Slow.als');
+  const second = path.join(path.dirname(first), 'Slow-Album-A-72.00bpm');
+  await cp(first, second, { recursive: true });
+  const session = path.join(second, 'Slow.als');
+  const t = await setup({ root: d.root });
+  try {
+    const email = 'Sunday, December 6\n1. Slow (A)\nhttps://www.multitracks.com/songs/Artist/Album/Slow/\n';
+    t.claude.replies.push({ tools: [['read_set_email', {}]] }, { tools: [['build_sunday', { service: 'Sunday 12 06 26' }]] }, { text: 'Which one?' });
+    t.say(email);
+    await until('asked which', () => t.view().items.at(-1)?.text === 'Which one?' && !t.view().busy, 10_000);
+    assert.match(t.results()[0].content, /more than one download fits.*ask the person which/);
+    t.claude.replies.push({ tools: [['build_sunday', { service: 'Sunday 12 06 26', versions: [{ song: 1, session: '/not/there.als' }] }]] }, { text: 'No.' });
+    t.say('The other one');
+    await until('refused', () => t.view().items.at(-1)?.text === 'No.' && !t.view().busy);
+    assert.match(t.results()[0].content, /isn't one of the versions/);
+    t.claude.replies.push({ tools: [['build_sunday', { service: 'Sunday 12 06 26', versions: [{ song: 1, session }] }]] }, { text: 'Building.' });
+    t.say('The one in A');
+    await until('the question', t.asked, 10_000);
+    assert.match(t.asked()!.detail!, /1\. Slow: Slow-Album-A-72\.00bpm/, 'the card names the version');
+    t.send('assistantAnswer', { question: t.asked()!.id, yes: true });
+    await t.waitDone();
+    const progress = async () => (await fetch(`http://127.0.0.1:${t.server.port}/api/sundays/progress`)).json() as Promise<{ building: string | null; builds: Record<string, { state: string; error: string | null }> }>;
+    let last = await progress();
+    for (let i = 0; i < 200 && last.building; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      last = await progress();
+    }
+    assert.deepEqual([last.builds['Sunday 12 06 26'].state, last.builds['Sunday 12 06 26'].error], ['done', null]);
+    // Session Builder sends its choice the same way; only one of the versions is taken.
+    const build = async (sessions: unknown) => (await fetch(`http://127.0.0.1:${t.server.port}/api/sundays/build`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: email.replace('December 6', 'December 13'), name: 'Sunday 12 13 26', after: ['stop'], sessions }) })).json() as Promise<{ ok?: boolean; error?: string }>;
+    assert.match((await build(['/not/there.als'])).error!, /isn't one of the versions/);
+    assert.deepEqual(await build([session]), { ok: true });
+    for (let i = 0; i < 200 && (i === 0 || last.building); i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      last = await progress();
+    }
+    assert.deepEqual([last.builds['Sunday 12 13 26'].state, last.builds['Sunday 12 13 26'].error], ['done', null]);
   } finally { await t.done(); }
 });
 

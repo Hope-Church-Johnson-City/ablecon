@@ -293,7 +293,8 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   reference = newest finished Sunday in Sessions & Temps with a group track; Collect All after; stems
   copied (resumable) in the background; never over an existing `<name>.als`. Copied tracks get the set's number of send
   knobs (`fitSends`, 1.29.2; also Swap and Put back): Live won't open a set where sends and return tracks differ. Email year: first date from
-  two months ago on. Two email layouts (1.22.2): weekday headings with numbered songs, or "December 27th 5
+  two months ago on. 1.30.0: a song that isn't `sure` carries `choices`; Jeremy's pick (`sessions` from the page, `versions` from the assistant) goes
+  through `chooseVersions`, never anything else; notes on lines between a numbered song and its link are read (`afterFromNote`, sentence by sentence). Two email layouts (1.22.2): weekday headings with numbered songs, or "December 27th 5
   songs" with unnumbered `Title (Key)` lines; a possibly missed song is a service `warnings` entry. Tests: `test/sunday.test.ts` (made-up drive in `test/multitracks-fixtures.ts`), page
   check.
 - Levels (part of Prep songs since 1.19.0, Jeremy: "I shouldn't have to do these 2 steps separately";
@@ -301,14 +302,12 @@ bumped by the same rules when they change. `test/version.test.ts` checks all of 
   go into the prep notes and the song is still prepped; the Levels tab is gone, `/api/sessions` lists the
   prepped songs for Swap; silence (Main below `SILENT`) is never turned up. `src/levels.ts` is a port of
   `set_levels.py` (copy in `test/fixtures/set_levels.py`); 1.15.0): Main peak -6 dB from ON instrument tracks
-  (not Guide/Click Track), even change on all instrument clips, or loud parts (>=3 dB, then >=2 dB, up to
-  3, always leaving >=2 other ON tracks: script fix of Dec 21, Forever and Ever Amen got Keys 1 +22.6 dB in
-  1.22.0): others to -6.5, loud parts bisected down. Stems streamed in chunks (WAV 16/24-bit incl. extensible
-  read directly, others via `afconvert` to 44.1 kHz float). **One change from the script:** a loud part
-  needs something heard without it (`SILENT`), else one ON track got others +233 dB; and a clip under half the longest
+  (not Guide/Click Track), **the same change on every instrument clip, so the original mix stays** (1.30.0, Jeremy: "keeps the
+  original mix but make it -6 on the master"; the script's loud parts, turned down on their own, are gone: never bring them
+  back; MultiTracks' downloads all have faders and clips at 0 dB, checked on 149). Stems streamed in chunks (WAV 16/24-bit incl. extensible
+  read directly, others via `afconvert` to 44.1 kHz float). A clip under half the longest
   stem stops it with a message (the script cut everything to it: Fear Is Not My Future's 4 s Tempo take). Backup in the song's
-  Backup folder, atomic write; only while stopped. Same answer as the script on 124/127 drive songs it could
-  measure (numpy in a scratch venv); the 3 others are the +233 case. Tests: `test/levels.test.ts` (script comparison skipped without numpy),
+  Backup folder, atomic write; only while stopped. Tests: `test/levels.test.ts` (script comparison skipped without numpy),
   page check.
 - A stopped song's stems don't ring into the next (`src/bleed.ts`, controller `noteStopped`/`muteBleed`/
   `unmuteBleed`; 1.20.0; Jeremy, Sunday 11/29): Live stopping (Ablecon's `markStopped` or Live's own report)

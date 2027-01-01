@@ -1591,12 +1591,9 @@ const dB = (x) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(1)} 
 
 function levelLines(p) {
   const gains = Object.entries(p.gains);
-  const even = !p.loud.length;
   return [
     el('span', {}, `Main's loudest point now: ${dB(p.peak)} (measured on ${p.measured.length} track${p.measured.length === 1 ? '' : 's'} that ${p.measured.length === 1 ? 'is' : 'are'} ON)`),
-    even
-      ? el('span', {}, `Change: ${dB(gains[0]?.[1] ?? 0)} on ${gains.length === 1 ? 'the one instrument track' : `all ${gains.length} instrument tracks`}`)
-      : el('span', {}, `Loud part${p.loud.length === 1 ? '' : 's'}: ${p.loud.join(', ')} → ${dB(p.gains[p.loud[0]])}; every other instrument ${dB(gains.find(([n]) => !p.loud.includes(n))?.[1] ?? 0)}`),
+    el('span', {}, `Change: ${dB(gains[0]?.[1] ?? 0)} on ${gains.length === 1 ? 'the one instrument track' : `all ${gains.length} instrument tracks`}`),
     el('span', {}, `Loudest point after: ${dB(p.final)}`),
   ];
 }
@@ -1629,10 +1626,20 @@ function serviceBox(sv) {
   const selects = sv.songs.map((s, i) => el('select', { 'aria-label': `After ${s.title}`, disabled: i === sv.songs.length - 1 },
     el('option', { value: 'stop', selected: s.after === 'stop' }, 'then STOP'),
     el('option', { value: 'flow', selected: s.after === 'flow' }, 'runs into the next')));
-  const problems = sv.songs.filter((s) => s.problem);
+  // A song that could be more than one download: Jeremy says which.
+  const versions = sv.songs.map((s) => (s.problem && s.choices?.length && !sv.exists ? el('select', { class: 'version', 'aria-label': `Which ${s.title}` },
+    el('option', { value: '' }, 'Choose which one to use…'),
+    ...s.choices.map((c) => el('option', { value: c.session }, c.folder))) : null));
+  const stuck = () => sv.songs.some((s, i) => s.problem && !versions[i]?.value);
   const status = el('span', { class: 'sstatus' });
-  const btn = el('button', { type: 'button', class: 'small', disabled: sv.exists ? !sv.unfinished : problems.length > 0, onclick: () => startBuild(sv, selects, status, btn) },
+  const btn = el('button', { type: 'button', class: 'small', disabled: sv.exists ? !sv.unfinished : stuck(), onclick: () => startBuild(sv, selects, versions, status, btn) },
     sv.unfinished ? 'Finish copying' : sv.exists ? 'Already built' : 'Build');
+  versions.forEach((v) => {
+    if (v) v.onchange = () => {
+      btn.disabled = stuck();
+      v.previousElementSibling.classList.toggle('hidden', !!v.value); // the problem, once it's solved
+    };
+  });
   return el('div', { class: 'sunday', 'data-name': sv.name },
     el('h3', {}, el('span', {}, `${sv.name}`), btn),
     ...(sv.warnings || []).map((w) => el('span', { class: 'bad' }, `${w}.`)),
@@ -1642,18 +1649,19 @@ function serviceBox(sv) {
         ? `${s.sessionName}${s.sessionKey && s.sessionKey !== s.key ? ` · stems in ${s.sessionKey}, Shepherd sets ${s.key}` : ''}`
         : ''),
       s.problem ? el('span', { class: 'bad' }, s.problem) : null,
+      versions[i],
       s.flag ? el('span', { class: 'flag' }, `Do by hand: ${s.flag}`) : null)),
     sv.unfinished ? el('span', { class: 'bad' }, `${sv.name} is built, but copying was cut short: ${sv.unfinished} stem${sv.unfinished === 1 ? ' isn’t' : 's aren’t'} in it yet. Finish copying before you use it.`)
       : sv.exists ? el('span', { class: 'hint' }, `${sv.name} is already in Sessions & Temps; Ablecon never builds over it.`) : null,
     status);
 }
 
-async function startBuild(sv, selects, status, btn) {
+async function startBuild(sv, selects, versions, status, btn) {
   const warn = (sv.warnings || []).length ? `${sv.warnings.join('.\n')}.\n\nBuild it anyway?\n\n` : '';
   if (!window.confirm(sv.unfinished ? `Copy the ${sv.unfinished} missing stem${sv.unfinished === 1 ? '' : 's'} into ${sv.name}? The session itself isn’t changed.` : `${warn}Build ${sv.name} in Sessions & Temps and copy its stems in? It takes a few minutes; Ablecon keeps working meanwhile.`)) return;
   btn.disabled = true;
   try {
-    await sundayCall('/build', { email: sundayEmailText, name: sv.name, after: selects.map((s) => s.value) });
+    await sundayCall('/build', { email: sundayEmailText, name: sv.name, after: selects.map((s) => s.value), sessions: versions.map((v) => v?.value || null) });
   } catch (e) {
     status.textContent = e.message;
     btn.disabled = false;

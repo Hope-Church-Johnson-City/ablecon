@@ -41,6 +41,39 @@ test('"no stop" and "no gap" ask for the songs to run together', () => {
   for (const n of ['no stop, go straight into next song', 'No gap, fade into next song', 'fade into next song, no stop', 'do not stop - run into next song']) assert.deepEqual(afterFromNote(n), { after: 'flow', flag: null }, n);
 });
 
+test('notes on lines of their own under a numbered song are read (the January 2027 email)', () => {
+  const url = (s: string) => `https://www.multitracks.com/songs/A/B/${s}/`;
+  const sv = parseEmail(`Jan 24
+1. One (B)
+Song as is.
+${url('One')}
+2. Two (B)
+Song as is. Fade into next song.
+${url('Two')}
+3. Three (B), fade into next song
+Cut one instrumental before Bridge 1.
+Then do bridge 2
+${url('Three')}
+4. Four (B)
+${url('Four')}
+Go straight into the next song
+5. Five (A)
+Song as is. Infinite click at the end.
+${url('Five')}
+
+Thanks, see you Sunday!`, new Date('2027-01-01'))[0];
+  assert.deepEqual([sv.name, sv.warnings], ['Sunday 01 24 27', []]);
+  assert.deepEqual(sv.songs.map((s) => [s.title, s.after, s.flag, s.link?.song]), [
+    ['One', 'stop', null, 'One'],
+    ['Two', 'flow', null, 'Two'],
+    ['Three', 'flow', 'Cut one instrumental before Bridge 1. Then do bridge 2', 'Three'],
+    ['Four', 'flow', null, 'Four'],
+    ['Five', 'stop', 'Infinite click at the end.', 'Five'],
+  ]);
+  assert.deepEqual(afterFromNote('Go straight into the next chorus.'), { after: 'stop', flag: 'Go straight into the next chorus.' }, 'about the song itself');
+  assert.deepEqual(afterFromNote("Don't stop. Fade into next song."), { after: 'flow', flag: null });
+});
+
 test('a download that only looks like the song is never sure', () => {
   const m = (title: string, l: ReturnType<typeof link> | null, folder: string) => matchSong({ title, link: l }, [dl(folder)]).sure;
   assert.equal(m('Red River', link('X', 'Red River', 'Red River'), 'Blue Hill-Red River-E-70.00bpm'), false);

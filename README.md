@@ -568,11 +568,13 @@ The **Build Sundays** tab builds the month's services from Cameron's set email, 
    too. If a song seems to be missing (the count doesn't match, or a link has no `Title (Key)` line),
    Ablecon says so on the service and before building.
 2. **What follows each song:** "fade into next song" / "go straight into next song" → it runs into the
-   next song; "stop at the end of the song" or no note → a STOP. You can change it before building. A note
+   next song; "stop at the end of the song" or no note → a STOP. Notes on lines of their own under the
+   song are read too; "Song as is" needs nothing. You can change it before building. A note
    Ablecon doesn't act on ("fade the tracks out early", "fade into a pad") is shown as **Do by hand**.
 3. **The songs:** each song's prepped session is found from its link (artist, album and song name pick
    the right download when there are several); a song that isn't prepped yet, or isn't on the drive, is
-   shown and the service can't be built until it is.
+   shown and the service can't be built until it is. When more than one prepped download fits, choose
+   the version from the song's menu (or tell the assistant which); Ablecon never picks for you.
 4. **Build** makes `Sessions & Temps/<name> Project/<name>.als` from `Hope Multitracks Temp.als`:
    - each song as a folded group (colour 14) of its stems, its Guide, click and Sections clips on the
      shared tracks, a locator `<Song> (<Key>)` at its start and its own tempo map;
@@ -593,25 +595,19 @@ The **Build Sundays** tab builds the month's services from Cameron's set email, 
 ### Session Builder: levels (part of Prep songs)
 
 Since 1.19.0 the levels are set when a song is prepped (they were a tab of their own before): **Prep…**
-shows them with the rest, and **Prep and save** saves the song with them set. The rules are
-`set_levels.py`'s, in **Claude Tools**:
+shows them with the rest, and **Prep and save** saves the song with them set. The rules come
+from `set_levels.py`, in **Claude Tools**:
 
 - **Main's loudest point (sample peak) at −6 dB,** measured on the mix of the instrument tracks that are
   ON, with each track's fader and each clip's gain. Guide and Click Track are never measured or changed.
-- Normally **one even clip-gain change on every instrument clip,** ON and OFF tracks alike. If one track
-  alone causes 3 dB or more of the peak (taking it out drops the peak by 3 dB or more; a second or third
-  one counts at 2 dB), it's a **loud part**: all the other instruments together go to −6.5 dB, and only
-  the loud parts come down until the Main peaks at −6. Loud parts always leave at least two other tracks
-  (since 1.22.1): with three ON, at most one is a loud part.
-- A song with only one track ON (or the others silent) gets an even change. (The script called that one
-  track a loud part and turned the other instruments up by about 230 dB.) Silent stems aren't turned up
-  at all.
+- **One even clip-gain change on every instrument clip,** ON and OFF tracks alike, so the song keeps its
+  original mix. (Until 1.30.0, as in the script, a track much louder than the rest was a "loud part" and
+  turned down on its own, with the others turned up.) Silent stems aren't turned up at all.
 - If a track that's ON has a clip far shorter than the stems, or a stem is missing, the levels aren't set
   and the prep notes say why; the song is still prepped.
 - Stems that aren't 16 or 24-bit WAVs (.m4a, .mp3) are decoded with macOS's `afconvert`.
-- **Checked:** on 124 prepped songs on Jeremy's drive Ablecon gave the same answer as the script; on 3
-  the script's answer was the +230 dB one above, and 12 it couldn't measure here (no ffmpeg); the tests
-  compare it with a copy of the script (`test/fixtures/set_levels.py`) when numpy is installed.
+- **Checked:** the measuring gives the script's answer; the tests compare it with a copy of the script
+  (`test/fixtures/set_levels.py`) when numpy is installed, on a song without a loud part.
 
 ### A song session on its own
 

@@ -29,6 +29,14 @@ export interface PlannedSong {
   session: string | null;
   sessionName: string | null;
   problem: string | null; // why it can't be built yet
+  choices: SongChoice[]; // with a problem: the prepped sessions it could be (`chooseVersions`)
+}
+
+export interface SongChoice {
+  folder: string; // the download's folder, which names the version
+  session: string;
+  sessionName: string;
+  sessionKey: string | null;
 }
 
 export interface PlannedService {
@@ -98,10 +106,24 @@ export async function planEmail(root: string, email: string, today = new Date())
         return {
           title: s.title, key: s.key, sessionKey: m.download?.key ?? null, after: s.after, note: s.note, flag: s.flag,
           session: m.session, sessionName: m.session ? path.basename(m.session) : null, problem,
+          choices: problem ? m.choices.map((d) => ({ folder: d.folder, session: d.sessions[0], sessionName: path.basename(d.sessions[0]), sessionKey: d.key })) : [],
         };
       }),
     };
   }));
+}
+
+/** The service with the versions Jeremy chose: one session per song (null: as found), only from its `choices`. */
+export function chooseVersions(service: PlannedService, picks: Array<string | null | undefined>): PlannedService {
+  return {
+    ...service,
+    songs: service.songs.map((s, i) => {
+      if (!picks[i]) return s;
+      const c = s.choices.find((x) => x.session === picks[i]);
+      if (!c) throw new Error(`${s.title}: that isn't one of the versions it could be. Read the email again`);
+      return { ...s, session: c.session, sessionName: c.sessionName, sessionKey: c.sessionKey, problem: null };
+    }),
+  };
 }
 
 export interface BuildProgress {

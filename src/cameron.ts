@@ -47,7 +47,9 @@ const COUNT = /[\s,:;\-–—(]+(\d{1,2})\s+songs?\)?\s*[:.]?\s*$/i;
 // A song without a number: only in a service whose songs aren't numbered. The key must be a capital.
 const PLAIN_SONG = /^(.+?)\s+\(\s*([A-G][b#♭♯]?\s*(?:m|min|minor)?)\s*\)\s*(?:[,.;:\-–—]\s*(.*?))?\s*$/;
 const SONG = /^\s*(\d+)[.)]\s*(.+)\s+\(\s*([A-G][b#♭♯]?\s*(?:m|min|minor)?)\s*\)\s*(?:[,.;:\-–—]?\s*(.*?))?\s*$/i;
-const FLOW = /\b(fade|go|goes|going|run|runs|flow|flows|segue|straight|transition)\b[^.]*\binto\b[^.]*\bnext\b/i;
+// ("go straight into the next chorus" is about the song itself.)
+const FLOW = /\b(fade|go|goes|going|run|runs|flow|flows|segue|straight|transition)\b[^.]*\binto\b[^.]*\bnext\b(?!\s+(?:verse|(?:pre[- ]?)?chorus|bridge|vamp|refrain|tag|instrumental|interlude|turnaround|breakdown|outro|section|part)\b)/i;
+const AS_IS = /^(?:(?:play\s+)?(?:the\s+)?song\s+)?as[- ]is[.!]*$/i; // "Song as is.": nothing to do
 const STOP = /\bstop\b/i;
 const NEGATIVE = /\b(?:don['’]?t|do not|not|no|never|without)\b/i; // "don't fade into next song": for Jeremy to read
 /** "no stop", "no gap", "don't stop": these ask for the songs to run together, so they don't make a note a "not". */
@@ -102,8 +104,15 @@ const maybeHeading = (line: string) => {
 
 /** What to do after a song, from Cameron's note. */
 export function afterFromNote(note: string): { after: 'stop' | 'flow'; flag: string | null } {
-  const n = note.trim();
-  if (!n) return { after: 'stop', flag: null };
+  // Sentence by sentence: "Cut the last chorus. Fade into next song." is a flow, and a cut to do by hand.
+  const said = note.trim().split(/(?<=[.!?])\s+/).filter((s) => s && !AS_IS.test(s)).map((s) => ({ s, ...afterSentence(s) }));
+  const after = said.some((x) => x.after === 'flow') ? 'flow' : 'stop';
+  // "Don't stop." next to "Fade into next song." is the same wish, not something to do by hand.
+  const flag = said.filter((x) => x.flag && !(after === 'flow' && !x.s.replace(NO_STOP, '').replace(/[^a-z]/gi, ''))).map((x) => x.flag).join(' ');
+  return { after, flag: flag || null };
+}
+
+function afterSentence(n: string): { after: 'stop' | 'flow'; flag: string | null } {
   const said = n.replace(NO_STOP, ' ');
   if (NEGATIVE.test(said)) return { after: 'stop', flag: n };
   if (FLOW.test(said)) return { after: 'flow', flag: null };
@@ -195,8 +204,12 @@ export function parseEmail(text: string, today = new Date()): EmailService[] {
       const link = parseLink(line);
       if (lastSong && !lastSong.link) lastSong.link = link;
       else if (link && link.url !== lastSong?.link?.url) cur.warnings.push(`There's a link to "${link.song}" but no "Title (Key)" line for it: that song isn't in the list`);
-    } else if (lastSong && !cur.numbered && !lastSong.note && (FLOW.test(line) || STOP.test(line))) {
-      // Without numbers, a note can be on its own line under the song.
+    } else if (lastSong && cur.numbered && !lastSong.link) {
+      // Notes on lines of their own between a numbered song and its link (Cameron's January 2027 email).
+      const note = lastSong.note ? `${lastSong.note}${/[.!?]$/.test(lastSong.note) ? '' : '.'} ${line}` : line;
+      Object.assign(lastSong, { note, ...afterFromNote(note) });
+    } else if (lastSong && !lastSong.note && (FLOW.test(line) || STOP.test(line))) {
+      // A note can be under the song's link too; anything else there may just be the email going on.
       Object.assign(lastSong, { note: line, ...afterFromNote(line) });
     }
   }

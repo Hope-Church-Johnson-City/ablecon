@@ -92,7 +92,6 @@ test('even change: the Main\'s loudest point to −6 dB, every instrument clip (
   const plan = await planLevels(s.xml, s.dir);
   assert.deepEqual(plan.measured, ['Keys', 'Pad'], 'ON instrument tracks only');
   assert.equal(plan.peak.toFixed(2), '-12.04');
-  assert.deepEqual(plan.loud, []);
   assert.deepEqual(plan.gains, { Keys: 6, Pad: 6, Drums: 6 }, 'never Guide or Click Track');
   assert.equal(plan.final.toFixed(2), '-6.04', 'at or just under the target');
   const after = volumes(applyLevels(s.xml, plan.gains));
@@ -117,13 +116,16 @@ const loudStems = {
   'Bass.wav': pcm(2000, {}),
 };
 
-test('a loud part: the others go to −6.5 dB together, only the loud part comes down to make −6', async () => {
+test('one track much louder than the rest: still the same change on every track, so the original mix stays (Jeremy, 1.30.0)', async () => {
+  // Until 1.30.0 the Loop was a "loud part": it got -5.1 dB and everything else +13.5.
   const s = await song(loudTracks, loudStems);
   const plan = await planLevels(s.xml, s.dir);
-  assert.deepEqual(plan.loud, ['Loop'], 'taking the Loop out drops the peak by far more than 3 dB; then nothing else stands out');
-  assert.deepEqual(plan.gains, { Loop: -5.1, Keys: 13.5, Pad: 13.5, Bass: 13.5 });
-  // others peak 0.1 = −20 dB → +13.5 = −6.5; the Loop at 0.9 (−0.92 dB) comes down 5.1 dB to just under −6.
-  assert.ok(plan.final <= -6 && plan.final > -6.2, String(plan.final));
+  assert.equal(plan.peak.toFixed(2), '-0.92');
+  assert.deepEqual(plan.gains, { Loop: -5.1, Keys: -5.1, Pad: -5.1, Bass: -5.1 });
+  assert.equal(plan.final.toFixed(2), '-6.02');
+  const before = volumes(s.xml);
+  const after = volumes(applyLevels(s.xml, plan.gains));
+  for (const t of Object.keys(before)) before[t].forEach((v, i) => assert.ok(Math.abs(after[t][i] / v - 10 ** (-5.1 / 20)) < 1e-12, t));
 });
 
 test('missing stems and nothing ON are said plainly', async () => {
@@ -168,11 +170,11 @@ test('the Levels list: every prepped song session on the drive', async () => {
   assert.deepEqual(list.map((x) => [x.song, x.name, x.folder]), [['Song', 'Song-G-4:4-72', 'Song-Album-G-72.00bpm']]);
 });
 
-test('the same answers and the same saved session as set_levels.py', { skip: hasNumpy ? false : 'numpy is not installed for python3' }, async () => {
+test('the same answer and the same saved session as set_levels.py, for a song without what it called a loud part', { skip: hasNumpy ? false : 'numpy is not installed for python3' }, async () => {
   // (Python before 3.12 can't open an "extensible" WAV and asks ffmpeg instead: a plain one here.)
   const plainPad = { ...evenStems, 'Pad.wav': pcm(3000, { 20: 0.25, 2999: 0.4 }) };
-  for (const [tracks, stems] of [[evenTracks, plainPad], [loudTracks, loudStems]] as const) {
-    const s = await song(tracks as Track[], stems);
+  {
+    const s = await song(evenTracks, plainPad);
     const py = execFileSync('python3', ['-I', SCRIPT, s.file, '--dry-run'], { encoding: 'utf8' });
     const plan = await planLevels(s.xml, s.dir);
     assert.match(py, new RegExp(`current loudest point on Main: ${plan.peak.toFixed(2)} dB`));
@@ -190,21 +192,19 @@ test('the same answers and the same saved session as set_levels.py', { skip: has
   }
 });
 
-test('one track ON (or the others silent) is not a loud part: an even change, not +230 dB on the rest', async () => {
+test('one track ON (or the others silent): an even change, not +230 dB on the rest', async () => {
   // set_levels.py called the only ON track a loud part and turned "the others" up from silence to −6.5 dB.
   const s = await song([
     { name: 'Loop', on: true, clips: [{ file: 'Loop.wav' }] },
     { name: 'Drums', on: false, clips: [{ file: 'Drums.wav' }] },
   ], { 'Loop.wav': pcm(1000, { 10: 0.25 }), 'Drums.wav': pcm(1000, { 10: 0.9 }) });
   const one = await planLevels(s.xml, s.dir);
-  assert.deepEqual(one.loud, []);
   assert.deepEqual(one.gains, { Loop: 6, Drums: 6 });
   const t = await song([
     { name: 'Loop', on: true, clips: [{ file: 'Loop.wav' }] },
     { name: 'Pad', on: true, clips: [{ file: 'Pad.wav' }] },
   ], { 'Loop.wav': pcm(1000, { 10: 0.25 }), 'Pad.wav': pcm(1000, {}) });
   const silent = await planLevels(t.xml, t.dir);
-  assert.deepEqual(silent.loud, []);
   assert.deepEqual(silent.gains, { Loop: 6, Pad: 6 });
 });
 
@@ -232,9 +232,7 @@ test('silence isn\'t turned up: with nothing heard on the ON tracks, no levels a
   await assert.rejects(planLevels(s.xml, s.dir), /nothing is heard on the tracks that are ON/);
 });
 
-test('loud parts always leave at least two other tracks (Forever and Ever Amen, Dec 21: three ON, two taken as loud parts, the third +22.6 dB)', async () => {
-  // As set_levels.py does since Dec 21: Strings (loudest) is a loud part; Organ isn't, because then only
-  // Keys 1 would be left as "the others" and turned up to -6.5 dB on its own.
+test('three tracks ON, one much louder (Forever and Ever Amen): all get the same change', async () => {
   const tracks: Track[] = [
     { name: 'Organ', on: true, clips: [{ file: 'Organ.wav' }] },
     { name: 'Keys 1', on: true, clips: [{ file: 'Keys.wav' }] },
@@ -248,9 +246,6 @@ test('loud parts always leave at least two other tracks (Forever and Ever Amen, 
     'Drums.wav': pcm(2000, {}),
   });
   const plan = await planLevels(s.xml, s.dir);
-  assert.deepEqual(plan.loud, ['Strings'], 'only Strings');
-  assert.equal(plan.gains.Organ, plan.gains['Keys 1'], 'Organ goes with the others');
-  assert.equal(plan.gains.Drums, plan.gains['Keys 1'], 'and the OFF tracks with them');
-  assert.ok(plan.gains['Keys 1'] < 20, `others ${plan.gains['Keys 1']} dB`);
+  assert.deepEqual(plan.gains, { Organ: -1.6, 'Keys 1': -1.6, Strings: -1.6, Drums: -1.6 });
   assert.ok(plan.final <= -6 && plan.final > -6.2, String(plan.final));
 });

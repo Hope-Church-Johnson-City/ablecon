@@ -53,6 +53,7 @@ export interface Match {
   session: string | null;
   sure: boolean; // the link's song and album (or artist) agree
   why: string;
+  choices: Download[]; // when not sure: the prepped downloads it could be, best first, for Jeremy to choose from
 }
 
 /**
@@ -91,11 +92,13 @@ export function matchSong(song: Pick<EmailSong, 'title' | 'link'>, all: Download
     return { d, s };
   }).filter((x) => x.s >= 2).sort((a, b) => b.s - a.s || b.d.sessions.length - a.d.sessions.length);
   const best = scored[0];
-  if (!best) return { download: null, session: null, sure: false, why: 'no download on the drive matches this song' };
+  if (!best) return { download: null, session: null, sure: false, why: 'no download on the drive matches this song', choices: [] };
   const tie = scored.filter((x) => x.s === best.s && x.d.sessions.length > 0);
   const sure = best.s >= 6 && tie.length <= 1 && sameSong(song, best.d);
   const why = !best.d.sessions.length ? `${best.d.folder} isn't prepped yet`
     : tie.length > 1 ? `more than one download fits: ${tie.map((x) => x.d.folder).join(', ')}`
       : !sure ? `the link doesn't quite match ${best.d.folder}` : '';
-  return { download: best.d, session: best.d.sessions[0] ?? null, sure, why };
+  const choices = sure && best.d.sessions.length ? [] : scored.filter((x) => x.d.sessions.length && (x.d === best.d || sameSong(song, x.d))).slice(0, 6) // not other songs of the album
+    .map((x) => x.d);
+  return { download: best.d, session: best.d.sessions[0] ?? null, sure, why, choices };
 }
