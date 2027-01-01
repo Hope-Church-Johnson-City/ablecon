@@ -56,14 +56,15 @@ test('⌘, opens Settings in the Mac app, as in any Mac app', async () => {
   assert.match(page, /window\.openSettings = openSettings;/);
 });
 
-test('Session Builder opens from the Edit menu, which keeps the usual editing items', async () => {
+test('Session Builder opens from the button above the setlist and from the Edit menu, which keeps the usual editing items', async () => {
   const main = await readFile(path.join(root, 'app/main.js'), 'utf8');
   const edit = /label: 'Edit',\n\s+submenu: \[([\s\S]*?)\n      \],/.exec(main)?.[1] ?? '';
   assert.match(edit, /label: 'Session Builder…', click: \(\) => win\?\.webContents\.executeJavaScript\('window\.openSessionBuilder && window\.openSessionBuilder\(\)'\)/);
   // Without these, ⌘C, ⌘V and the rest stop working in the app's text boxes.
   for (const role of ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll']) assert.ok(edit.includes(`{ role: '${role}' }`), role);
   assert.match(await readFile(path.join(root, 'public/app.js'), 'utf8'), /window\.openSessionBuilder = openSessionBuilder;/);
-  assert.doesNotMatch(await readFile(path.join(root, 'public/index.html'), 'utf8'), /id="builderBtn"/);
+  // (1.25.0 to 1.30.0 had only the menu; Jeremy asked for the button back where it was, first above the setlist.)
+  assert.match(await readFile(path.join(root, 'public/index.html'), 'utf8'), /<div class="list-btns">\s*<button id="builderBtn"/);
 });
 
 /** Runs main.js's own update code with a stand-in for the Mac: what was asked, what was logged, did it quit. */

@@ -821,10 +821,11 @@ async function main() {
 
   await check('Session Builder lists the songs in order, with Separate where two run together', `
     await until(() => !position.playing);
-    // Since 1.25.0 it's opened from the Mac app's Edit menu; there's no button on the page.
-    const noButton = ![...document.querySelectorAll('.list-btns button')].some((b) => b.textContent === 'Session Builder');
-    window.openSessionBuilder();
-    window.openSessionBuilder(); // chosen again while it's open: nothing happens
+    // Opened from the button, first above the setlist (back in 1.31.0), or from the Mac app's Edit menu.
+    const first = $('.list-btns button');
+    const button = first.textContent === 'Session Builder' && first.getBoundingClientRect().width > 0;
+    tap(first);
+    window.openSessionBuilder(); // chosen in the menu while it's open: nothing happens
     await until(() => $('#builder').open && $$('#builderList li').length >= 5);
     const lines = $$('#builderList li').map((li) => li.textContent.replace(/\\s+/g, ' ').trim());
     // (Since 1.12.0 each line also has its buttons: ↑ ↓ Remove on songs, −1 bar +1 bar Join at a STOP;
@@ -836,7 +837,7 @@ async function main() {
     tap($('#builderList .between.joined button'));
     await until(() => !!$('#toasts').textContent.match(/Separated: STOP after "River Wide"/));
     $('#builder').close();
-    return (noButton && JSON.stringify(lines) === JSON.stringify(expected) && /Save the set in Live first/.test(asked)) || [noButton, lines.join(' | '), asked.slice(0, 40)].join(' / ');`);
+    return (button && JSON.stringify(lines) === JSON.stringify(expected) && /Save the set in Live first/.test(asked)) || [button, lines.join(' | '), asked.slice(0, 40)].join(' / ');`);
   record('Session Builder asked to separate Still Waters, at its start', separated.length === 1 && separated[0].at === 263, JSON.stringify(separated));
 
   await check('Session Builder: Join, gap, move and remove send their change; songs running into another can\'t be moved or removed', `

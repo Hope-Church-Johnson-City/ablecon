@@ -1477,7 +1477,7 @@ $('#shepherdSave').onclick = () => {
   $('#shepherdKey').value = '';
   $('#shepherdKey').blur();
 };
-/** Opened from the Mac app's menu: Edit → Session Builder… (app/main.js). */
+/** Opened from the button above the setlist, or the Mac app's menu: Edit → Session Builder… (app/main.js). */
 function openSessionBuilder() {
   if ($('#builder').open) return;
   $('#builder').showModal();
@@ -1486,6 +1486,7 @@ function openSessionBuilder() {
   if (!$('#builderPrep').classList.contains('hidden')) loadPrep();
 }
 window.openSessionBuilder = openSessionBuilder;
+$('#builderBtn').onclick = openSessionBuilder;
 document.querySelectorAll('[data-btab]').forEach((b) => {
   b.onclick = () => {
     document.querySelectorAll('[data-btab]').forEach((o) => o.classList.toggle('on', o === b));

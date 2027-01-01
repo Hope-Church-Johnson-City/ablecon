@@ -4,6 +4,11 @@ Ablecon uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. A PAT
 bugs, a MINOR version adds something that works with your existing setlist, Remote Script and Stream
 Deck setup, and a MAJOR version changes something you'll need to redo or reinstall.
 
+## 1.31.0
+
+- **The Session Builder button is back above the setlist,** left of Check Shepherd For Keys. **Edit → Session Builder…** in the menu bar
+  still works too.
+
 ## 1.30.0
 
 - **Choose which version of a song to build.** When two prepped songs fit Cameron's link (like the two of Jesus Be The Name), Build

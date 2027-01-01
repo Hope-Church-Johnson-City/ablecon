@@ -448,7 +448,7 @@ Paste the key and press **Save key**. Ablecon checks the key with Shepherd befor
 
 ### Session Builder: putting the set together
 
-**Session Builder** (in the Mac app's menu bar: **Edit → Session Builder…**) lists the songs in the Live set in order, with
+**Session Builder** (the button above the setlist, or **Edit → Session Builder…** in the Mac app's menu bar) lists the songs in the Live set in order, with
 what's between each two: **STOP** (and how many beats of silence follow it), or "Runs straight into …".
 
 | Button | Where | What it does |
